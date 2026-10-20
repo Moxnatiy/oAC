@@ -88,8 +88,8 @@ None of these is used in `src/` until it has a source. Each row is a first task.
 | the integration scheme, and where ODE's `dWorldStep`/`dWorldQuickStep` sits in the step | `PhysicsEngine`, `PhysicsCore`, `RigidBodyODE` |
 | ODE's exact version | acs.pdb's ODE types and function list against upstream releases |
 | the coordinate system, handedness, units | `KN5IO`, `Node`, `Car` and the kn5 data |
-| `data.acd`'s layout and its protection | the reader of `/data.acd`, `ksSecurity` |
-| which wins when a car has both `data/` and `data.acd` | the same loader |
+| ~~`data.acd`'s layout and its protection~~ — **established**: FolderEncrypter + ksSecurity::keyFromString, all 178 archives decode (docs/functions/ksCommon.md, ksSecurity.md) | — |
+| ~~which wins when a car has both `data/` and `data.acd`~~ — **established**: `data.acd` (INIReader ctor, Curve::load) | — |
 | the shared-memory pages (`acpmf_physics`, `acpmf_graphics`, `acpmf_static`) and their exact layouts | `SharedMemoryWriter` and its types in acs.pdb |
 | the UDP remote telemetry (its port is said to be 9996) | `UDPCommandListener` |
 | what `.fxo` is: bare DXBC or an effect container | the file's header; `KGLShader` |
@@ -375,6 +375,9 @@ never for control flow.
 | `tools/pe_read.py <pe> <va>... --wchar/--wstr/--str/--f32/--f64/--i32/--hex N` | a constant the decompiler shows only as a label (`u__`, `__real@…`) | works |
 | `tools/ghidra_scripts/DisassembleByName.java` | the instructions of named functions → a file: which field an instruction writes, which immediate a constant is | works (same command line as DecompileByName; a headless run is ~15 s) |
 | `kn5_info` (C++, `build/<preset>/tools/kn5_info`) | one kn5 in full, or `--all <dir>`: every kn5 read exactly to its end | works: 1089/1089 files of the install, 71 s |
+| `acd_list` (C++) | `<content/cars>`: every data.acd decoded in memory, every ini/lut inside read with the engine's readers; `<car>`: its key and entries; `<car> --show <file>`: one decoded file to stdout | works: 178/178 archives, < 1 s |
+| `tools/ghidra_scripts/StringRefs.java` | strings containing a substring → every function referencing them | works |
+| `tools/ghidra_scripts/RefsTo.java` | addresses or exact symbol names → every reference with its function | works; summarise its output with grep, it can be long |
 | `llvm-pdbutil` (`brew install llvm`) | dump a type, publics, globals, a module's symbols | not needed so far (the tools above) |
 | REA (`reference/rea`) | one function whole as an evidence record; a dossier goes to a file and is read with `tools/rea_dossier.py`, never pasted | check it takes x64 PE and whether it applies the PDB |
 | `ilspycmd` | the .NET binaries as C# | install |

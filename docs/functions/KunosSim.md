@@ -139,8 +139,97 @@ The same header; classes 0, 1 as above; a mesh reads the three bytes, vertices
 layer/LOD/bounding sphere, no skinned meshes. Not used by any file of the
 install (versions present: 6 × 1024, 5 × 64, 4 × 1).
 
-### The install against this reader
+### The install against this reader (kn5)
 
 1089 kn5 files, all with magic `sc6969`; versions 6 (1024), 5 (64), 4 (1);
 DLC keys: 0 in 528 files, eleven non-zero keys in the rest (where the game gets
 the keys it registers with `addDLCKey` — not established).
+
+## `Curve` (Curve.obj) — `.lut` files
+
+Layout (size 0x80): vfptr; static `openedFiles`; `references` 0x8
+(`vector<float>`, the x column); `values` 0x20 (`vector<float>`, y); `fastStep`
+0x38 (float, purpose not established); `cubicSplineReady` 0x3c; `cSpline` 0x40
+(`CubicSpline<float,float>`); `filename` 0x60.
+
+Methods: ctors 0x1400ce4a0 / 0x1402058b0, `addValue` 0x140205ae0, `getCount`
+0x1402068e0, `getCubicSplineValue` 0x1402068f0, `getMaxReference` 0x140206930,
+`getPairAtIndex` 0x140206940, `getValue` 0x140206990, `load` 0x140206a50,
+`loadEncrypted` 0x140206f50, `print` 0x140207350, `scale` 0x1402073e0.
+
+### `load(path)` (0x140206a50)
+
+Prints `Loading lut %S`. Same rule as `INIReader`: if `getPath(path) + ".acd"`
+exists, `loadEncrypted(path, acd)`; else the file is read as text (wide stream)
+line by line; each line is split on `|` (`getline(…, L'|')`) and **only a line
+that splits into exactly two parts** is used: `addValue(stof(part0),
+stof(part1))` — the left column is the reference (x), the right the value (y).
+`stof` = `wcstod` then narrowed; no number at the start of a part throws
+`invalid stof argument`. A missing file: `ERROR: Lut file not found %S`.
+
+### `loadEncrypted` (0x140206f50)
+
+`decryptFile(acd, getFileName(path))`, UTF-8 decoded, then tokenised with
+`wcstok_s` on `L"\n"` (so empty lines vanish); a line containing `|`: first
+token up to `|` is the reference, the rest of the line (`wcstok_s(…, L"\n")`)
+the value, both `stof`. Lines without `|` are skipped.
+
+### `addValue(x, y)` (0x140205ae0)
+
+Appends `x` to `references` and `y` to `values`; `cubicSplineReady = false`. No
+sorting, no duplicate check: the file's order is kept.
+
+### `getValue(x)` (0x140206990) — linear, clamped
+
+* empty → prints `EMPTY CURVE, RETURNING ZERO (%S)`, returns 0;
+* `x <= r[0]` → `v[0]`;
+* else the first `i >= 1` with `x <= r[i]`; none → `v[last]`;
+* result `((v[i] - v[i-1]) * (x - r[i-1])) / (r[i] - r[i-1]) + v[i-1]` — in this
+  operation order, all float.
+
+`getMaxReference` = `r[last]` (no empty check). `scale(k)`: `v[i] = k * v[i]`.
+`getPairAtIndex(i)`: `(r[i], v[i])`, `(0, 0)` out of range. `getCount` = size of
+`values`.
+
+### `getCubicSplineValue(x)` (0x1402068f0)
+
+Computes the spline once (`CubicSpline::computeCoefficients(references,
+values)`, then `cubicSplineReady = true`) and returns `valueAt(x)`.
+
+## `CubicSpline<float,float>` (kml template, instantiated in KunosSim)
+
+Layout: vfptr; `mElements` (`vector<Element>`); `Element` = { `x`, `a`, `b`,
+`c`, `d` } floats (0x14 bytes).
+
+### `computeCoefficients(xs, ys)` (0x140205c20) — a natural cubic spline
+
+Clears `mElements`. If the sizes differ: nothing (not checked further). If
+`n < 3`: prints `CubicSpline :: [ERROR] Must have at least three points for
+interpolation` and leaves `mElements` empty. Otherwise, all float, the
+compiler's 4× unrolling aside:
+
+```
+h[0] = x[1] - x[0];  l[0] = 1;  mu[0] = 0;  z[0] = 0
+for i = 1 .. n-2:
+    h[i]     = x[i+1] - x[i]
+    l[i]     = (x[i+1] - x[i-1]) * 2.0f - h[i-1] * mu[i-1]
+    mu[i]    = h[i] / l[i]
+    alpha[i] = (y[i+1] - y[i]) * (3.0f / h[i]) - (y[i] - y[i-1]) * (3.0f / h[i-1])
+    z[i]     = (alpha[i] - h[i-1] * z[i-1]) / l[i]
+l[n-1] = 1;  c[n-1] = 0;  z[n-1] = 0
+for j = n-2 down to 0:
+    c[j] = z[j] - mu[j] * c[j+1]
+    b[j] = (y[j+1] - y[j]) / h[j] - (c[j] * 2.0f + c[j+1]) * h[j] * 0.33333334f
+    d[j] = (c[j+1] - c[j]) / (h[j] * 3.0f)
+elements i = 0 .. n-2: { x[i], y[i], b[i], c[i], d[i] }
+```
+
+Constants: 2.0f `__real@40000000`, 3.0f `__real@40400000`, 1/3
+`__real@3eaaaaab` (= 0.33333334f). The last point gets no element.
+
+### `valueAt(x)` (0x140207410)
+
+Empty → 0. Binary search for the first element with `e.x >= x`
+(`lower_bound`), then one element back unless it is the first. `t = x - e.x`;
+result `t * e.b + e.a + t * t * e.c + t * t * t * e.d`, evaluated left to right
+as written. Beyond the last element the last cubic is extrapolated.

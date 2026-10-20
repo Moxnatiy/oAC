@@ -35,4 +35,18 @@ Command: `shasum -a 256 <files>` in the install.
 | `data.acd` | 178 | `find content/cars -name data.acd \| wc -l` |
 | unpacked `data/` folders | 0 | `find content/cars -maxdepth 2 -type d -name data \| wc -l` |
 
-Two cars have no `data.acd` — which ones, and how they load, is not checked.
+The two cars without `data.acd` — `ks_ferrari_488_challenge_evo` and
+`ks_ferrari_488_gt3_2020` — are **empty folders** in this install: 178 cars are
+real, and every one has a `data.acd`.
+
+### data.acd, all of them (`acd_list "Game Files/content/cars"`, 2026-10-21)
+
+* 178 archives decoded in memory; 92 have the -1111 key header (all eleven DLC
+  keys registered from the Steam manifest, none refused);
+* 10077 entries, 9 002 517 bytes: 5468 `.ini` (362 zero-length, the rest all
+  parse to sections), 4182 `.lut` + 358 `.rto`, 55 `.png`, 8 `.bak`,
+  5 `.candidate`, 1 `.ini_`; 371 zero-length entries in all;
+* two real oddities in the data, not decoding errors:
+  `ks_audi_r18_etron_quattro/ratios.rto` is 300 zero bytes (no points), and
+  `lotus_evora_gte_carbon/tyres_888.ini` has Latin-1 bytes in a comment
+  (`per\xf2`) — the original's UTF-8 decode stops at byte 1757 of 2078.

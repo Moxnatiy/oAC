@@ -4,6 +4,31 @@ Addresses: acs.exe 1.16.4, sha256 `0df569c8…`, ImageBase 0x140000000
 (docs/research/00-install.md). Decompilation lives in `ghidra_projects/decomp/`
 (not in git); these notes are what was read from it.
 
+## `SteamInit` (0x1401a7950) — DLC keys
+
+After `SteamAPI_Init` (failure: `ERROR: Steam init failed`) it prints the Steam
+name, IDs, sets up the crash guard, then for each DLC asks
+`SteamApps()->BIsDlcInstalled(appId)` (ISteamApps vtable slot +0x38) and, when
+true, registers the DLC's key twice: `KN5IO::addDLCKey(key)` (kn5 gate,
+KunosSim.md) and `FolderEncrypter::keys.push_back(key)` (data.acd header gate,
+ksCommon.md). The pairs, as immediates in the code:
+
+| DLC app id | key | | DLC app id | key |
+|---|---|---|---|---|
+| 347990 (0x54f56) | 673425 (0xa4691) | | 509350 (0x7c5a6) | 313233 (0x4c791) |
+| 404430 (0x62bce) | 912125 (0xdeafd) | | 526060 | 919969 |
+| 423630 (0x676ce) | 781233 (0xbebb1) | | 540710 | 835647 |
+| 467980 (0x7240c) | 243591 (0x3b787) | | 540711 | 591346 |
+| 493190 (0x78686) | 743221 (0xb5735) | | 619680 | 517311 |
+| | | | 675590 | 912346 |
+
+(Extracted with `grep` over `ghidra_projects/decomp/steaminit.c`: the
+`(plVar3,0x…)` argument and the following `addDLCKey(0x…)`.) These are exactly
+the eleven non-zero keys found in kn5 headers. Our engine has no Steamworks: it
+takes "installed" from the Steam client's own record — a `dlcappid` under
+`InstalledDepots` in `steamapps/appmanifest_244210.acf` (all eleven are there in
+this install).
+
 ## `PhysicsDriveThread` — the physics loop
 
 Layout (`tools/pdb_type.py "Game Files/acs.pdb" PhysicsDriveThread`, size 0xb8):

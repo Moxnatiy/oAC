@@ -15,6 +15,7 @@
 #include "gfx/device.h"
 #include "model/kn5.h"
 #include "model/kn5_flatten.h"
+#include "vfs/dlc.h"
 
 #include <chrono>
 #include <cmath>
@@ -24,6 +25,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -40,7 +42,7 @@ struct Options {
     int frames = 3;
 };
 
-std::optional<model::Kn5File> loadKn5(const fs::path& path) {
+std::optional<model::Kn5File> loadKn5(const fs::path& path, const std::set<std::int32_t>& dlcKeys) {
     // KN5IO::load prints this line for every model (log.txt).
     std::printf("LOADING MODEL %s\n", path.string().c_str());
     std::ifstream in(path, std::ios::binary);
@@ -54,13 +56,14 @@ std::optional<model::Kn5File> loadKn5(const fs::path& path) {
         std::printf("ERROR: %s: %s\n", path.string().c_str(), result.error.c_str());
         return std::nullopt;
     }
-    std::printf("VERSION=%d", result.file->version);
-    if (result.file->dlcKey && *result.file->dlcKey != 0) {
-        // The original refuses a key it has not registered (KN5IO::load); the
-        // registration is not reversed yet, so every key is accepted here.
-        std::printf("  (DLC key %d — accepted, the key check is not reproduced)", *result.file->dlcKey);
+    std::printf("VERSION=%d\n", result.file->version);
+    // KN5IO::load returns no model for a non-zero key not registered by
+    // SteamInit (KN5IO::addDLCKey); registered = installed per the manifest.
+    if (result.file->dlcKey && *result.file->dlcKey != 0 && dlcKeys.count(*result.file->dlcKey) == 0) {
+        std::printf("ERROR: %s needs DLC key %d, which is not registered (DLC not installed)\n", path.string().c_str(),
+                    *result.file->dlcKey);
+        return std::nullopt;
     }
-    std::printf("\n");
     return std::move(result.file);
 }
 
@@ -100,6 +103,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // SteamInit's DLC registration, from the Steam client's manifest.
+    const auto dlcKeys = vfs::installedDlcKeys(vfs::appManifestFor(opt.root));
+    std::printf("DLC keys registered: %zu of %zu\n", dlcKeys.size(), vfs::dlcTable().size());
+
     model::FlatGeometry geometry;
     model::FlattenStats stats;
     core::mat44f spawn;
@@ -117,7 +124,7 @@ int main(int argc, char** argv) {
         if (!isZero(models->getVector3(section, "POSITION")) || !isZero(models->getVector3(section, "ROTATION"))) {
             std::printf("WARNING: %s has a POSITION/ROTATION; how it is applied is not reversed — ignored\n", section.c_str());
         }
-        const auto file = loadKn5(trackDir / models->getString(section, "FILE"));
+        const auto file = loadKn5(trackDir / models->getString(section, "FILE"), dlcKeys);
         if (!file) return 1;
         model::flattenKn5(*file, core::mat44f{}, geometry, stats);
         // AC_PIT_0 is where the debug view puts the car — the engine's spawn
@@ -127,7 +134,7 @@ int main(int argc, char** argv) {
 
     // The car: content/cars/<model>/<model>.kn5 — the path log.txt shows the
     // original loading first for the car.
-    const auto carFile = loadKn5(opt.root / "content" / "cars" / car / (car + ".kn5"));
+    const auto carFile = loadKn5(opt.root / "content" / "cars" / car / (car + ".kn5"), dlcKeys);
     if (!carFile) return 1;
     model::flattenKn5(*carFile, spawn, geometry, stats);
 

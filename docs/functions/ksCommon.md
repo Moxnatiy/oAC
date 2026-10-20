@@ -74,3 +74,51 @@ leading spaces stay. An all-blank value becomes empty.
 * `getVector3`: the value (at most 1256 chars, else `STRING_LONGER_THAN_1256`)
   split with `wcstok_s(…, L",")`; not exactly 3 parts → `NOT_3_ELEMENTS`; each
   part `stof`.
+
+### `INIReader::INIReader(const wstring& path)` (0x1402340a0) — data.acd wins
+
+1. With `useCache` on, a cached parse of the same path is reused.
+2. `acd = Path::getPath(path) + L".acd"` — for `content/cars/X/data/engine.ini`
+   that is `content/cars/X/data.acd` (the folder's path with `.acd` appended).
+3. **If that file exists** (`Path::fileExists`): `loadEncrypt(acd,
+   Path::getFileName(path))` and `m_isEncrypted = true`. **Otherwise**
+   `load(path)`. So when a car has both, `data.acd` wins; `data/` is read only
+   when there is no archive.
+
+`Car::initCarDataPath` (0x1402739c0) sets `carDataPath = L"content/cars/" +
+unixName + L"/data/"` and prints `Data path: %S`; the car's readers build their
+paths from it.
+
+### `INIReader::loadEncrypt` (0x140237570)
+
+`FolderEncrypter::decryptFile(acd, name)`, the bytes through `ksDecodeUtf8` into
+`code`, then `parse`. A missing entry comes back as the text `NOT FOUND`, which
+parses to no sections at all.
+
+## `FolderEncrypter` (FolderEncrypter.obj) — `data.acd`
+
+Static `keys` (`std::vector<unsigned int>`, 0x14155a5c8). Methods: `check`
+0x14023ba90, `decryptFile` 0x14023bdd0, `fileExists` 0x14023c390.
+
+### `decryptFile(acdPath, name)` (0x14023bdd0)
+
+1. **Key**: `ksSecurity::keyFromString(Path::getFileName(Path::getPath(acdPath)))`
+   — the name of the folder that holds the archive (the car's folder name), see
+   ksSecurity.md.
+2. Opens the file (`std::ifstream`, binary). Reads an int. **If it is -1111**
+   (`-0x457`), a second int follows: a key id that must be in
+   `FolderEncrypter::keys`, else an **empty** vector is returned. Any other first
+   int: seek back to 0 — the archive has no header.
+3. Entries until the stream fails, each:
+   * int `nameLength`, then `nameLength` bytes into a 1024-byte buffer (no
+     length check), UTF-8 decoded;
+   * int `count`, then `count` × int32.
+   * The entry whose name equals `name` exactly (case-sensitive wchar compare)
+     is decoded: **byte i = (int32[i] & 0xff) − (key[i % key.length] & 0xff)**,
+     8-bit wrap-around (the key is a wstring; its code units' low bytes are
+     used). Other entries are skipped with `seekg(count × 4, cur)`.
+4. No matching entry: the UTF-8 bytes of `NOT FOUND`.
+
+The entry names are file names (`engine.ini`, `power.lut`…) — what the
+install's archives hold is counted by `acd_list`.
+

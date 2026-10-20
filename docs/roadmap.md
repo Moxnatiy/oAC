@@ -1,0 +1,19 @@
+# Roadmap: big blocks, in order
+
+Each block is finished whole — reversed, written down, implemented, tested
+against every file of the install or a measurement of the original — before
+the next starts. A block does not leave "the other half for later" behind.
+
+| # | block | done when | status |
+|---|---|---|---|
+| 0 | **Tooling and first run** — PE/PDB tools, Ghidra project, kn5 + ini readers, debug view | the app shows track and car from race.ini | done (c759eae) |
+| A | **Car and track data** — `data.acd` (FolderEncrypter), `INIReader::loadEncrypt`, `.lut`/`.rto` (`Curve`), which wins between `data/` and `data.acd`, the full set of a car's data files | `acd_list` decodes all 178 `data.acd` in memory and every ini/lut inside reads with the engine's readers; tests on synthetic archives | **done**: 178/178 archives, 10077 entries; DLC keys from SteamInit; Curve + CubicSpline |
+| B | **The physics core** — `PhysicsEngine::step` order, `PhysicsCore`/`RigidBodyODE`, ODE pinned and vendored, the car's construction (`Car::Car`) and its step | a car at rest settles; its loads/travel diff against the original's shared memory | |
+| C | **The instrument** — `SharedMemoryWriter` pages (our engine publishes the same), a per-step logger, `telemetry_diff` | the same reader logs the original under CrossOver and ours | |
+| D | **The car's components** — suspension, tyres (`BrushTyreModel`, `SCTM`, thermal), drivetrain, engine, brakes, aero, electronics | each component's channels match the original's in a recorded case | |
+| E | **Input and the session** — controls (`DICarControl`), race.ini session, timing, AI spline | a lap can be driven and timed | |
+| F | **The renderer** — `.fxo` shaders, materials, textures, cameras, YEBIS look | screenshot next to a RenderDoc capture | |
+| G | **Sound, UI, Python apps, multiplayer** | per subsystem | |
+
+Order rationale (CLAUDE.md): data first, then the step, then the instrument,
+because the tyre model on top of an unverified step cannot be verified.
