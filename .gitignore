@@ -1,0 +1,22 @@
+# Every directory rule is anchored to the root: unanchored, `reference/` also
+# hid `docs/reference/`.
+
+# The original game files (a symlink to the install) — never in git
+/Game Files
+
+# Ghidra projects, dossiers, decompilations
+/ghidra_projects/
+
+# Captures of the running original: logs, telemetry, frames
+/captures/
+
+# Third-party work kept for comparison (licences differ; hints only, rule 4)
+/reference/
+
+# Build output
+/build/
+
+# Python / macOS
+__pycache__/
+.venv/
+.DS_Store

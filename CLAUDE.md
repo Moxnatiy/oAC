@@ -1,0 +1,518 @@
+# OpenAsetto
+
+Licence: **not chosen yet** — the intent is MIT, as in OpenBattlefield2. Until a
+`LICENSE` exists, nothing from a source with an incompatible licence enters `src/`
+(rule 4).
+
+Goal: a clean-room reimplementation of the engine of **Assetto Corsa** (Kunos
+Simulazioni, 2014) — an open engine that reads the user's own original install.
+The reference build is the last one, **1.16.4** (Steam app 244210, depot 244211).
+
+This is a **one-to-one port**, not a game "inspired by" the original. In a driving
+simulator the difference is sharper than anywhere else: a car is a chain of
+formulas fed by its data files, and a guessed formula or constant does not look
+wrong — it drives a little differently, and nobody notices for months. So when we
+do not know how something is done in the original, we write it down as debt
+instead of filling it in with a guess.
+
+The yardstick is the original itself: **the same inputs into the same car on the
+same track give the same numbers, step by step.** Not "it feels right".
+
+## What we already know (measured 2026-10-20)
+
+The game came down through Steam's console (`download_depot 244210 244211`) into
+`~/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS/steamapps/content/app_244210/depot_244211`.
+At the first look it was **still downloading** (26 GB, a
+`state_244210_244211.patch` beside the depot), so every count below is
+provisional until "Day one" is run on the finished download.
+
+`Game Files/` in the repository root is a symlink to the install (not in git).
+**Since 2026-10-21 the install lives in the CrossOver bottle `assettocorsa`**
+(Steam for Windows, `drive_c/Program Files (x86)/Steam/steamapps/common/assettocorsa`,
+the same depot manifest), and the original runs there: docs/research/00-install.md
+(hashes, counts), docs/research/01-running-the-original.md (how to start it).
+
+Every row says how it was measured, so it can be measured again.
+
+| what | measured | how |
+|---|---|---|
+| version | 1.16.4 | first line of `changelog.txt` |
+| `acs.exe` | PE32+ x86-64, MSVC 2013 (`Microsoft Visual Studio 12.0` CRT in the PDB's modules), PE timestamp 1515579304 | `file`, `tools/pe_info.py` |
+| `acs.exe` is wrapped by **SteamStub** | the entry point (rva 0x15ae310) lies in a `.bind` section of entropy 7.96; `.text` has entropy 6.41 — the code itself is **not** encrypted on disk | `tools/pe_info.py` |
+| **`acs.pdb` ships beside it and matches** | RSDS GUID `9bee7421-88fe-47c4-b56c-15496409a8de`, age 47, in both; MSF 7.00; **249 274 type records**, 805 modules; built as `D:\dev\dev_pc_master_race\bin\AssettoCorsa\acs.pdb` | `tools/pdb_info.py` |
+| other binaries with PDBs | `acs_x86.exe` + `.pdb` (the 32-bit build; match not checked), `acShowroom.exe` + `.pdb` (native, no `.bind`), `SteamStatisticsReader`, `server/acServerManager` (.NET), the SDK tools | `ls`, `file` |
+| the launcher | `AssettoCorsa.exe`: a .NET assembly hosting an HTML UI through CEF3 (`launcher/support`: `CEF3.dll`, `AC.CEF3.dll`, `HttpServer.dll`, `SlimDX.dll`, `Steamworks.NET.dll`), themes in `launcher/themes` | `file`, `ls` |
+| the dedicated server | `server/acServer`: ELF 32-bit i386, **Go (go1.8 in its strings), statically linked, with debug_info, not stripped**; `acServer.exe` the Windows build — Go too, but **go1.9** in its strings: the two builds are not the same compile | `file`, `strings` |
+| a track on disk | `<track>.kn5`, `models.ini`, `ai/`, `data/`, `map.png`, `skins/`, `ui/` (layouts in subfolders, e.g. `drift`) | `ls content/tracks/drift` |
+| shaders | `system/shaders/win`: `<name>_vs.fxo`, `<name>_ps.fxo` (compiled) and `<name>_meta.ini` (`[METADATA] ALPHATEST, SKINNED, PARTICLE, 2D`) — 216 files | `ls` |
+| Python | 3.3: `system/x64/python33.dll`, `python33.zip`; the API's enums in `apps/python/system/acsys.py` (`CS.*` — 73 car-state channels, `WHEELS`, `AERO`, `CM`) | `ls`, the file |
+| strings in `acs.exe` (UTF-16) | `acpmf_static`, `cfg/race.ini`, `/data.acd`, `\Assetto Corsa\setups`, `/Assetto Corsa/logs/py_log.txt` | a UTF-16 string scan |
+| a car on disk | `<car>.kn5`, LOD kn5s (`_B`, `_C`, `_D`), `collider.kn5`, **`data.acd`**, `animations/`, `sfx/`, `skins/`, `driver_base_pos.knh`, `ui/` | `ls content/cars/abarth500` |
+| content so far | 180 cars, 21 tracks (download unfinished) | `ls | wc -l` |
+
+### The engine's own source tree (from `acs.pdb`'s module list)
+
+These names are the engine's. Our modules are named after them, the way
+OpenBattlefield2 names its modules after `BF2_r.exe`'s source tree.
+
+| library | what its object files say it is |
+|---|---|
+| `ksPhysicsAC` | the car: `Car`, `Tyre`, `BrushTyreModel`, `BrushSlipProvider`, `TyreThermalModel`, `Suspension`, `SuspensionStrut`, `SuspensionAxle`, `SuspensionML`, `Damper`, `HeaveSpring`, `AntirollBar`, `Drivetrain`, `Engine`, `Turbo`, `Kers`, `ERS`, `BrakeSystem`, `ABS`, `TractionControl`, `StabilityControl`, `EDL`, `Wing`, `DynamicWingController`, `AeroMap`, `DRS`, `SlipStream`, `SteeringSystem`, `FFPostProcessor`, `PhysicsEngine`, `PhysicsObject`, `ThermalObject`, `Track`, `AISpline`, `AIDriver`, `TyreTester`, `Telemetry`, `SetupManager`… |
+| `ksTyreModel` | `SCTM` |
+| `ksPhysicsCoreODE` | `PhysicsCore`, `RigidBodyODE`, `CollisionMeshODE`, `RayCaster` — the wrapper over ODE |
+| `KunosSim` | the engine core and renderer: `KN5IO`, `Model`, `Node`, `Mesh`, `SkinnedMesh`, `Material`, `Shader`, `ShaderManager`, `Animation`, `AnimationBlender`, `Camera*`, `HDR`, `PostProcess*`, `CubeMapRenderer`, `PvsProcessor`, `GraphicsManager`… |
+| `kgl` | the D3D11 layer: `KGLShader`, `KGLTexture`, `KGLRenderTarget`, `KGLCBuffer`… |
+| `ksCameraYebis`, `ksACCamera` | the game cameras, YEBIS post-processing (`CameraForwardYebis`, `YebisPP`) |
+| `ksNetwork` | `TCPSocket`, `UDPSocket`, `UDPPacket` |
+| `ksGame`, `SystemApps`, `ksGUI`, `ksPython` | the game shell, the built-in apps, the UI, the Python apps |
+| `ksAudioFMOD`, `ksDI`, `ksThreads`, `ksParticleSystem`, `kml`, `ksCommon`, `ksSecurity` | sound, DirectInput, threads, particles, maths (`Spline`, `InterpolatingSpline`), common, the data protection (`data.acd`) |
+| `acs` itself | `sim`, `SharedMemoryWriter`, `UDPCommandListener`, `ReplayRecorder`, `PluginManager`, `NKUtils`… |
+
+### Third-party code inside
+
+| library | evidence | what it means for us |
+|---|---|---|
+| **ODE** (Open Dynamics Engine) | `ode_single.lib` (90 objects); `dGetConfiguration`'s string `ODE ODE_EXT_no_debug ODE_EXT_trimesh ODE_EXT_opcode ODE_OPC_16bit_indices ODE_OPC_new_collider ODE_EXT_mt_collisions ODE_EXT_threading ODE_single_precision` | rigid bodies and collision are ODE, single precision, OPCODE trimeshes, threading (0.13 or later). Pin the exact version and build it the same way — rule 15 |
+| YEBIS 2 (Silicon Studio) | `ext/yebis2/lib/2013/ppfx_dx11_x64.lib` | the post-processing is licensed middleware: its look is measured on the original, its code is neither copied nor reversed |
+| FMOD Studio + low level | `fmodstudio64_vc.lib`, `fmod64_vc.lib`, `fmod*.dll`; `sdk/audio/ac_fmod_sdk_1_9` | the sound is FMOD banks; whether we use the FMOD runtime (its licence) or read the banks ourselves is a decision |
+| Python 3.3 | `python33.dll` | the in-game apps' API is ours to reproduce; the interpreter is a decision |
+| Steamworks, LibOVR, OpenVR, Fanatec SDK, `acSDK` (Evotek), FW1FontWrapper, DirectX SDK (d3dx11, d3dcompiler, dinput8, XInput, DirectWrite) | the PDB's module list | identified, not reversed |
+
+## Not established yet
+
+None of these is used in `src/` until it has a source. Each row is a first task.
+
+| what | where the answer is |
+|---|---|
+| the order inside a physics step (the rate is established: 3 ms, `dt = 0.003f`, driven by `ksGetTime()` in ms — `PhysicsDriveThread::run` 0x140123150, docs/functions/acs.md) | `PhysicsEngine::step` 0x140264760 |
+| the integration scheme, and where ODE's `dWorldStep`/`dWorldQuickStep` sits in the step | `PhysicsEngine`, `PhysicsCore`, `RigidBodyODE` |
+| ODE's exact version | acs.pdb's ODE types and function list against upstream releases |
+| the coordinate system, handedness, units | `KN5IO`, `Node`, `Car` and the kn5 data |
+| `data.acd`'s layout and its protection | the reader of `/data.acd`, `ksSecurity` |
+| which wins when a car has both `data/` and `data.acd` | the same loader |
+| the shared-memory pages (`acpmf_physics`, `acpmf_graphics`, `acpmf_static`) and their exact layouts | `SharedMemoryWriter` and its types in acs.pdb |
+| the UDP remote telemetry (its port is said to be 9996) | `UDPCommandListener` |
+| what `.fxo` is: bare DXBC or an effect container | the file's header; `KGLShader` |
+| what `_RDATA` (entropy 7.25) holds | not established |
+| whether the original runs well enough under CrossOver/Wine on this Mac to be measured, or needs Windows | try it (see "Measuring the original") |
+
+## How the work goes
+
+One pass is not "try something and see". It is four steps, and skipping any of
+them is expensive:
+
+1. **A measure.** First write down how we will know the task is done: a command,
+   a number, a screenshot, a telemetry diff. "The car drives" is not a measure.
+   "The abarth500 at rest on a flat surface settles to the same four wheel loads
+   as the original's shared memory reports, within 0.1 N" is.
+2. **A source.** The answer comes from the binary or from the game's data, not
+   from memory, a forum or a physics textbook.
+3. **Notes and code.** What was reversed goes into `docs/` and `src/` right away
+   — **whole**, not just the side needed today (rule 3).
+4. **Verification.** Run the measure. If it does not match, go back to the source
+   rather than tweaking numbers.
+
+A sign the pass went wrong: a third "let's try it this way" without a single new
+look at the binary.
+
+## Rules
+
+### 1. Knowledge lives in files, not in the conversation
+
+Never pull whole decompilations into the conversation. The order is: search (a
+symbol, a string, an xref) → take apart **one** function → write the notes into
+`docs/functions/<module>.md` — and do not go back to the binary for the same
+question.
+
+Write the notes **immediately**, while the binary is open. Every note carries the
+address it came from (and, here, the PDB name); without it the note cannot be
+checked.
+
+### 2. Look whether the tool already exists
+
+See "Tools". If it is missing — **make it first**, then work. One-off manual work
+leaves nothing behind; a script is visible in git, can be re-run, and shows where
+the answer came from.
+
+### 3. Take a structure apart whole, not one field at a time
+
+When a function, a format, a structure or an `.ini` section is open — write down
+**all** the fields, **all** the keys, **all** the branches, including the version
+branches (`[HEADER] VERSION=` exists in many of the car's files, and each version
+is a branch in the reader). Even the ones not needed today:
+
+* in the notes — a table of every field with its type, size, offset and the
+  address it is read at;
+* in the code — a structure with every field, the unused ones marked "not used
+  yet", not silently dropped;
+* fields whose purpose is unclear are written down too, with an honest "purpose
+  not established".
+
+The PDB makes this cheap: a class's layout is one query (rule 16).
+
+### 4. Do not reinvent what is already done
+
+The game's own data, the official documents in `sdk/` and Kunos's published
+interface documents (shared memory, Python API, UDP telemetry, server plugins)
+come first. Reverse engineering is for what is not available openly.
+
+`reference/` (not in git) holds third-party work for comparison. Its licences
+differ and most are **unknown or incompatible** with MIT: it is a source of
+**hints**, not of code, and everything taken from there is verified against the
+binary or the data. Before reading any of it, write its licence into
+`docs/research/00-prior-art.md`.
+
+### 5. Nothing is unpacked to disk
+
+The install is read in place. `data.acd` is decoded **in memory**, kn5 textures
+are taken out of the kn5 in memory; nothing extracted goes to disk or into git.
+Test data in git is synthetic or tiny and made by us — never the game's files.
+
+### 6. No fudged numbers
+
+Every constant in `src/` comes from one of three sources, named next to it:
+
+* the game's data (a `.ini`, a `.lut`, a kn5, a shader's meta);
+* the binary (an address in `acs.exe`, with its PDB name);
+* a direct measurement of the running original (telemetry, a RenderDoc capture).
+
+Picking a number so that it "drives about right" is forbidden, even when the
+result matches. With no source, leave it, write **"not measured"**, and say so.
+
+An indirect conclusion is fudging too: a value that fits the telemetry is not
+thereby the value the original uses.
+
+### 6a. Every comment names the address it came from
+
+The format (the angle brackets are placeholders, not a claim):
+
+```cpp
+// <what the value or the rule is> (`acs.exe`, <Class::method as acs.pdb names it>,
+// 0x<address>). <Where the number itself comes from: an immediate, a field, a key>.
+```
+
+Addresses are the image's virtual addresses (`acs.exe`'s ImageBase is
+0x140000000). If the source is the data, name the file and the key:
+`data/tyres.ini`, `[FRONT] DY_REF` (`[HEADER] VERSION=7` in the SDK's abarth500
+sample — say which version the rule was read for). If there is no address,
+there is no source: write "not measured".
+
+### 7. Behaviour is reversed too, not only numbers
+
+Knowing *what* a value is, is not enough — we need **who sets it and when**: in
+which step of the physics tick, before or after the integration, from which
+input. The order of updates is behaviour.
+
+### 8. Clean room
+
+Code in `src/` is written from the behaviour notes; decompiler output is never
+copied verbatim. The PDB's type layouts are facts about the data and may be
+written down field by field; the code that uses them is ours.
+
+### 9. Check yourself on the instrument, not in your head
+
+A change to the renderer is done when it is visible in a screenshot next to a
+capture of the original. A change to the physics is done when the telemetry diff
+says so. A numeric proof of one kind does not stand in for another: "the
+function returns 3.2" says nothing about whether the car settles where the
+original's does. When something cannot be checked yet, say so plainly.
+
+### 10. Files are edited with the built-in tools
+
+Code changes go through `Read`, `Edit`, `Write` — not through
+`python3 -c "s.replace(...)"` or `sed -i`. A blind substitution silently does
+nothing when the text differs slightly, and hits the wrong place when the text
+occurs twice. Scripts belong to pulling data out of the binary or the game's
+files.
+
+### 10a. The repository is in English
+
+Code comments, `docs/`, `README.md`, this file, commit messages, and every string
+a program prints. The conversation with the maintainer is the one exception: it
+goes in whatever language suits (Ukrainian, so far).
+
+### 11. One thing per file
+
+`main.cpp` is the entry point: arguments, mode selection, the frame loop. Every
+format, every physics component, every subsystem lives in its own module with
+its own header and its own test. If it can be checked by a test, it does not
+belong in `main.cpp` (OpenBattlefield2's `main.cpp` reached 6000 lines before
+this was a rule).
+
+### 12. When you do not know, open the binary — do not invent a way around
+
+When behaviour does not match, the answer is looked for **in the binary**. Not
+"let's try another coefficient", not "let's add damping so it stops
+oscillating", not "let's take the neighbouring field, it looks about right". The
+sign that you are working around instead of reversing: the comment you are about
+to write wants to say "looks like", "tuned", "so it stops jittering".
+
+### 13. What the original does is measured on the original
+
+The data says what **exists** — a key in `tyres.ini`, a node in a kn5, a channel
+in `acsys.py`. It does not say what the engine does with it. A claim about
+behaviour comes from the binary or from a measurement of the running original,
+not from the `.ini` plus reasoning, however sound the reasoning.
+
+And the measurement's own limits are part of it. Before writing the answer, ask
+what the instrument could not see: a channel sampled once per graphics frame
+while the physics runs several steps per frame, a value smoothed for display, a
+clamp, a default, a log line that rounds.
+
+### 14. Floating point is behaviour
+
+The original is x64 MSVC 2013 code: scalar SSE, single precision where its
+fields are `float` and ODE is built single precision. A simulation diverges from
+the last bit outward, so:
+
+* every variable's type (`float`/`double`) is taken from the PDB, not chosen;
+* the order of operations follows the decompilation;
+* the physics is compiled without contraction into FMA and without fast-math
+  (`-ffp-contract=off`, no `-ffast-math`; clang contracts by default, and arm64
+  has FMA everywhere). Whether the original's code contains any FMA
+  instruction at all is **not checked yet** — look for `vfmadd*` in the
+  disassembly before assuming either way;
+* the CRT's transcendental functions (`sinf`, `cosf`, `powf`, `expf`,
+  `atan2f`…) are not bit-identical between MSVC and Apple's libm. acs.exe takes
+  the CRT from **`MSVCR120.dll`** (imported, not linked statically —
+  `tools/pe_info.py`), so the reference implementation is that DLL's. Where the
+  telemetry diff shows a divergence starting at one of them, that is a finding to
+  write down, not noise to accept.
+
+### 15. Library code is identified, not reversed
+
+ODE is open source (dual BSD/LGPL): we use the **same version, built with the
+same configuration** (`ODE_single_precision`, OPCODE trimesh with the new
+collider and 16-bit indices, threading), and verify the match against acs.pdb's
+ODE types and functions. Reversing ODE's code out of `acs.exe` would be wasted
+work. The same goes for the CRT and the STL (Ghidra's Function ID), FMOD, YEBIS,
+Python: find where Kunos's code calls them, reverse *that*.
+
+### 16. The PDB is the dictionary
+
+acs.pdb gives every function its name and every class its layout: field names,
+offsets, types, vtables. Load it into Ghidra before anything else, and never
+invent a name or a layout that the PDB has. What the PDB does **not** give is
+behaviour — that comes from the code.
+
+### 17. The DRM stub is not touched
+
+The SteamStub wrapper (`.bind`) is not removed, patched or run around. Static
+analysis works on `acs.exe` as it is on disk (its `.text` is in the clear),
+together with acs.pdb. Dynamic measurements happen on the game as it normally
+runs. If a question ever seems to need more than that, stop and ask the
+maintainer.
+
+## Sources of truth
+
+The truth is in the **client**, `acs.exe`. Order of work: the game's data →
+`acs.exe` in Ghidra with acs.pdb → the running original → the side binaries →
+the official documents → hints.
+
+| source | what it gives | when to reach for it |
+|---|---|---|
+| **game data** | `content/cars/*` (kn5, `data.acd`, ini, lut, ksanim, sfx), `content/tracks/*`, `system/cfg/*.ini`, `system/data/*`, `system/shaders/win/*`, `apps/python/system/acsys.py` | always first: most "engine constants" live in the data |
+| **`acs.exe` + `acs.pdb`** | the original's behaviour, with every function named and every class laid out | **the main source** |
+| **the running original** | shared memory, the Python API, `log.txt`, the dev apps and the telemetry export, replays, RenderDoc captures | to measure what the code does; the only source for what is drawn |
+| `acShowroom.exe` + `.pdb` | the same `KunosSim` renderer in a small, unwrapped program | a second view of the renderer's code |
+| `acs_x86.exe` + `.pdb` | the 32-bit build of the same game | a cross-check where the x64 code is unclear; **x64 is the reference** |
+| .NET binaries (`AssettoCorsa.exe`, `ksEditor`, `knSusEditor`, `ksNet.dll`, `ksMathCore.dll`, `acServerManager`) | decompile to readable C#: what the launcher writes into `race.ini`, the editor's kn5 writer, the suspension editor's geometry | the launcher's protocol with `acs.exe`; the formats from the writing side |
+| `server/acServer` (Go, symbols, DWARF) | the multiplayer server whole, named | the network protocol from the server's side |
+| official documents | `sdk/dev/car_pipeline_2.0rev/AC_Pipeline_PUB_Rev2.0.pdf`, `sdk/audio/AC Audio Pipeline 1.9.pdf`, `sdk/modding_changelog.txt`, the tyre samples in `sdk/dev/v1.5_tyres_ac`, the server plugin example `ACSProtocol.cs`; Kunos's published documents for shared memory, the Python API and the UDP telemetry | what the data means to its authors — cite with version |
+| hints | community tools and documentation (kn5 importers, Content Manager, Custom Shaders Patch's documentation, AssettoServer, forum threads, Kunos developers' blog posts) | an idea where to look; **never** the answer |
+
+## Measuring the original
+
+The instrument for the physics is a **telemetry diff**: the same input into the
+original and into ours, both logged per physics step, compared channel by
+channel. The first channel to diverge names the function to read: wheel loads
+before slip means the suspension; slip before forces means the tyre's kinematics.
+
+What the original offers, in the order to establish them:
+
+* **`log.txt`** (`Documents/Assetto Corsa/logs/`) — what the game prints while
+  loading; the strings lead to the code that computes the values.
+* **Shared memory** (`acpmf_static` is in the binary's strings; `acpmf_physics`
+  and `acpmf_graphics` are the names Kunos's document gives — confirm them in
+  `SharedMemoryWriter`): wheel loads, slip, suspension travel, pressures,
+  temperatures, the final force feedback… The layouts come from acs.pdb
+  (`SharedMemoryWriter`'s types), checked against Kunos's document. **Our engine publishes the same pages** — then one reader logs both.
+  Establish how often a page is written (its packet id per step or per frame)
+  before trusting a per-step comparison.
+* **An in-game Python app** (`tools/ac_probe/`, installed into the original's
+  `apps/python`): `ac.getCarState` with the 73 `acsys.CS` channels — slip angle,
+  slip ratio, `Mz`, loaded radius, contact points… It runs once per graphics
+  frame: log the step counter beside every sample (rule 13).
+* **The engine's own instruments**: `system/cfg/assetto_corsa.ini`'s
+  `[AC_APPS] ENABLE_DEV_APPS`, `[TELEMETRY] EXPORT_ENTIRE_SESSION` and
+  `DEBUG_PHYSICS`, and `TyreTester` in `ksPhysicsAC` — what each produces is not
+  established yet.
+* **Input**: a scripted virtual controller (vJoy/ViGEm on Windows) replaying an
+  input file, so the original gets exactly the inputs ours gets. Until that exists,
+  start with measures that need no input: a car settling at rest (loads, travel,
+  ride height, CG height), the engine at idle.
+* **Frames**: RenderDoc captures of the original (D3D11) are the only source for
+  renderer measurements.
+
+Where the original runs is not decided: CrossOver/Wine on this Mac may be enough
+for the data, `log.txt`, shared memory and the Python probe; RenderDoc and the
+virtual controller want Windows. Record what was tried and what worked.
+
+## Tools
+
+Binary work goes through **Ghidra** with acs.pdb loaded (the `ghidra` MCP server,
+or REA for one-function dossiers — see below). Scripts are for lists and constants,
+never for control flow.
+
+| tool | what it gives | status |
+|---|---|---|
+| Ghidra project `ghidra_projects/acs` (`acs.exe` with acs.pdb applied) | names, layouts, vtables, decompilation | **works**. Ghidra 12.1.4, `JAVA_HOME=/opt/homebrew/opt/openjdk@21`. Ghidra does not find the PDB by itself: import with `-preScript SetPdb.java <pdb>` (tools/ghidra_scripts); 360 s |
+| `tools/ghidra_scripts/DecompileByName.java` | functions whose name contains a substring → a file under `ghidra_projects/decomp/` | works: `analyzeHeadless ghidra_projects acs -process acs.exe -noanalysis -readOnly -scriptPath tools/ghidra_scripts -postScript DecompileByName.java <out> <substr>...` |
+| `tools/pe_info.py <pe>` | sections, entropy, entry point, imports, the RSDS record (PDB GUID, age, path) | works (standard library only) |
+| `tools/pdb_info.py <pe> <pdb>` | does the PDB match the exe; type count; the module list (`--modules`, `--libraries`) | works |
+| `tools/pdb_type.py <pdb> <Class>` | one class's layout as a notes table: offset, size, type, name; `--methods`; `--list <substr>` | works |
+| `tools/pdb_sym.py <pdb> <Class::method>` | public symbols with their VAs; `--address` for the reverse | works |
+| `tools/pe_read.py <pe> <va>... --wchar/--wstr/--str/--f32/--f64/--i32/--hex N` | a constant the decompiler shows only as a label (`u__`, `__real@…`) | works |
+| `tools/ghidra_scripts/DisassembleByName.java` | the instructions of named functions → a file: which field an instruction writes, which immediate a constant is | works (same command line as DecompileByName; a headless run is ~15 s) |
+| `kn5_info` (C++, `build/<preset>/tools/kn5_info`) | one kn5 in full, or `--all <dir>`: every kn5 read exactly to its end | works: 1089/1089 files of the install, 71 s |
+| `llvm-pdbutil` (`brew install llvm`) | dump a type, publics, globals, a module's symbols | not needed so far (the tools above) |
+| REA (`reference/rea`) | one function whole as an evidence record; a dossier goes to a file and is read with `tools/rea_dossier.py`, never pasted | check it takes x64 PE and whether it applies the PDB |
+| `ilspycmd` | the .NET binaries as C# | install |
+| Ghidra's Go support, GoReSym | `acServer`'s functions, types, strings | when the network starts |
+| a DXBC disassembler (`vkd3d-compiler` from vkd3d, or `fxc /dumpbin` under Wine) | the shaders' instructions | to find out what `.fxo` is first |
+| `kn5_info`, `acd_list`, `ini_dump`, `lut_dump`, `ksanim_info`, `ai_spline_info` (C++, built with the project) | the formats, each read to its end | to make, one per format, each with a test |
+| `tools/ac_probe/` (Python 3.3 app for the original) | per-frame log of the car-state channels with the step counter | to make |
+| `tools/ac_shm_log` | per-step log of the original's (or our) shared-memory pages | to make |
+| `tools/telemetry_diff` | two logs → the first diverging channel and step | to make |
+| live rig: the original Linux `acServer` in Docker (it is i386: a `linux/386` image) + a packet capture | the multiplayer from both ends | when the network starts |
+
+## Working fast without guessing
+
+What made OpenBattlefield2 slow, and what to do instead:
+
+* **Names before reading.** acs.pdb names everything; Function ID names the CRT
+  and STL; ODE is recognised and skipped (rule 15). Never read a function that is
+  still `FUN_…`.
+* **Types before reading.** Apply the PDB's types and the decompilation of
+  `Car::step` reads like source with field names. Spend the first hour on the
+  project setup, not on the first function.
+* **One trip per structure.** A function, a class, a file format is taken whole
+  the first time (rule 3). Every field left for later is a second trip.
+* **The data first.** Most numbers are in `content/` and `system/cfg/`; the binary
+  says what is done with them.
+* **The diff says where to look.** With the telemetry diff in place, the next
+  function to reverse is the one behind the first diverging channel — not a guess
+  about what "probably" differs.
+* **Big answers go to files.** A decompilation, a dossier, a type dump, a packet
+  log is saved under `ghidra_projects/` or `captures/` (not in git) and read with
+  `grep`. The conversation gets the ten lines that matter.
+* **One question, one tool call.** Read a constant with a script over the PE, a
+  layout with `pdb_type`, control flow with Ghidra. Do not decompile a function to
+  read one float.
+* **Rename in the project as you go.** Whatever was understood beyond the PDB is
+  written into the Ghidra project and into `docs/`, so it is never searched for
+  twice.
+* **The physics core first.** The step, the order of the step and the integrator
+  decide everything downstream; the tyre model on top of an unverified step cannot
+  be verified.
+* **Stop after the third try.** A third attempt without a new look at the binary
+  means the source is missing, not the parameter.
+
+## Formats
+
+Prior art exists for most of them (kn5 importers, Content Manager, various
+`data.acd` tools) — **hints only**, licences checked first (rule 4). Our readers
+are written from the binary's reader (`KN5IO`, the `data.acd` loader, the ini/lut
+reader) and checked against **every file of the install**: each one read exactly
+to its end, the counts printed by the tool.
+
+| format | where | reader in `acs.exe` |
+|---|---|---|
+| `.kn5` — models, materials, embedded textures, node tree | cars, tracks, `content/objects3D`, `content/driver` | `KN5IO` |
+| `data.acd` — the car's `data/` folder, protected | each car | the `/data.acd` loader, `ksSecurity` |
+| `.ini`, `.lut`, `.rto` — the car's and the engine's settings and curves | `data/`, `system/cfg/` | the ini reader (`OptionFile`?), `Curve` |
+| `.ksanim` — node animations (doors, wipers, steering wheel) | `animations/` | `Animation*` |
+| `.knh` — the driver's position hierarchy | `driver_base_pos.knh` | not found yet |
+| AI spline (`ai/*.ai`) | tracks | `AISpline` |
+| `.fxo` + `_meta.ini` — shaders | `system/shaders/win` | `KGLShader`, `ShaderManager` |
+| FMOD banks (`.bank`, `GUIDs.txt`) | `sfx/` | `ksAudioFMOD` |
+| `.acreplay` | the user's documents folder (path not checked) | `ReplayRecorder` |
+| `race.ini` — the session the launcher hands to `acs.exe` | `Documents/Assetto Corsa/cfg/` | the launcher (C#) writes it, `acs.exe` reads it |
+
+## Code
+
+The stack follows OpenBattlefield2, whose modules are the maintainer's own MIT
+code and may be brought over (adapted, with their tests): C++20 without
+extensions, CMake presets, `-Wall -Wextra -Wpedantic -Werror`, SDL3 with SDL_GPU,
+**arm64 macOS** the main platform, the Windows preset kept building. Nothing
+platform-specific outside `core/platform.h`; graphics only through `gfx`; paths
+only through one normalising function.
+
+Planned modules, named after the engine's libraries:
+
+| module | holds | the engine's |
+|---|---|---|
+| `core` | platform, paths, maths, threads | `ksCommon`, `kml`, `ksThreads` |
+| `vfs` | the install, `data.acd` in memory | the `/data.acd` loader, `ksSecurity` |
+| `config` | ini, lut, rto | the ini reader, `Curve` |
+| `model` | kn5, ksanim, knh | `KN5IO`, `Model`, `Node`, `Animation` |
+| `physics` | the step, ODE (vendored, pinned), the car and each component | `PhysicsEngine`, `ksPhysicsCoreODE`, `ksPhysicsAC`, `ksTyreModel` |
+| `track` | surfaces, the AI spline, the timing | `Track`, `AISpline`, `SurfacesManager` |
+| `render` | the D3D11 renderer's behaviour through SDL_GPU | `KunosSim`, `kgl` |
+| `audio` | the FMOD banks | `ksAudioFMOD` |
+| `telemetry` | the shared-memory pages, the UDP telemetry | `SharedMemoryWriter`, `UDPCommandListener` |
+| `net` | the client side of multiplayer | `ksNetwork` |
+| `app` | the executable | `acs` |
+
+Building (once the project exists):
+
+```bash
+cmake --preset macos-arm64-debug && cmake --build --preset macos-arm64-debug
+ctest --test-dir build/macos-arm64-debug --output-on-failure
+```
+
+Tests: one file per format and per physics component. **No format stays without
+a test**, and no physics component stays without a recorded case from the
+original (an input file and the original's log of it, kept outside git if it is
+large).
+
+## Day one (when the download finishes)
+
+1. Hash the binaries (`shasum -a 256 acs.exe acs.pdb acs_x86.exe …`) and write the
+   hashes into `docs/research/00-install.md` with the Steam build id
+   (`steamapps/appmanifest_244210.acf`, or the depot manifest) — every address in
+   `docs/` is for that build.
+2. Re-run `tools/pe_info.py` and `tools/pdb_info.py` on the finished files; check
+   `acs_x86.pdb` against `acs_x86.exe` and `acShowroom.pdb` against its exe.
+3. Count the content: cars, tracks, kn5 files, `data.acd` files.
+4. Set up the Ghidra project: `acs.exe`, acs.pdb applied, RTTI, Function ID; check
+   that `WinMainCRTStartup` and `PhysicsEngine::*` are named.
+5. Dump the module list and the classes of `ksPhysicsAC` into
+   `docs/reference/acs-source-tree.txt` and `docs/reference/acs-classes.txt`.
+6. Find the physics step (rule: the first row of "Not established").
+7. Find ODE's version; vendor it into `third_party/ode` at that version.
+8. Run the original once (CrossOver or Windows), keep its `log.txt`, read the
+   shared memory, and decide where measurements will be taken.
+9. Write `docs/research/00-prior-art.md` with each third-party source and its
+   licence.
+
+## Rakes OpenBattlefield2 already stepped on
+
+* **Reading by address without control flow.** A line-based script over
+  disassembly put a field under the wrong mask bit, because blocks are not laid
+  out in execution order. Control flow is Ghidra's job.
+* **A short measurement finished off with a plausible story.** Three wrong answers
+  in one day came from a measurement whose own limit (a cut-off list, a sampler's
+  wrap, a misread unit) was not asked about.
+* **One reader for everything in a row.** An error in one record killed the whole
+  stream. Read by length; let a separate reader take the contents.
+* **A physics step as long as a frame.** The engine counts in its own fixed steps;
+  without that, behaviour changes with the frame rate.
+* **A helper layer that shadows the source of truth.** When it does not know, the
+  main condition decides.
+* **The same logic in two places.** One copy gets fixed, the other stays wrong.
+* **A list searched to keep from visiting twice.** Quadratic; a set or a stamp.
+* **A dossier pasted into the conversation.** One analysis answer was 5 MB for a
+  2.7 KB function, repeated three times; it goes to a file.
+* **Blind text substitution in source files** (rule 10) — it happened even with
+  the rule written down; use the editing tools.

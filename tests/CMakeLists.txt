@@ -1,0 +1,10 @@
+function(oac_test name)
+  add_executable(${name} ${name}.cpp)
+  target_link_libraries(${name} PRIVATE ${ARGN} oac_flags oac_fp)
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+oac_test(test_fp oac_core)
+oac_test(test_kn5 oac_model)
+oac_test(test_ini oac_config)
