@@ -1,0 +1,25 @@
+# OpenAsetto's changes to ODE 0.13.1
+
+Upstream: odedevs/ode tag 0.13.1, commit `8d855267385a1df061edff19e66aabffacc2259f`.
+Added: `CMakeLists.txt` (the build), this file.
+
+## Why the sources are changed at all
+
+acs.exe's ODE is not upstream compiled with strict floating point: its
+`dMassSetBoxTotal` multiplies by the float reciprocal of 12 where the source
+divides by 12 — an MSVC `/fp:fast`-style rewrite (the same shows in Kunos's own
+code, e.g. `* 0.33333334f` in `CubicSpline::computeCoefficients`). So the
+binary's arithmetic, not upstream's, is the reference (CLAUDE.md rule 14), and
+where a function of ours is shown to differ, its source is changed here to
+compute what the binary computes — with the address it was read from.
+
+Each change is found by a measurement first (a value of ours differing from the
+original's), then confirmed in the original's disassembly.
+
+| function | acs.exe | change | found by |
+|---|---|---|---|
+| `dMassSetBoxTotal` (`ode/src/mass.cpp`) | 0x140346bc0; constant 0.083333336f at 0x1404c6510 | `total_mass / 12.0` → `(sum) * (total_mass * 0.083333336f)`, the binary's MULSS order | `LOCAL INERTIA` in log.txt: 974.122742 1087.072754 315.423370 (lotus_elise_sc) vs upstream's 974.122620 1087.072632 315.423340 |
+
+Not audited yet: every other ODE function on the physics path (`dWorldStep`
+and its LCP solver, the colliders, `dBodyAddForce*`, the rotation update).
+Divisions by constants are the first thing to look for in each.

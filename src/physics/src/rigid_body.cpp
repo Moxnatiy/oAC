@@ -1,0 +1,131 @@
+#include "physics/rigid_body.h"
+
+namespace oac::physics {
+
+RigidBody::RigidBody(PhysicsCore& core) {
+    id_ = dBodyCreate(core.world());
+    dBodySetFiniteRotationMode(id_, 1);
+    dBodySetFiniteRotationAxis(id_, 0.0f, 0.0f, 0.0f);
+    dBodySetLinearDamping(id_, 0.0f);
+    dBodySetAngularDamping(id_, 0.0f);
+    dBodySetData(id_, this);
+}
+
+RigidBody::~RigidBody() {
+    if (id_) dBodyDestroy(id_);
+}
+
+void RigidBody::setMassBox(float mass, float lx, float ly, float lz) {
+    dMass m;
+    dMassSetZero(&m);
+    dMassSetBoxTotal(&m, mass, lx, ly, lz);
+    dBodySetMass(id_, &m);
+}
+
+void RigidBody::setMassExplicitInertia(float mass, float ix, float iy, float iz) {
+    dMass m;
+    dMassSetZero(&m);
+    dMassSetZero(&m);
+    m.mass = mass;
+    // Byte offsets 0x14, 0x24, 0x34 of dMass in the original's disassembly:
+    // I[0], I[4], I[8].
+    m.I[0] = ix;
+    m.I[4] = iy;
+    m.I[8] = iz;
+    dBodySetMass(id_, &m);
+}
+
+core::vec3f RigidBody::getLocalInertia() const {
+    dMass m;
+    dMassSetZero(&m);
+    dBodyGetMass(id_, &m);
+    return {m.I[0], m.I[5], m.I[10]};
+}
+
+float RigidBody::getMass() const {
+    dMass m;
+    dMassSetZero(&m);
+    dBodyGetMass(id_, &m);
+    return m.mass;
+}
+
+void RigidBody::setPosition(const core::vec3f& p) { dBodySetPosition(id_, p.x, p.y, p.z); }
+
+void RigidBody::setRotation(const core::mat44f& m) {
+    dMatrix3 r;
+    dRSetIdentity(r);
+    r[0] = m.M11;
+    r[1] = m.M21;
+    r[2] = m.M31;
+    r[4] = m.M12;
+    r[5] = m.M22;
+    r[6] = m.M32;
+    r[8] = m.M13;
+    r[9] = m.M23;
+    r[10] = m.M33;
+    dBodySetRotation(id_, r);
+}
+
+core::mat44f RigidBody::getWorldMatrix() const {
+    const dReal* r = dBodyGetRotation(id_);
+    const dReal* p = dBodyGetPosition(id_);
+    core::mat44f m;
+    m.M11 = r[0];
+    m.M12 = r[4];
+    m.M13 = r[8];
+    m.M14 = 0.0f;
+    m.M21 = r[1];
+    m.M22 = r[5];
+    m.M23 = r[9];
+    m.M24 = 0.0f;
+    m.M31 = r[2];
+    m.M32 = r[6];
+    m.M33 = r[10];
+    m.M34 = 0.0f;
+    m.M41 = p[0];
+    m.M42 = p[1];
+    m.M43 = p[2];
+    m.M44 = 1.0f;
+    return m;
+}
+
+core::vec3f RigidBody::getVelocity() const {
+    dVector3 v = {0, 0, 0, 0};
+    dBodyGetRelPointVel(id_, 0.0f, 0.0f, 0.0f, v);
+    return {v[0], v[1], v[2]};
+}
+
+core::vec3f RigidBody::getLocalPointVelocity(const core::vec3f& p) const {
+    dVector3 v = {0, 0, 0, 0};
+    dBodyGetRelPointVel(id_, p.x, p.y, p.z, v);
+    return {v[0], v[1], v[2]};
+}
+
+void RigidBody::stop() {
+    dBodySetLinearVel(id_, 0, 0, 0);
+    dBodySetAngularVel(id_, 0, 0, 0);
+    dBodySetForce(id_, 0, 0, 0);
+    dBodySetTorque(id_, 0, 0, 0);
+}
+
+void RigidBody::addForceAtLocalPos(const core::vec3f& f, const core::vec3f& p) {
+    dBodyAddForceAtRelPos(id_, f.x, f.y, f.z, p.x, p.y, p.z);
+}
+
+void RigidBody::addLocalForceAtLocalPos(const core::vec3f& f, const core::vec3f& p) {
+    dBodyAddRelForceAtRelPos(id_, f.x, f.y, f.z, p.x, p.y, p.z);
+}
+
+void RigidBody::addLocalTorque(const core::vec3f& t) { dBodyAddRelTorque(id_, t.x, t.y, t.z); }
+
+void RigidBody::setEnabled(bool enabled) {
+    if (enabled) {
+        dBodyEnable(id_);
+    } else {
+        dBodyDisable(id_);
+    }
+}
+
+void RigidBody::setAutoDisable(bool enabled) { dBodySetAutoDisableFlag(id_, enabled ? 1 : 0); }
+
+} // namespace oac::physics

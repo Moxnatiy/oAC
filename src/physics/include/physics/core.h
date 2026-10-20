@@ -1,0 +1,64 @@
+#pragma once
+
+// The ODE world as ksPhysicsCoreODE's PhysicsCore sets it up and steps it
+// (acs.exe 1.16.4; docs/functions/ksPhysicsCoreODE.md). ODE is the same
+// version and configuration (third_party/ode, 0.13.1).
+
+#include <ode/ode.h>
+
+#include <cstdint>
+
+namespace oac::physics {
+
+// CoreCPUTimes (acs.pdb): what PhysicsCore reports per step. The times are
+// wall-clock and not part of the simulation; the counts are.
+struct CoreCPUTimes {
+    double solverTime = 0;
+    double collisionTime = 0;
+    int contactPoints = 0;
+    int narrowPhaseTests = 0;
+};
+
+class PhysicsCore {
+public:
+    // PhysicsCore::PhysicsCore (0x1402cba80).
+    PhysicsCore();
+    ~PhysicsCore();
+    PhysicsCore(const PhysicsCore&) = delete;
+    PhysicsCore& operator=(const PhysicsCore&) = delete;
+
+    // PhysicsCore::step (0x1402cd690): the collision half for this step's
+    // parity (unless collisions are suspended), then dWorldStep.
+    void step(float dt);
+    // setNoCollisionSteps (+0x98): skip the collision pass for n steps.
+    void setNoCollisionSteps(int n) { noCollisionCounter_ = n; }
+
+    dWorldID world() const { return world_; }
+    dSpaceID staticSpace() const { return spaceStatic_; }
+    dSpaceID dynamicSpace() const { return spaceDynamic_; }
+    const CoreCPUTimes& cpuTimes() const { return cpu_; }
+    std::uint32_t currentFrame() const { return currentFrame_; }
+
+    // nearCallback (0x1402ccc70) and onCollision (0x1402ccda0); public for
+    // the ODE callback trampoline.
+    void nearCallback(dGeomID g1, dGeomID g2);
+
+private:
+    void collisionStep(float dt); // 0x1402cbf90
+    void onCollision(const dContactGeom* contacts, int n, dGeomID g1, dGeomID g2);
+
+    dWorldID world_ = nullptr;
+    dSpaceID spaceStatic_ = nullptr;
+    dSpaceID spaceDynamic_ = nullptr;
+    CoreCPUTimes cpu_;
+    dJointGroupID contactGroup_ = nullptr;
+    dJointGroupID contactGroupDynamic_ = nullptr;
+    dJointGroupID currentContactGroup_ = nullptr;
+    dGeomID ray_ = nullptr;
+    int noCollisionCounter_ = 0;
+    std::uint32_t currentFrame_ = 0;
+    int geomCollideTestCount_ = 0; // a global in the original
+    int broadTestCount_ = 0;       // idem
+};
+
+} // namespace oac::physics

@@ -11,6 +11,12 @@ any of it into `src/`.
 | [mdjarv/assettocorsasharedmemory](https://github.com/mdjarv/assettocorsasharedmemory) | `dc39bfacf0a70e415eaefdfc4743780e12b9f2f4` | MIT | C# structs of the `acpmf_*` pages | a cross-check of the layouts acs.pdb gives `SharedMemoryWriter` |
 | [RaduMC/kn5-converter](https://github.com/RaduMC/kn5-converter) | `79c126a07d8307d8477a99a1df241d1434838dc3` | **none** (no licence file: all rights reserved) | a C# kn5 → obj/fbx converter | hints only |
 
+## Dependencies (code that is built into OpenAsetto)
+
+| library | version | licence | where | why this version |
+|---|---|---|---|---|
+| ODE (odedevs/ode) | 0.13.1, commit `8d855267385a1df061edff19e66aabffacc2259f` | dual BSD / LGPL — used under the **BSD** licence (`third_party/ode/LICENSE-BSD.TXT`), compatible with MIT | `third_party/ode`, changes listed in `OPENASETTO_CHANGES.md` | acs.exe is built against 0.13.1 (a source path in the binary; docs/functions/ksPhysicsCoreODE.md) |
+
 Searched (2026-10-21, `gh search repos`): `kn5`, `data.acd assetto`,
 `assetto corsa physics`, `acpmf_physics`, `ksanim`, `assetto corsa shared memory`,
 `AcTools`, `assetto corsa tyre model`, `assetto corsa ai spline`,

@@ -12,6 +12,7 @@
 // @category OpenAsetto
 
 import ghidra.app.script.GhidraScript;
+import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionIterator;
@@ -62,7 +63,18 @@ public class DisassembleByName extends GhidraScript {
                     for (byte b : insn.getBytes()) {
                         bytes.append(String.format("%02x", b & 0xff));
                     }
-                    out.printf("  %s  %-24s %s%n", insn.getAddress(), bytes, insn.toString());
+                    // Name the targets of calls and jumps, so the order of calls
+                    // reads straight off the listing.
+                    StringBuilder targets = new StringBuilder();
+                    if (insn.getFlowType().isCall() || insn.getFlowType().isJump()) {
+                        for (Address to : insn.getFlows()) {
+                            Function callee = getFunctionAt(to);
+                            if (callee != null) {
+                                targets.append("  ; ").append(callee.getName(true));
+                            }
+                        }
+                    }
+                    out.printf("  %s  %-24s %s%s%n", insn.getAddress(), bytes, insn.toString(), targets);
                 }
                 out.println();
                 ++written;

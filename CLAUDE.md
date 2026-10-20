@@ -85,8 +85,9 @@ None of these is used in `src/` until it has a source. Each row is a first task.
 | what | where the answer is |
 |---|---|
 | the order inside a physics step (the rate is established: 3 ms, `dt = 0.003f`, driven by `ksGetTime()` in ms — `PhysicsDriveThread::run` 0x140123150, docs/functions/acs.md) | `PhysicsEngine::step` 0x140264760 |
-| the integration scheme, and where ODE's `dWorldStep`/`dWorldQuickStep` sits in the step | `PhysicsEngine`, `PhysicsCore`, `RigidBodyODE` |
-| ODE's exact version | acs.pdb's ODE types and function list against upstream releases |
+| ~~the integration scheme~~ — **established**: `dWorldStep` (not QuickStep) after every car's step, collisions alternating dynamic/dynamic and dynamic/static per step (docs/functions/ksPhysicsAC.md, ksPhysicsCoreODE.md) | — |
+| ~~ODE's exact version~~ — **established: 0.13.1** (a source path in the binary), configuration from `dGetConfiguration`; vendored in `third_party/ode` | — |
+| which ODE functions acs.exe computes differently from upstream (`/fp:fast` rewrites) — one found (`dMassSetBoxTotal`) | each ODE function on the physics path against the binary; `third_party/ode/OPENASETTO_CHANGES.md` |
 | the coordinate system, handedness, units | `KN5IO`, `Node`, `Car` and the kn5 data |
 | ~~`data.acd`'s layout and its protection~~ — **established**: FolderEncrypter + ksSecurity::keyFromString, all 178 archives decode (docs/functions/ksCommon.md, ksSecurity.md) | — |
 | ~~which wins when a car has both `data/` and `data.acd`~~ — **established**: `data.acd` (INIReader ctor, Curve::load) | — |
@@ -267,6 +268,14 @@ the last bit outward, so:
 
 * every variable's type (`float`/`double`) is taken from the PDB, not chosen;
 * the order of operations follows the decompilation;
+* **acs.exe itself is built with `/fp:fast`-style rewrites** (established
+  2026-10-21): divisions by constants became multiplications by float
+  reciprocals — `dMassSetBoxTotal` multiplies by 0.083333336f (0x1404c6510),
+  `CubicSpline` by 0.33333334f. Kunos's code is safe, because we follow the
+  decompiled operations, which are the compiled ones. **ODE is not**: we compile
+  it from source, so every ODE function on the physics path must be checked
+  against the binary; changes go into `third_party/ode/OPENASETTO_CHANGES.md`
+  with their address;
 * the physics is compiled without contraction into FMA and without fast-math
   (`-ffp-contract=off`, no `-ffast-math`; clang contracts by default, and arm64
   has FMA everywhere). Whether the original's code contains any FMA
@@ -376,6 +385,7 @@ never for control flow.
 | `tools/ghidra_scripts/DisassembleByName.java` | the instructions of named functions → a file: which field an instruction writes, which immediate a constant is | works (same command line as DecompileByName; a headless run is ~15 s) |
 | `kn5_info` (C++, `build/<preset>/tools/kn5_info`) | one kn5 in full, or `--all <dir>`: every kn5 read exactly to its end | works: 1089/1089 files of the install, 71 s |
 | `acd_list` (C++) | `<content/cars>`: every data.acd decoded in memory, every ini/lut inside read with the engine's readers; `<car>`: its key and entries; `<car> --show <file>`: one decoded file to stdout | works: 178/178 archives, < 1 s |
+| `car_probe` (C++) | builds a car's physics objects with our engine and prints what the original prints in log.txt (today `LOCAL INERTIA`); `--all <content/cars>` | works: lotus_elise_sc matches the original bit for bit; 178/178 cars build |
 | `tools/ghidra_scripts/StringRefs.java` | strings containing a substring → every function referencing them | works |
 | `tools/ghidra_scripts/RefsTo.java` | addresses or exact symbol names → every reference with its function | works; summarise its output with grep, it can be long |
 | `llvm-pdbutil` (`brew install llvm`) | dump a type, publics, globals, a module's symbols | not needed so far (the tools above) |

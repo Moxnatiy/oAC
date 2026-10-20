@@ -1,0 +1,48 @@
+#pragma once
+
+// RigidBodyODE (ksPhysicsCoreODE, acs.exe 1.16.4): IRigidBody over a dBody.
+// Each method makes the ODE calls the original makes, in its order
+// (docs/functions/ksPhysicsCoreODE.md).
+
+#include "core/math.h"
+#include "physics/core.h"
+
+namespace oac::physics {
+
+class RigidBody {
+public:
+    explicit RigidBody(PhysicsCore& core); // 0x1402cd800
+    ~RigidBody();
+    RigidBody(const RigidBody&) = delete;
+    RigidBody& operator=(const RigidBody&) = delete;
+
+    // setMassBox (0x1402ce890): dMassSetBoxTotal(mass, lx, ly, lz).
+    void setMassBox(float mass, float lx, float ly, float lz);
+    // setMassExplicitInertia (0x1402ce910): writes I[0], I[4], I[8] — the
+    // first column, as the original does; ODE then falls back to invI =
+    // identity. Reproduced, not fixed.
+    void setMassExplicitInertia(float mass, float ix, float iy, float iz);
+    core::vec3f getLocalInertia() const; // 0x1402ce480: I[0], I[5], I[10]
+    float getMass() const;               // 0x1402ce570
+
+    void setPosition(const core::vec3f& p);     // 0x1402ce9e0
+    void setRotation(const core::mat44f& m);    // 0x1402cea00: transposed into ODE's R
+    core::mat44f getWorldMatrix() const;        // 0x1402ce6c0
+    core::vec3f getVelocity() const;            // 0x1402ce680: dBodyGetRelPointVel(0,0,0)
+    core::vec3f getLocalPointVelocity(const core::vec3f& p) const; // 0x1402ce4e0
+    void stop();                                // 0x1402cead0
+
+    void addForceAtLocalPos(const core::vec3f& f, const core::vec3f& p);      // 0x1402cdee0
+    void addLocalForceAtLocalPos(const core::vec3f& f, const core::vec3f& p); // 0x1402cdfc0
+    void addLocalTorque(const core::vec3f& t);                                // 0x1402ce060
+
+    void setEnabled(bool enabled);     // 0x1402ce870
+    void setAutoDisable(bool enabled); // 0x1402ce840
+
+    dBodyID id() const { return id_; }
+
+private:
+    dBodyID id_ = nullptr;
+};
+
+} // namespace oac::physics
