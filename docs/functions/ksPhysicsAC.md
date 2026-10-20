@@ -203,7 +203,7 @@ the disassembly (each `getFloat` followed by its store):
 | `DAMP_BUMP`, `DAMP_REBOUND`, `DAMP_FAST_BUMP`, `DAMP_FAST_REBOUND`, `DAMP_FAST_BUMPTHRESHOLD`, `DAMP_FAST_REBOUNDTHRESHOLD` | `damper.bumpSlow` 0x198, `reboundSlow` 0x190, `bumpFast` 0x19c, `reboundFast` 0x194, `fastThresholdBump` 0x1a0, `fastThresholdRebound` 0x1a4 | thresholds 0 → **0.2**; fast rates 0 → the slow ones |
 | `BUMP_STOP_RATE` | `bumpStopRate` 0x10 | 0 → **500000** (0x48f42400) |
 | `BUMP_STOP_PROGRESSIVE` (only if the key exists) | `bumpStopProgressive` 0x14 | prints `Using progressive bump rate %f for %S` |
-| `STATIC_CAMBER` | `staticCamber` 0x18 | `−(deg · 0.017453292f)`; negated again for odd index (right wheels) |
+| `STATIC_CAMBER` | `staticCamber` 0x18 | `−(deg · 0.017453f)` (`MULSS` by 0x1414196dc = 0x3c8ef998, then `XORPS` sign flip, 0x1402c2e54); negated again for odd index (right wheels). The setup screen then rewrites it at session start — see "The setup at session start" |
 | `PACKER_RANGE` | `packerRange` 0x2c | |
 | `[DAMAGE] MIN_VELOCITY, GAIN, MAX_DAMAGE, DEBUG_LOG` | `damageData` | if the section exists |
 
@@ -565,6 +565,147 @@ smallest depth (the first found when best < 0). Hit → `hasContact`, position,
 normal, the geom's user data (the `CollisionMeshODE`, whose surface the tyre
 gets through vtable +0x10).
 
+## The steer link's toe: `Suspension::setSteerLengthOffset(offset)` (0x1402c3290)
+
+Called by the constructor after `attach()` (with `baseCarSteerPosition =
+dataRelToBody.carSteer` just before, and `offset = 0`) and by the steering.
+From the disassembly:
+
+```
+side = refPoint.x > 0 ? 1.0f : (refPoint.x < 0 ? -1.0f (0x1404abb9c) : 0)   (dataRelToWheel.refPoint, +0xf8)
+dataRelToBody.carSteer.x = ((damageAmount(+0x1f4) · damageDirection(+0x1f0) + offset)
+                            + side · toeOUT_Linear(+0x28)) + baseCarSteerPosition.x
+dataRelToBody.carSteer.y, .z = baseCarSteerPosition.y, .z
+core->reseatDistanceJointLocal(joints[4], dataRelToBody.carSteer, dataRelToWheel.tyreSteer)   (IPhysicsCore +0x50)
+```
+
+`PhysicsCore::reseatDistanceJointLocal(j, a, b)` (0x1402cd480): `anchor1 =
+dBodyGetRelPointPos(body0, a)`, `anchor2 = dBodyGetRelPointPos(body1, b)`,
+`dJointSetDBallAnchor1/2`, then **`dJointSetDBallDistance(j, j->distance)`**
+(the length stored at creation; a function upstream ODE 0.13.1 does not have —
+third_party/ode/OPENASETTO_CHANGES.md). The car-side end moves by the toe, the
+link keeps its length: the wheel turns. Measured: lotus_elise_sc's rear
+`TOE_OUT=0.0003` turns the rear wheels ±0.0022 rad — the original's
+`tyreContactHeading` and ours agree to 1e-4 with it (docs/research/03-car-at-rest.md).
+
+## The setup at session start
+
+The player's car does not start with the values the car's data gives: the
+setup screen, built when the session loads, passes every item of the car's
+`data/setup.ini` through an integer spinner and writes the result back. That
+is where the original's camber at rest comes from. Measured: log.txt of the
+rest runs prints `Setup change for Car: lotus_elise_sc [0] Changing: CAMBER_LF
+from 0.012217 to 0.010472`, `CAMBER_LR from 0.034906 to 0.031416`,
+`PRESSURE_LF from 25.000000 to 26.000000`.
+
+### `SetupItem` (0x88; ctor 0x1402cb170)
+
+`name`, `connectedFloat` (a `float&` into the car), `units`, `multiplier`,
+`newValue`, `attached`, `onValueChanged`, `labelMultiplier`. The ctor:
+`newValue = *connectedFloat / multiplier` (`DIVSS`, 0x1402cb23e).
+
+### `SetupManager::init(car)` (0x140289290), `initItems(attached)` (0x140289570)
+
+`init` calls **`initItems(false)`** (`XOR EDX,EDX`, 0x1402892c9), then `car.ini
+[RULES] MIN_HEIGHT` → `checkRules`, `minimumHeight_m`. `initItems` creates the
+items in this order — target, multiplier, labelMultiplier, units (constants
+decoded from their bit patterns):
+
+| item | target | multiplier | labelMult |
+|---|---|---|---|
+| `ARB_FRONT`, `ARB_REAR` | `antirollBars[0/1].k` | 1.0 | 1.0 |
+| `ARB_FRONT_NMM`, `ARB_REAR_NMM` (names as the strings before them; not checked against the asm) | `antirollBars[0/1].k` | 1000.0 (0x447a0000) | 1.0 |
+| two items on a component's +0x25c, +0x260, only when its +0x240 is 0 | not read | 1.0 | 1.0 |
+| `DIFF_POWER`, `DIFF_COAST` (under a condition not read) | `drivetrain.diffPowerRamp`, `diffCoastRamp` | 0.01 (0x3c23d70a) | 1.0 |
+| `DIFF_PRELOAD` | `drivetrain.diffPreLoad` | 1.0 | 1.0 |
+| `FRONT_/REAR_/CENTER_DIFF_POWER/COAST/PRELOAD`, `AWD_FRONT_TORQUE_DISTRIBUTION` | `drivetrain.awd*Diff.*`, `awdFrontShare` | power/coast/share 0.01; preload not read | 1.0 |
+| `PRESSURE_LF/RF/LR/RR` (`psi`) | `tyres[i].status.pressureStatic` | 1.0 | 1.0 |
+| `BRAKE_POWER_MULT`, `FRONT_BIAS` | `brakeSystem.brakePowerMultiplier`, `frontBias` | not read; 0.01 | 1.0 |
+| per wheel, LF RF LR RR: `DAMP_FAST_BUMP_x`, `DAMP_BUMP_x`, `DAMP_FAST_REBOUND_x`, `DAMP_REBOUND_x` | the suspension's `getDamper()` (+0x60) +0xc, +0x8, +0x4, +0x0 | 1.0 | 1.0 |
+| `BUMP_STOP_RATE_x`, `SPRING_RATE_x`, `PROGRESSIVE_SPRING_RATE_x` | ISuspension `bumpStopRate` 0x10, `k` 0x8, `progressiveK` 0xc | 1000.0 | 1.0 |
+| `ROD_LENGTH_x` | `rodLength` 0x24 | 1e-4 (0x38d1b717) | 1.0 |
+| **`CAMBER_x`** (`deg`) | `staticCamber` 0x18 | **−0.0017453292 (0xbae4c388) for LF, LR; +0.0017453292 (0x3ae4c388) for RF, RR** | **0.1 (0x3dcccccd)** |
+| `TOE_OUT_x` | `toeOUT_Linear` 0x28 | 1e-5 (0x3727c5ac) | 1.0 |
+| `PACKER_RANGE_x` (`mm`) | `packerRange` 0x2c | 0.001 (0x3a83126f) | 1.0 |
+| `*_HF`, `*_HR`: the same damper/spring/rod/packer set | `heaveSprings[0/1].*` | as the wheels' | 1.0 |
+| `INTERNAL_GEAR_n` (per gear; **attached = true**) | `gearSettings[n]` | 1.0 | 1.0 |
+| `FINAL_RATIO` (**attached = true**) | `drivetrain.finalRatio` | 1.0 | 1.0 |
+| `ENGINE_LIMITER`, `COAST_TORQUE_MULT` | the engine's +0x14c, +0x148 | 0.01 | 1.0 |
+| `FF_GAIN`, `STEER_ASSIST` | `car.userFFGain`, `steerAssist` | 1.0; 0.01 | 1.0 |
+
+The rows marked "not read" and the item conditions are still to be taken from
+the asm (rule 3).
+
+### `SetupManager::step(dt)` (0x14028d090) — every physics step
+
+Called from `Car::stepComponents` after `CarColliderManager::step`. For every
+item (`std::_For_each`, lambda at 0x140288b20): `v = newValue · multiplier`;
+**if `attached` and `v != *connectedFloat`**: `waitTime = maxWaitTime`,
+`printf("Setup change for Car: %S [%d] Changing: %S from %f to %f\n")`,
+`*connectedFloat = v`, `onValueChanged(item)` if set. Then the rules check
+(`checkRules`, `waitTime`, `isSetupRespectingRules` → `RaceEngineer::evalRideHeight`
+against `minimumHeight_m`).
+
+### The setup screen (`SetupScreen`, ksGame) — who attaches and what it writes
+
+`SetupScreen::SetupScreen` (0x14017c010) → `loadINI` (0x14017d950): reads
+`content/cars/<car>/data/setup.ini`; for **every SetupManager item that has a
+section there**: **`attached = 1`** (item +0x58), and a `SetupItemDef`
+(0x70): `connection = item`, `minValue = (double)(MIN / |labelMultiplier|)`,
+`maxValue = (double)(MAX / |labelMultiplier|)` (the divisions in float, 0x14017e25b),
+**`step = (double)getInt(STEP)`** (an integer read), `POS_X`, `POS_Y`, `HELP`;
+`showClicksMode = getInt(<item section>, SHOW_CLICKS)` only when the file has a
+`[DISPLAY_METHOD]` section, else 0 (the section is only tested; the value is
+read from the item's own section — `RDX = RSI`, 0x14017e47b).
+`eShowClicksType`: 0 `eShowClicksNone`, 1 `eShowClicks`, 2 `eShowClicksAbs`.
+
+`SetupTab::addItem(def)` (0x140183850) builds a `ksgui::Spinner`:
+
+| mode | spinner min, max, step | initial value |
+|---|---|---|
+| 0 | `(int)minValue`, `(int)maxValue`, `step < 1 ? 1 : (int)step` | **`(int)newValue`** — truncation |
+| 1 | `(int)(minValue / step)`, `(int)(maxValue / step)`, 1 | `(int)((double)newValue / step + 0.5)` |
+| 2 | 0, `(int)((maxValue − minValue) / step)`, 1 | `(int)((newValue − (float)minValue) / (float)step + 0.5f)` |
+
+`Spinner::setValue(int v)` (0x14024de60): `value = v > max ? max : (v < min ?
+min : v)`, then every `evOnValueChanged` handler. `addItem` sets the initial
+value **before** adding its handler, then `def.defaultValue = getValue()`.
+The handler (lambda 0x140183500) queues onto the physics thread
+(`PhysicsAvatar::executeOnPhysicsThread`) a write (0x140183620):
+
+```
+mode 0: newValue = (float)value
+mode 1: newValue = (float)step · (float)value
+mode 2: newValue = (float)step · (float)value + (float)minValue
+```
+
+At the end of its constructor `SetupScreen` calls `resetTabsValueToDefault`
+(0x14017f950, call at 0x14017c9cb) → every tab's `resetToDefaultValues`
+(0x140184420): each non-read-only spinner `setValue(def.defaultValue)` — now
+with the handler in place, so every attached item's `newValue` becomes its
+spinner's. `SetupTyresManager::resetToDefaultValues` (0x14016fa20) first sets
+the compound spinner to `defaultCompoundIndex` = `tyres.ini [COMPOUND_DEFAULT]
+INDEX` (read in its ctor, 0x140184650; < 0 or ≥ the compound count is a
+critical error); its handler (0x140184bb0) calls
+`CarAvatar::setTyreCompound(i, name)` for the four wheels (0x1400dabd0: the
+compound found by name, `Tyre::setCompound` queued onto the physics thread).
+`SetupTab::onVisibleChanged(true)` (0x140184280) does the same round trip
+(`setValue(getValue())`) whenever a tab is shown.
+
+The next `SetupManager::step` applies them. Worked through for lotus_elise_sc
+(float32, the binary's constants):
+
+| | data | `newValue` | spinner | written back | log.txt |
+|---|---|---|---|---|---|
+| CAMBER_LF | −0.7° → `staticCamber` 0.0122171 | −6.9998827 | `(int)` → −6 | −6 · −0.0017453292 = **0.010471975** | 0.010472 |
+| CAMBER_LR | −2.0° → 0.034906 | −19.999664 | −19, clamped to `(int)(−1.8/0.1)` = −18 | **0.031415924** | 0.031416 |
+| PRESSURE_LF | 26 (compound 0 at `initItems`) | 26 | 26 | 26 — after the compound 1 (`FRONT_1 PRESSURE_STATIC=25`) was set | 25 → 26 |
+
+Not read yet: the exact physics step at which these land (they are queued
+from the UI thread while the session loads), `SetupElectronics`,
+`SetupFuelManager`, the read-only ("fixed setup") path,
+`SetupScreen::loadSetupAbsolutePath`.
+
 ## Not read yet (block D continues)
 
 Read since (above): `addTyreForcesV10`, `SCTM`, `updateAngularSpeed`,
@@ -573,14 +714,19 @@ ray caster, `SurfacesManager` whole. The car at rest is compared in
 docs/research/03-car-at-rest.md.
 
 Still open, in the order the comparison asks for them:
-* the hub's orientation at rest — camber is 0.0017 / 0.0033 rad off (front /
-  rear) while the loads match; `getHubWorldMatrix` and `createFromAxisAngle`
-  are ruled out. Needs `SharedMemoryWriter`'s per-wheel travel base (+0x140)
-  and `rideHeight` to see the original's suspension state;
+* the setup at session start, the rest of it: the `initItems` rows marked "not
+  read", the items of components not ported (ARB, differentials, brakes,
+  heave springs, gears, engine), `SetupElectronics`, `SetupFuelManager`, the
+  fixed-setup path, and on which physics step the queued writes land; who
+  calls `setSteerLengthOffset` after construction (the steering — so a
+  `TOE_OUT` change from the setup reaches the steer link; ours only at
+  construction);
 * `BrakeSystem::step` (the original's front wheels are locked at rest) and
   `Drivetrain::step` (a driven wheel's speed);
 * the thermal model (`stepThermalModel`, `pressureDynamic`, grain, blister,
-  flat spots) — the original's dynamic pressure rises 0.001–0.005 psi at rest;
+  flat spots) — the original's dynamic pressure rises 0.001–0.005 psi at rest,
+  and only through it does the setup's `pressureStatic` reach the tyre's
+  spring rate;
 * `Track::step`, `stepWind`, `dynamicGripLevel` (taken as 1 in `tyre.cpp`);
 * `Car::forcePosition` (placing the car on the pit);
 * `AntirollBar`, heave springs; the tyre's normal rotation when `cosA <= 0.96`;

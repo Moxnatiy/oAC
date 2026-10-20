@@ -37,3 +37,15 @@ acs.exe passes, `ODE_OPC_16bit_indices` in its `dGetConfiguration`). Our
 `CMakeLists.txt` defines `dTRIMESH_ENABLED=1 dTRIMESH_OPCODE=1
 dTRIMESH_16BIT_INDICES=1` publicly, so every translation unit agrees; the
 sources are unchanged.
+
+## Added: `dJointSetDBallDistance`
+
+acs.exe's ODE exports a function upstream 0.13.1 lacks:
+`dJointSetDBallDistance` (0x140342800) is `MOVSS [RCX + 0xb0], XMM1; RET` — a
+store to the joint's +0xb0 (acs.pdb has no complete `dxJointDBall` type;
++0xb0 is the field `dJointGetDBallDistance` returns — `targetDistance`). Kunos's
+`PhysicsCore::reseatDistanceJointLocal` (0x1402cd480) calls it after moving a
+link's anchors, so the link keeps its length (the toe-out of
+`Suspension::setSteerLengthOffset`). Declared in `include/ode/objects.h`,
+defined in `ode/src/joints/dball.cpp`. The anchor setters and
+`updateTargetDistance` in the binary match upstream's.

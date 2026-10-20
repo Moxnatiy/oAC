@@ -42,6 +42,7 @@ public:
 
     void step(float dt);                       // 0x1402c3390
     void setERPCFM(float erp, float cfm);      // 0x1402c3230
+    void setSteerLengthOffset(float offset);   // 0x1402c3290
     // Suspension::addForceAtPos (0x1402c0bf0) without the steer-torque part
     // (steering is not implemented yet).
     void addForceAtPos(const core::vec3f& f, const core::vec3f& p);
@@ -56,6 +57,20 @@ public:
     const SDWSuspensionData& dataRelToWheel() const { return dataRelToWheel_; }
     int index() const { return index_; }
     float baseCFM() const { return baseCFM_; }
+    float bumpStopUp() const { return bumpStopUp_; }
+    float bumpStopDn() const { return bumpStopDn_; }
+
+    // The fields SetupManager::initItems connects setup items to: ISuspension
+    // bumpStopRate 0x10, k 0x8, progressiveK 0xc, rodLength 0x24, staticCamber
+    // 0x18, toeOUT_Linear 0x28, packerRange 0x2c, and the damper (getDamper,
+    // vtable +0x60).
+    struct SetupTargets {
+        float *bumpStopRate, *k, *progressiveK, *rodLength, *staticCamber, *toeOutLinear, *packerRange;
+        Damper* damper;
+    };
+    SetupTargets setupTargets() {
+        return {&bumpStopRate_, &k_, &progressiveK_, &rodLength_, &staticCamber_, &toeOutLinear_, &packerRange_, &damper_};
+    }
 
 private:
     void loadINI(const config::Ini& ini, int index); // 0x1402c1d90
@@ -74,6 +89,7 @@ private:
     Damper damper_;
     SuspensionStatus status_;
     float steerLinkBaseLength_ = 0;
+    core::vec3f baseCarSteerPosition_; // 0x1e0
     std::unique_ptr<DistanceJoint> joints_[5];
 };
 

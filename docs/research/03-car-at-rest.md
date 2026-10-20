@@ -24,26 +24,41 @@ not that the dynamics do; the original's spread between its own runs (column
 "orig 1 − orig 2") is the tolerance; channels the probe does not fill are not
 compared.
 
-## Results (2026-10-21)
+## Results (2026-10-21, second pass)
+
+After the steer link's toe and the setup at session start (below):
 
 | channel | orig 1 | orig 2 | ours | ours − orig 2 | orig 1 − orig 2 |
 |---|---|---|---|---|---|
-| `wheelLoad[0]` FL, N | 2111.26 (sd 3.2) | 2110.36 (sd 3.6) | 2109.97 (sd 1.6) | −0.39 | +0.90 |
-| `wheelLoad[1]` FR | 2109.76 (sd 3.0) | 2111.35 (sd 2.9) | 2109.99 (sd 1.5) | −1.36 | −1.59 |
-| `wheelLoad[2]` RL | 2921.23 (sd 4.1) | 2920.24 (sd 4.3) | 2921.48 (sd 2.2) | +1.24 | +0.99 |
-| `wheelLoad[3]` RR | 2920.10 (sd 3.8) | 2920.99 (sd 3.9) | 2921.49 (sd 2.2) | +0.50 | −0.89 |
+| `wheelLoad` FL, N | 2111.26 (sd 3.2) | 2110.36 (sd 3.6) | 2109.94 (sd 1.9) | −0.42 | +0.90 |
+| `wheelLoad` FR | 2109.76 (sd 3.0) | 2111.35 (sd 2.9) | 2109.97 (sd 1.9) | −1.38 | −1.59 |
+| `wheelLoad` RL | 2921.23 (sd 4.1) | 2920.24 (sd 4.3) | 2921.50 (sd 2.5) | +1.26 | +0.99 |
+| `wheelLoad` RR | 2920.10 (sd 3.8) | 2920.99 (sd 3.9) | 2921.50 (sd 2.5) | +0.51 | −0.89 |
+| `camberRAD` FL / FR | −0.000143 / +0.000177 | −0.000161 / +0.000139 | −0.000136 / +0.000137 | +2.4e-5 / −2e-6 | +1.8e-5 / +3.8e-5 |
+| `camberRAD` RL / RR | −0.032619 / +0.032650 | −0.032653 / +0.032638 | −0.032646 / +0.032645 | +7e-6 / +7e-6 | +3.4e-5 / +1.2e-5 |
+| `suspensionTravel` F, m | 0.136163 / 0.136140 | 0.136110 / 0.136124 | 0.136072 / 0.136073 | −0.04 mm | +0.05 mm |
+| `suspensionTravel` R | 0.141639 / 0.141613 | 0.141633 / 0.141648 | 0.141639 / 0.141640 | +0.01 mm | |
+| `tyreContactHeading` x, RL − FL | | −0.002208 | −0.002221 | the rear toe | |
 | `tyreContactPoint` y, m | | 5.06027 / 5.06026 / 5.05833 / 5.05833 | 5.06026 / 5.06025 / 5.05833 / 5.05832 | ≤ 1e-5 | |
 | `tyreContactPoint` x, z | | | | +0.003 / +0.006 on every wheel | |
-| `camberRAD` front L/R | | −0.000161 / +0.000139 | −0.001870 / +0.001870 | **−0.0017** | |
-| `camberRAD` rear L/R | | −0.032653 / +0.032638 | −0.035998 / +0.035999 | **−0.0033** | |
-| `wheelSlip` front | | 0.00388 / 0.00371 | 0.00362 / 0.00354 | | |
-| `wheelSlip` rear | | 0.0343 / 0.0346 | 0.0264 / 0.0264 | | |
-| `wheelAngularSpeed` front | | 0 (locked) | sd 0.008 | | |
+| `wheelSlip` front | | 0.00388 / 0.00371 | 0.00386 / 0.00394 | | |
+| `wheelSlip` rear | | 0.0343 / 0.0346 | 0.0327 / 0.0327 | | |
+| `wheelAngularSpeed` front | | 0 (locked) | sd 0.009 | | |
 | `wheelAngularSpeed` rear | | sd 0.0023 | 0 | | |
-| `wheelsPressure` | | 26.0014 / 26.0014 / 26.005 / 26.005 | 26 | | |
+| `wheelsPressure` | | 26.0014 / 26.0014 / 26.005 / 26.005 | 25 / 25 / 26 / 26 | the thermal model | |
+
+`suspensionTravel` is the page's: the suspension's `travel` minus
+`physicsInfo.bumpStopsDn[i]` (`SharedMemoryWriter::updatePhysics`, the base at
+writer +0x140 = `physicsInfo` +0x78). That `bumpStopsDn` is the suspension's own
+value shows on the static page: `suspensionMaxTravel = bumpStopsUp −
+bumpStopsDn` = 0.08 / 0.12 for `BUMPSTOP_UP/DN` 0.02/0.06 and 0.05/0.07.
+
+The first pass (before the toe and the setup) had camber 0.0017 rad off at the
+front and 0.0033 at the rear, and the rear toe ±0.00006 rad against the
+original's ±0.0022.
 
 Our own engine is bit-reproducible: two runs of `rest_probe` give identical
-logs (sha256 `b68b1135b9b67991…`).
+logs (sha256 `b8b57712a23c30d6…`).
 
 ## What it says
 
@@ -55,7 +70,7 @@ logs (sha256 `b68b1135b9b67991…`).
 * **The contact height matches** to 1e-5 m; x and z are offset by the same
   amount on every wheel: the car is placed differently (our stand-in for
   `forcePosition`), not shaped differently.
-* **The jitter is half the original's** (sd 1.5–2.2 N against 2.9–4.3 N). What
+* **The jitter is half the original's** (sd 1.9–2.5 N against 2.9–4.3 N). What
   ours lacks at rest: brakes holding the front wheels, the drivetrain on the
   rear ones, the thermal model. Not established which of them is the source.
 * **Front wheels spin, rear ones do not — the original is the other way
@@ -63,19 +78,37 @@ logs (sha256 `b68b1135b9b67991…`).
   log) and the rear, driven, ones move with the drivetrain. Ours has no brakes,
   and a driven wheel's speed is not integrated until `Drivetrain::step` is
   reversed. Expected; it also explains the rear `wheelSlip`.
-* **Pressure**: the original's dynamic pressure is 0.001–0.005 psi above the
-  static 26 — the thermal model, not reversed.
-* **Camber is off** by 0.0017 rad at the front and 0.0033 rad at the rear, the
-  same on both sides (mirrored). **Ruled out** by the disassembly:
-  `Suspension::getHubWorldMatrix` (0x1402c4c50) is
-  `XMMatrixMultiply(createFromAxisAngle((0, 0, 1.0f @0x1414196f0), staticCamber), hub world)`
-  — rotation first, as ours; `mat44f::createFromAxisAngle` (0x1400571a0)
-  matches ours element by element. So the difference is the hub's own
-  orientation at rest: the suspension geometry under load, or something
-  applied to it that ours lacks (the setup, the steer link, the joints' ERP/CFM
-  history). **Next look**: the original's hub orientation needs a channel
-  that shows it — `suspensionTravel` (its writer subtracts a per-wheel base at
-  `SharedMemoryWriter`+0x140, not read yet) and `rideHeight`.
+* **Pressure**: the setup writes the front `pressureStatic` back to 26 over
+  the compound's 25 (as the original logs), but the page shows
+  `pressureDynamic = (coreTemp − 26) · pressureTemperatureGain +
+  pressureStatic`, recomputed in `Tyre::step` with the thermal model's core
+  temperature — not ported, so ours stays at the compound's value. The
+  original's 26.0014 / 26.005 is that formula with a core slightly above 26.
+* **Camber, toe, travel now match** within the original's own run-to-run
+  spread. How it was found:
+  1. `getHubWorldMatrix` (0x1402c4c50: `XMMatrixMultiply(createFromAxisAngle((0,
+     0, 1.0f), staticCamber), hub world)`) and `mat44f::createFromAxisAngle`
+     (0x1400571a0) match ours element by element — not the matrix.
+  2. `suspensionTravel` matched to 0.1 mm while camber did not: with five
+     distance links the hub has one degree of freedom, so the hub geometry or
+     the static camber had to differ.
+  3. `tyreContactHeading` showed the rear toe missing:
+     `Suspension::setSteerLengthOffset` (0x1402c3290), called by the
+     constructor, moves the steer link's car-side end by `TOE_OUT` and keeps
+     its length (`dJointSetDBallDistance`, an addition in the binary's ODE).
+  4. The original's log.txt printed `Setup change … CAMBER_LF from 0.012217
+     to 0.010472`: the setup screen, built as the session loads, passes every
+     item of `setup.ini` through an integer spinner. `STATIC_CAMBER=-0.7` gives
+     −6.9998827 tenths of a degree (the binary's deg→rad is 0.017453f, not
+     π/180), the spinner truncates to −6, and the camber becomes −0.6°; the
+     rear's −2.0° → −19 is clamped to setup.ini's MIN −1.8°. The same pass
+     selects the tyre compound `[COMPOUND_DEFAULT] INDEX=1` (Semislicks, not
+     the Street compound 0 we had) and rewrites the front pressure.
+     docs/functions/ksPhysicsAC.md, "The setup at session start".
+  Our log now prints the same `Setup change` lines in the same order.
+* **What the original's state at rest depends on**: the car's data *and* its
+  `setup.ini` and `[COMPOUND_DEFAULT]`, through the UI at session start. A
+  comparison that skips the setup pass compares a different car.
 
 ## The surfaces found on the way
 

@@ -54,15 +54,40 @@ struct TyreStatus {
     float inflation = 1.0f;
 };
 
+// One compound of a wheel as Tyre::initCompounds (0x140280800) reads it from
+// [FRONT] / [FRONT_n] (or REAR): the parts of TyreCompoundDef setCompound
+// copies into the tyre that are used so far.
+struct TyreCompound {
+    std::string name; // NAME — CarAvatar::setTyreCompound finds compounds by it
+    // TyreData
+    float width = 0, radius = 0, k = 0, d = 0, angularInertia = 0, rimRadius = 0, radiusRaiseK = 0;
+    // TyreModelData
+    float Fz0 = 0, relaxationLength = 0, rr0 = 0, rr1 = 0, rrSA = 0, rrSR = 0, rrSlip = 0;
+    float pressureSpringGain = 0, pressureRRGain = 0, pressureGainD = 0, idealPressure = 0;
+    float pressureStatic = 0; // PRESSURE_STATIC; also the pressure reference
+    SCTM scTM;
+};
+
 class Tyre {
 public:
-    // Tyre::init + initCompounds (compound 0 of the wheel's section) + setCompound(0).
+    // Tyre::init (0x140280650): initCompounds — every compound of the wheel's
+    // section — then setCompound(0) and reset.
     Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& tyresIni, int index, bool driven);
 
     void step(float dt);   // 0x140283800
 
+    // Tyre::setCompound (0x1402834e0): the compound's data into the tyre;
+    // pressureStatic = pressureDynamic = its PRESSURE_STATIC.
+    void setCompound(int index);
+    int compound() const { return compound_; }
+    const std::vector<TyreCompound>& compounds() const { return compounds_; }
+    // The field the PRESSURE_x setup item is connected to.
+    float& pressureStaticRef() { return status_.pressureStatic; }
+
     const TyreStatus& status() const { return status_; }
     const core::vec3f& contactPoint() const { return contactPoint_; }
+    const core::vec3f& contactNormal() const { return contactNormal_; }
+    const core::vec3f& roadHeading() const { return roadHeading_; }
 
 private:
     void addGroundContact(const core::vec3f& contact, const core::vec3f& n);                  // 0x14027d980
@@ -82,6 +107,8 @@ private:
     float Fz0_ = 0, relaxationLength_ = 0, rr0_ = 0, rr1_ = 0, rrSA_ = 0, rrSR_ = 0, rrSlip_ = 0;
     float pressureSpringGain_ = 0, pressureRRGain_ = 0, pressureGainD_ = 0, idealPressure_ = 0, pressureRef_ = 0;
     SCTM scTM_;
+    std::vector<TyreCompound> compounds_;
+    int compound_ = 0;
     TyreStatus status_;
     core::mat44f worldRotation_;
     core::vec3f worldPosition_, contactPoint_, contactNormal_, roadRight_, roadHeading_;

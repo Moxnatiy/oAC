@@ -133,23 +133,26 @@ SCTM::Output SCTM::solve(const Input& in) {
 
 // --- Tyre -------------------------------------------------------------------
 
-Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, int index, bool driven)
-    : hub_(hub), track_(track), index_(index), driven_(driven) {
-    // initCompounds for compound 0 of this wheel's section; setCompound(0).
-    const std::string s = index < 2 ? "FRONT" : "REAR";
-    version_ = ini.getInt("HEADER", "VERSION").value_or(0);
-    width_ = getF(ini, s, "WIDTH");
-    if (width_ <= 0.0f) width_ = 0.15f;
-    radius_ = getF(ini, s, "RADIUS");
-    rimRadius_ = version_ < 3 ? 0.13f : getF(ini, s, "RIM_RADIUS");
+namespace {
+
+// One compound section of Tyre::initCompounds (0x140280800), with the parts
+// of setCompound (0x1402834e0) that fill the SCTM.
+TyreCompound readCompound(const config::Ini& ini, const std::string& s, int version) {
+    TyreCompound c;
+    SCTM& sctm = c.scTM;
+    c.name = ini.getString(s, "NAME");
+    c.width = getF(ini, s, "WIDTH");
+    if (c.width <= 0.0f) c.width = 0.15f;
+    c.radius = getF(ini, s, "RADIUS");
+    c.rimRadius = version < 3 ? 0.13f : getF(ini, s, "RIM_RADIUS");
     float angle = getF(ini, s, "FRICTION_LIMIT_ANGLE");
     if (angle == 0.0f) angle = 7.5f;
     float brakeDX = 1.0f;
     float combined = 0.0f; // TyreModelData's default (0x14026de50)
     float cxMult = 1.0f;
-    if (9 < version_) {
+    if (9 < version) {
         cxMult = getF(ini, s, "CX_MULT");
-        radiusRaiseK_ = getF(ini, s, "RADIUS_ANGULAR_K") * 0.001f;
+        c.radiusRaiseK = getF(ini, s, "RADIUS_ANGULAR_K") * 0.001f;
         if (ini.hasKey(s, "BRAKE_DX_MOD")) {
             brakeDX = getF(ini, s, "BRAKE_DX_MOD");
             brakeDX = brakeDX == 0.0f ? 1.0f : brakeDX + 1.0f;
@@ -157,79 +160,123 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
         if (ini.hasKey(s, "COMBINED_FACTOR")) combined = getF(ini, s, "COMBINED_FACTOR");
     }
     float asy = 0.85f;
-    if (5 <= version_) {
-        Fz0_ = getF(ini, s, "FZ0");
+    if (5 <= version) {
+        c.Fz0 = getF(ini, s, "FZ0");
         const float lsExpX = getF(ini, s, "LS_EXPX");
         const float lsExpY = getF(ini, s, "LS_EXPY");
         const float dxRef = getF(ini, s, "DX_REF");
         const float dyRef = getF(ini, s, "DY_REF");
         // calcLoadSensMult (0x14027f770): (d · fz) / powf(fz, e).
-        scTM_.lsMultX = (dxRef * Fz0_) / std::pow(Fz0_, lsExpX);
-        scTM_.lsMultY = (dyRef * Fz0_) / std::pow(Fz0_, lsExpY);
-        scTM_.lsExpX = lsExpX;
-        scTM_.lsExpY = lsExpY;
+        sctm.lsMultX = (dxRef * c.Fz0) / std::pow(c.Fz0, lsExpX);
+        sctm.lsMultY = (dyRef * c.Fz0) / std::pow(c.Fz0, lsExpY);
+        sctm.lsExpX = lsExpX;
+        sctm.lsExpY = lsExpY;
         asy = 0.92f;
         const float flexGain = getF(ini, s, "FLEX_GAIN");
         // tan in double, deg→rad with acs.exe's 0.017453f.
-        scTM_.maxSlip0 = static_cast<float>(std::tan(static_cast<double>(angle * 0.017453f)));
-        scTM_.maxSlip1 = static_cast<float>(std::tan(static_cast<double>((flexGain + 1.0f) * angle * 0.017453f)));
+        sctm.maxSlip0 = static_cast<float>(std::tan(static_cast<double>(angle * 0.017453f)));
+        sctm.maxSlip1 = static_cast<float>(std::tan(static_cast<double>((flexGain + 1.0f) * angle * 0.017453f)));
         // DY_CURVE / DX_CURVE (luts) are not read yet: no Lotus tyre has them.
     }
     float falloff = 0.0f;
-    if (6 < version_) {
+    if (6 < version) {
         asy = getF(ini, s, "FALLOFF_LEVEL");
         falloff = getF(ini, s, "FALLOFF_SPEED");
     }
-    scTM_.speedSensitivity = getF(ini, s, "SPEED_SENSITIVITY");
-    relaxationLength_ = getF(ini, s, "RELAXATION_LENGTH");
-    rr0_ = getF(ini, s, "ROLLING_RESISTANCE_0");
-    rr1_ = getF(ini, s, "ROLLING_RESISTANCE_1");
-    if (version_ == 1) {
-        rrSA_ = getF(ini, s, "ROLLING_RESISTANCE_SA");
-        rrSR_ = getF(ini, s, "ROLLING_RESISTANCE_SR");
+    sctm.speedSensitivity = getF(ini, s, "SPEED_SENSITIVITY");
+    c.relaxationLength = getF(ini, s, "RELAXATION_LENGTH");
+    c.rr0 = getF(ini, s, "ROLLING_RESISTANCE_0");
+    c.rr1 = getF(ini, s, "ROLLING_RESISTANCE_1");
+    if (version == 1) {
+        c.rrSA = getF(ini, s, "ROLLING_RESISTANCE_SA");
+        c.rrSR = getF(ini, s, "ROLLING_RESISTANCE_SR");
     } else {
-        rrSlip_ = getF(ini, s, "ROLLING_RESISTANCE_SLIP");
+        c.rrSlip = getF(ini, s, "ROLLING_RESISTANCE_SLIP");
     }
-    scTM_.camberGain = getF(ini, s, "CAMBER_GAIN");
+    sctm.camberGain = getF(ini, s, "CAMBER_GAIN");
     float dc0 = getF(ini, s, "DCAMBER_0"), dc1 = getF(ini, s, "DCAMBER_1");
     if (dc0 == 0.0f || dc1 == 0.0f) {
         dc0 = 0.1f;
         dc1 = -0.8f;
     }
-    angularInertia_ = getF(ini, s, "ANGULAR_INERTIA");
-    d_ = getF(ini, s, "DAMP");
-    k_ = getF(ini, s, "RATE");
-    if (angularInertia_ == 0.0f) angularInertia_ = 1.2f;
-    if (d_ == 0.0f) d_ = 400.0f;
-    if (k_ == 0.0f) k_ = 220000.0f;
+    c.angularInertia = getF(ini, s, "ANGULAR_INERTIA");
+    c.d = getF(ini, s, "DAMP");
+    c.k = getF(ini, s, "RATE");
+    if (c.angularInertia == 0.0f) c.angularInertia = 1.2f;
+    if (c.d == 0.0f) c.d = 400.0f;
+    if (c.k == 0.0f) c.k = 220000.0f;
     float pStatic = getF(ini, s, "PRESSURE_STATIC");
     if (pStatic == 0.0f) pStatic = 26.0f;
-    pressureSpringGain_ = getF(ini, s, "PRESSURE_SPRING_GAIN");
-    if (pressureSpringGain_ == 0.0f) pressureSpringGain_ = 1000.0f;
+    c.pressureSpringGain = getF(ini, s, "PRESSURE_SPRING_GAIN");
+    if (c.pressureSpringGain == 0.0f) c.pressureSpringGain = 1000.0f;
     const float pressureFlexGain = getF(ini, s, "PRESSURE_FLEX_GAIN");
-    pressureRRGain_ = getF(ini, s, "PRESSURE_RR_GAIN");
-    pressureGainD_ = getF(ini, s, "PRESSURE_D_GAIN");
-    idealPressure_ = getF(ini, s, "PRESSURE_IDEAL");
-    if (idealPressure_ == 0.0f) idealPressure_ = 26.0f;
-    pressureRef_ = pStatic;
-    status_.pressureStatic = pStatic;
-    status_.pressureDynamic = pStatic;
+    c.pressureRRGain = getF(ini, s, "PRESSURE_RR_GAIN");
+    c.pressureGainD = getF(ini, s, "PRESSURE_D_GAIN");
+    c.idealPressure = getF(ini, s, "PRESSURE_IDEAL");
+    if (c.idealPressure == 0.0f) c.idealPressure = 26.0f;
+    c.pressureStatic = pStatic;
 
     // setCompound → SCTM.
-    scTM_.falloffSpeed = falloff;
-    scTM_.asy = asy;
-    scTM_.Fz0 = Fz0_;
-    scTM_.dcamber0 = dc0;
-    scTM_.dcamber1 = dc1;
-    scTM_.pressureCfGain = pressureFlexGain;
-    scTM_.cfXmult = cxMult;
-    scTM_.brakeDXMod = brakeDX;
-    scTM_.combinedFactor = combined;
+    sctm.falloffSpeed = falloff;
+    sctm.asy = asy;
+    sctm.Fz0 = c.Fz0;
+    sctm.dcamber0 = dc0;
+    sctm.dcamber1 = dc1;
+    sctm.pressureCfGain = pressureFlexGain;
+    sctm.cfXmult = cxMult;
+    sctm.brakeDXMod = brakeDX;
+    sctm.combinedFactor = combined;
+    return c;
+}
+
+} // namespace
+
+Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, int index, bool driven)
+    : hub_(hub), track_(track), index_(index), driven_(driven) {
+    // initCompounds: the wheel's section, then <section>_1, _2, … while the
+    // section exists (the name built with a stringstream, "_" and the index
+    // only for n > 0).
+    version_ = ini.getInt("HEADER", "VERSION").value_or(0);
+    const std::string base = index < 2 ? "FRONT" : "REAR";
+    for (int n = 0;; ++n) {
+        const std::string s = n == 0 ? base : base + "_" + std::to_string(n);
+        if (!ini.hasSection(s)) break;
+        compounds_.push_back(readCompound(ini, s, version_));
+    }
+    setCompound(0);
 
     // Tyre::reset (0x140283380).
     status_.isLocked = true;
     status_.inflation = 1.0f;
     worldRotation_ = hub_.getHubWorldMatrix();
+}
+
+void Tyre::setCompound(int index) {
+    if (index < 0 || static_cast<std::size_t>(index) >= compounds_.size()) return;
+    const TyreCompound& c = compounds_[static_cast<std::size_t>(index)];
+    compound_ = index;
+    width_ = c.width;
+    radius_ = c.radius;
+    k_ = c.k;
+    d_ = c.d;
+    angularInertia_ = c.angularInertia;
+    rimRadius_ = c.rimRadius;
+    radiusRaiseK_ = c.radiusRaiseK;
+    Fz0_ = c.Fz0;
+    relaxationLength_ = c.relaxationLength;
+    rr0_ = c.rr0;
+    rr1_ = c.rr1;
+    rrSA_ = c.rrSA;
+    rrSR_ = c.rrSR;
+    rrSlip_ = c.rrSlip;
+    pressureSpringGain_ = c.pressureSpringGain;
+    pressureRRGain_ = c.pressureRRGain;
+    pressureGainD_ = c.pressureGainD;
+    idealPressure_ = c.idealPressure;
+    pressureRef_ = c.pressureStatic;
+    scTM_ = c.scTM;
+    status_.pressureStatic = c.pressureStatic;
+    status_.pressureDynamic = c.pressureStatic;
 }
 
 float Tyre::getDynamicK() const {

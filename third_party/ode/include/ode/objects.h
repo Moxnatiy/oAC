@@ -3287,6 +3287,14 @@ ODE_API void dJointGetDBallAnchor2(dJointID, dVector3 result);
 ODE_API dReal dJointGetDBallDistance(dJointID);
 
 /**
+ * @brief Sets the target distance of a DBall joint.
+ * OpenAsetto: not in upstream 0.13.1; present in acs.exe's ODE
+ * (dJointSetDBallDistance, 0x140342800: a store to targetDistance).
+ * @ingroup joints
+ */
+ODE_API void dJointSetDBallDistance(dJointID, dReal dist);
+
+/**
  * @brief set double ball joint parameter
  * @ingroup joints
  */

@@ -1,0 +1,69 @@
+#include "physics/setup.h"
+
+#include "physics/suspension.h"
+#include "physics/tyre.h"
+
+#include <cstdio>
+#include <utility>
+
+namespace oac::physics {
+
+SetupItem::SetupItem(std::string n, float* target, std::string u, bool att, float mult, float labelMult)
+    : name(std::move(n)), connectedFloat(target), units(std::move(u)), multiplier(mult), attached(att),
+      labelMultiplier(labelMult) {
+    newValue = *connectedFloat / multiplier; // DIVSS, 0x1402cb23e
+}
+
+void SetupManager::initItems(Suspension* const suspensions[4], Tyre* const tyres[4]) {
+    // initItems(false): every item starts detached (`XOR EDX,EDX`, 0x1402892c9).
+    const bool attached = false;
+    static const char* const kWheel[4] = {"LF", "RF", "LR", "RR"};
+    for (int i = 0; i < 4; ++i) {
+        items_.emplace_back(std::string("PRESSURE_") + kWheel[i], &tyres[i]->pressureStaticRef(), "psi", attached, 1.0f, 1.0f);
+    }
+    for (int i = 0; i < 4; ++i) {
+        const std::string w = kWheel[i];
+        const Suspension::SetupTargets t = suspensions[i]->setupTargets();
+        items_.emplace_back("DAMP_FAST_BUMP_" + w, &t.damper->bumpFast, "", attached, 1.0f, 1.0f);
+        items_.emplace_back("DAMP_BUMP_" + w, &t.damper->bumpSlow, "", attached, 1.0f, 1.0f);
+        items_.emplace_back("DAMP_FAST_REBOUND_" + w, &t.damper->reboundFast, "", attached, 1.0f, 1.0f);
+        items_.emplace_back("DAMP_REBOUND_" + w, &t.damper->reboundSlow, "", attached, 1.0f, 1.0f);
+        // 1000.0f (0x447a0000).
+        items_.emplace_back("BUMP_STOP_RATE_" + w, t.bumpStopRate, "", attached, 1000.0f, 1.0f);
+        items_.emplace_back("SPRING_RATE_" + w, t.k, "", attached, 1000.0f, 1.0f);
+        items_.emplace_back("PROGRESSIVE_SPRING_RATE_" + w, t.progressiveK, "", attached, 1000.0f, 1.0f);
+        // 1e-4f (0x38d1b717).
+        items_.emplace_back("ROD_LENGTH_" + w, t.rodLength, "", attached, 0.0001f, 1.0f);
+        // -0.0017453292f (0xbae4c388) on the left wheels, +0.0017453292f
+        // (0x3ae4c388) on the right ones (their staticCamber is negated);
+        // labelMultiplier 0.1f (0x3dcccccd).
+        const float camberMult = i % 2 == 0 ? -0.0017453292f : 0.0017453292f;
+        items_.emplace_back("CAMBER_" + w, t.staticCamber, "deg", attached, camberMult, 0.1f);
+        // 1e-5f (0x3727c5ac).
+        items_.emplace_back("TOE_OUT_" + w, t.toeOutLinear, "", attached, 0.00001f, 1.0f);
+        // 0.001f (0x3a83126f).
+        items_.emplace_back("PACKER_RANGE_" + w, t.packerRange, "mm", attached, 0.001f, 1.0f);
+    }
+}
+
+SetupItem* SetupManager::find(const std::string& name) {
+    for (auto& item : items_) {
+        if (item.name == name) return &item;
+    }
+    return nullptr;
+}
+
+void SetupManager::step() {
+    // The For_each lambda (0x140288b20).
+    for (auto& item : items_) {
+        const float v = item.newValue * item.multiplier;
+        if (item.attached && v != *item.connectedFloat) {
+            // The number in brackets is not read yet (0 in the measured log).
+            std::printf("Setup change for Car: %s [%d] Changing: %s from %f to %f\n", carName.c_str(), 0, item.name.c_str(),
+                        static_cast<double>(*item.connectedFloat), static_cast<double>(v));
+            *item.connectedFloat = v;
+        }
+    }
+}
+
+} // namespace oac::physics

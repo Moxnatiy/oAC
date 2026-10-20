@@ -136,7 +136,26 @@ Suspension::Suspension(PhysicsCore& core, RigidBody& carBody, const config::Ini&
     hub_->setMassBox(mass, box.x, box.y, box.z);
     basePosition_ = d.refPoint;
     attach(core);
+    baseCarSteerPosition_ = dataRelToBody_.carSteer;
+    setSteerLengthOffset(0.0f);
     setERPCFM(0.3f, baseCFM_);
+}
+
+void Suspension::setSteerLengthOffset(float offset) {
+    // Suspension::setSteerLengthOffset (0x1402c3290), from the disassembly:
+    // the car-side end of the steer link moves along x by the damage, the
+    // offset and the toe-out (signed by the side: 1.0f for refPoint.x > 0,
+    // -1.0f (0x1404abb9c) for < 0, 0 at 0), added in that order; y and z stay.
+    // Then IPhysicsCore +0x50, reseatDistanceJointLocal(joints[4], carSteer,
+    // dataRelToWheel.tyreSteer). The damage term (damageAmount ·
+    // damageDirection) is 0 until damage is reversed (damageAmount starts at 0).
+    const float rx = dataRelToWheel_.refPoint.x;
+    const float side = 0.0f < rx ? 1.0f : (rx < 0.0f ? -1.0f : 0.0f);
+    const float damage = 0.0f;
+    dataRelToBody_.carSteer.x = damage + offset + side * toeOutLinear_ + baseCarSteerPosition_.x;
+    dataRelToBody_.carSteer.y = baseCarSteerPosition_.y;
+    dataRelToBody_.carSteer.z = baseCarSteerPosition_.z;
+    joints_[4]->reseatLocal(dataRelToBody_.carSteer, dataRelToWheel_.tyreSteer);
 }
 
 void Suspension::attach(PhysicsCore& core) {

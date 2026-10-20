@@ -19,6 +19,11 @@ public:
     DistanceJoint& operator=(const DistanceJoint&) = delete;
 
     void setERPCFM(float erp, float cfm);
+    // PhysicsCore::reseatDistanceJointLocal (0x1402cd480): the anchors from
+    // points local to the joint's first and second body (dBodyGetRelPointPos),
+    // then dJointSetDBallDistance with the stored initial distance — the link
+    // keeps its length while its ends move.
+    void reseatLocal(const core::vec3f& localA, const core::vec3f& localB);
     float distance() const { return distance_; }
 
 private:

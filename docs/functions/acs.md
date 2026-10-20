@@ -79,7 +79,7 @@ every call:
 | per wheel i (4×): `wheelSlip` 0x38, `wheelLoad` 0x48, `wheelsPressure` 0x58, `wheelAngularSpeed` 0x68, `tyreDirtyLevel` 0x88, `camberRAD` 0xa8 | `tyres[i].status` fields at −0x44, −0x6c, −0x10, −0x5c, −0x30, −0x68 from `status.lastTempIMO` (0x70 in `TyreStatus`): `ndSlip` 0x2c, `load` 0x4, `pressureDynamic` 0x60, `angularVelocity` 0x14, `dirtyLevel` 0x40, `camberRAD` 0x8 |
 | `tyreWear` 0x78 | `tyres[i].modelData.wearCurve.getValue((float)status.<double at −8>) * 100.0f` |
 | `tyreCoreTemperature` 0x98 | `tyres[i].thermalModel.coreTemp` |
-| `suspensionTravel` 0xb8 | `suspensions[i]->` vtable +0x48 `[0]` minus a float of this writer at +0x140+4i (inside `physicsInfo`) |
+| `suspensionTravel` 0xb8 | `suspensions[i]->getStatus().travel` (vtable +0x48, `SuspensionStatus` +0) minus `physicsInfo.bumpStopsDn[i]` (writer +0x140+4i = `physicsInfo` (+0xc8) +0x78); `physicsInfo` is a copy of `CarAvatar::physicsInfo` taken on `OnNewCarLoadedEvent` (lambda 0x140185d70). That `bumpStopsDn` is the suspension's own (negated `BUMPSTOP_DN`): measured, the static page's `suspensionMaxTravel = bumpStopsUp − bumpStopsDn` is 0.08 / 0.12 for lotus_elise_sc's 0.02/0.06, 0.05/0.07 |
 | `carDamage` 0xe0 [0..3] | the car's float array at +0x3de0; [4] = `damageZoneLevel[4]` |
 | `brakeTemp` 0x15c | `brakeSystem.discs[i].t` |
 | `tyreTempI/M/O` 0x170/0x180/0x190 | `TyreThermalModel::getIMO` |

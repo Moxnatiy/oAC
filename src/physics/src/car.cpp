@@ -29,6 +29,17 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
         const bool driven = (traction == "RWD" && rear) || (traction == "FWD" && !rear) || traction == "AWD";
         tyres_[i] = std::make_unique<Tyre>(*suspensions_[i], track, *files.tyres, i, driven);
     }
+    // SetupManager::init, near the end of Car::Car (after updateBodyMass and
+    // CarColliderManager::init).
+    Suspension* s[4] = {suspensions_[0].get(), suspensions_[1].get(), suspensions_[2].get(), suspensions_[3].get()};
+    Tyre* t[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
+    setupManager_ = std::make_unique<SetupManager>();
+    setupManager_->initItems(s, t);
+}
+
+void Car::applySetupScreen(const config::Ini& setupIni, const config::Ini& tyresIni) {
+    Tyre* t[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
+    applySetupScreenAtSessionStart(*setupManager_, setupIni, tyresIni, t);
 }
 
 Car::~Car() {
@@ -91,6 +102,7 @@ void Car::step(float dt) {
     // stepComponents (0x1402764d0), the reversed parts in their order.
     for (auto& s : suspensions_) s->step(dt);
     for (auto& t : tyres_) t->step(dt);
+    setupManager_->step();
 }
 
 } // namespace oac::physics

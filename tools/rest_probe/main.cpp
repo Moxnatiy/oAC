@@ -100,6 +100,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     physics::Car c(core, engine, trackSurfaces, {&*ci, &*si, &*ti, &*di});
+    c.setupManager().carName = car;
+    // The setup screen as the session loads (the original's player car in
+    // the pits): only when the car has a setup.ini.
+    if (const auto setupIni = carIni(data, "setup.ini")) c.applySetupScreen(*setupIni, *ti);
     engine.addCar(&c);
     pit.M42 += 0.40f;
     c.place(pit);
@@ -132,9 +136,21 @@ int main(int argc, char** argv) {
             p.wheelAngularSpeed[i] = ts.angularVelocity;
             p.tyreDirtyLevel[i] = ts.dirtyLevel;
             p.camberRAD[i] = ts.camberRAD;
+            // getStatus().travel minus physicsInfo.bumpStopsDn[i] (updatePhysics,
+            // 0x140186ef0; the base is SharedMemoryWriter+0x140 = physicsInfo+0x78).
+            // That bumpStopsDn is the suspension's own value is from the static
+            // page: suspensionMaxTravel = bumpStopsUp - bumpStopsDn = 0.08 / 0.12
+            // on the original for BUMPSTOP_UP/DN 0.02/0.06, 0.05/0.07.
+            p.suspensionTravel[i] = c.suspension(i).status().travel - c.suspension(i).bumpStopDn();
             p.tyreContactPoint[i][0] = c.tyre(i).contactPoint().x;
             p.tyreContactPoint[i][1] = c.tyre(i).contactPoint().y;
             p.tyreContactPoint[i][2] = c.tyre(i).contactPoint().z;
+            p.tyreContactNormal[i][0] = c.tyre(i).contactNormal().x;
+            p.tyreContactNormal[i][1] = c.tyre(i).contactNormal().y;
+            p.tyreContactNormal[i][2] = c.tyre(i).contactNormal().z;
+            p.tyreContactHeading[i][0] = c.tyre(i).roadHeading().x;
+            p.tyreContactHeading[i][1] = c.tyre(i).roadHeading().y;
+            p.tyreContactHeading[i][2] = c.tyre(i).roadHeading().z;
         }
         const auto v = c.body().getVelocity();
         p.velocity[0] = v.x;

@@ -14,6 +14,8 @@
 #include "config/ini.h"
 #include "physics/car_body.h"
 #include "physics/engine.h"
+#include "physics/setup.h"
+#include "physics/setup_screen.h"
 #include "physics/suspension.h"
 #include "physics/tyre.h"
 
@@ -40,6 +42,12 @@ public:
     void stepPreCacheValues(float dt) override;
     void step(float dt) override;
 
+    // What the setup screen does to the player's car when the session loads
+    // (physics/setup_screen.h): the default compound and every setup.ini item
+    // through its spinner. Applied by the next step's SetupManager::step.
+    void applySetupScreen(const config::Ini& setupIni, const config::Ini& tyresIni);
+    SetupManager& setupManager() { return *setupManager_; }
+
     RigidBody& body() { return *body_; }
     Suspension& suspension(int i) { return *suspensions_[i]; }
     Tyre& tyre(int i) { return *tyres_[i]; }
@@ -59,6 +67,7 @@ private:
     double fuel_ = 0.0;
     std::unique_ptr<Suspension> suspensions_[4];
     std::unique_ptr<Tyre> tyres_[4];
+    std::unique_ptr<SetupManager> setupManager_;
 };
 
 } // namespace oac::physics

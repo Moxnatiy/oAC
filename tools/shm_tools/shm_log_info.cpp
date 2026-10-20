@@ -22,16 +22,23 @@ using namespace oac::telemetry;
 namespace {
 
 int stats(const ShmLog& log, const char* field, double from) {
-    const auto pages = log.pages(PageKind::Physics);
-    if (pages.empty()) return 0;
+    // The field is looked up in the physics page, then graphics, then static.
     const FieldInfo* info = nullptr;
-    for (const auto& f : fieldsOf(PageKind::Physics)) {
-        if (std::strcmp(f.name, field) == 0) info = &f;
+    PageKind kind = PageKind::Physics;
+    for (auto k : {PageKind::Physics, PageKind::Graphics, PageKind::Static}) {
+        for (const auto& f : fieldsOf(k)) {
+            if (!info && std::strcmp(f.name, field) == 0) {
+                info = &f;
+                kind = k;
+            }
+        }
     }
     if (!info) {
-        std::fprintf(stderr, "no physics field '%s'\n", field);
+        std::fprintf(stderr, "no field '%s' in any page\n", field);
         return 1;
     }
+    const auto pages = log.pages(kind);
+    if (pages.empty()) return 0;
     const double freq = static_cast<double>(log.header.qpcFrequency);
     const auto start = pages.front()->qpc;
     for (int i = 0; i < info->count; ++i) {
