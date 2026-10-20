@@ -1,0 +1,4 @@
+add_executable(shm_log_info shm_log_info.cpp)
+target_link_libraries(shm_log_info PRIVATE oac_telemetry oac_flags)
+add_executable(telemetry_diff telemetry_diff.cpp)
+target_link_libraries(telemetry_diff PRIVATE oac_telemetry oac_flags)

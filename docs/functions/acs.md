@@ -29,6 +29,108 @@ takes "installed" from the Steam client's own record — a `dlcappid` under
 `InstalledDepots` in `steamapps/appmanifest_244210.acf` (all eleven are there in
 this install).
 
+## `SharedMemoryWriter` — the acpmf pages
+
+Layouts: docs/reference/shared-memory.md (acs.pdb). Decompilation:
+`ghidra_projects/decomp/shm.c`. Methods: ctor 0x140185430,
+`initSharedMemory` 0x140185f70, `update(float)` 0x140186230 (a GameObject:
+once per graphics frame), `updatePhysics(const double&)` 0x140186ef0,
+`writeStatic` 0x1401877c0.
+
+### Setup (ctor, `initSharedMemory`)
+
+Three mappings, in this order: `Local\acpmf_static` (index 0),
+`Local\acpmf_graphics` (1), `Local\acpmf_physics` (2) —
+`CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x250,
+name)` and `MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, 0x250)` for **all
+three, 0x250 bytes each** (the size of the physics page). Failure: a message
+box `CreateFileMapping failed` / `MapViewOfFile failed`, and the log line
+`ERROR: SharedMemoryWriter :: ERROR initializing shared memory`. Then the ctor
+subscribes `updatePhysics` to `Event<OnPhysicsStepCompleted>` and a handler to
+`Event<OnNewCarLoadedEvent>`, and reads `cfg/race.ini` `[SESSION_0]
+SPAWN_SET` (== `HOTLAP_START` → `hotlapMode`).
+
+### `updatePhysics` (0x140186ef0) — once per physics step
+
+Called through a lambda on `OnPhysicsStepCompleted` (0x140185f20), i.e. on the
+physics thread, once per 3 ms step. Nothing happens without a car. **The first
+300 calls only count** (`sharedMemories[2].nullCounts < 300`). After that,
+every call:
+
+1. builds the page in a local `SPageFilePhysics` (`memset` 0x250);
+2. `packetId = sharedMemories[2].packetId++` (the value before the increment —
+   +1 per step);
+3. fills the fields (table below);
+4. copies the 0x250 bytes into the mapping with plain 8-byte moves,
+   front to back. **Not atomic**: a reader can see a page half of one step and
+   half of the next. `packetId` is the first 8 bytes written.
+
+| field (offset) | source |
+|---|---|
+| `packetId` 0x0 | the counter above |
+| `gas` 0x4, `brake` 0x8 | `car->controls.gas`, `.brake` |
+| `fuel` 0xc | `(float)car->fuel` (a double) |
+| `gear` 0x10 | `drivetrain.currentGear` (raw) |
+| `rpms` 0x14 | `(int)Drivetrain::getEngineRPM()` (truncated) |
+| `steerAngle` 0x18 | `car->controls.steer` |
+| `speedKmh` 0x1c | `Car::getSpeed() * 3.6f` (`__real@40666666`) |
+| `velocity` 0x20 | `Car::getVelocity()` |
+| `accG` 0x2c | `car->accG` |
+| per wheel i (4×): `wheelSlip` 0x38, `wheelLoad` 0x48, `wheelsPressure` 0x58, `wheelAngularSpeed` 0x68, `tyreDirtyLevel` 0x88, `camberRAD` 0xa8 | `tyres[i].status` fields at −0x44, −0x6c, −0x10, −0x5c, −0x30, −0x68 from `status.lastTempIMO` (names to take from `TyreStatus`'s layout) |
+| `tyreWear` 0x78 | `tyres[i].modelData.wearCurve.getValue((float)status.<double at −8>) * 100.0f` |
+| `tyreCoreTemperature` 0x98 | `tyres[i].thermalModel.coreTemp` |
+| `suspensionTravel` 0xb8 | `suspensions[i]->` vtable +0x48 `[0]` minus a float of this writer at +0x140+4i (inside `physicsInfo`) |
+| `carDamage` 0xe0 [0..3] | the car's float array at +0x3de0; [4] = `damageZoneLevel[4]` |
+| `brakeTemp` 0x15c | `brakeSystem.discs[i].t` |
+| `tyreTempI/M/O` 0x170/0x180/0x190 | `TyreThermalModel::getIMO` |
+| `tyreContactPoint` 0x1a4, `tyreContactNormal` 0x1d4, `tyreContactHeading` 0x204 | `tyres[i].contactPoint`, `.contactNormal`, `.roadHeading` |
+| `heading` 0xd0, `pitch` 0xd4, `roll` 0xd8 | from `body->getWorldMatrix()`: `pitch = asinf(clamp(M32, -1, 1))`; if `M12 == 0 && M22 == 0`: `heading = 0`, `roll = atan2f(M21, M11)`; else `heading = atan2f(-M31, M33)`, `roll = atan2f(-M12, M22)` |
+| `drs` 0xc8 | `1.0f` if DRS present and active, else 0 |
+| `tc` 0xcc | `tractionControl.slipRatioLimit` if TC active, else 0 |
+| `abs` 0xfc | `abs.slipRatioLimit` if present and active, else 0 |
+| `cgHeight` 0xdc | `Car::getCGHeight()` |
+| `numberOfTyresOut` 0xf4 | `lapInvalidator->currentTyresOut` |
+| `pitLimiterOn` 0xf8 | `speedLimiter.isLimiting` |
+| `kersCharge` 0x100, `kersInput` 0x104, `kersCurrentKJ` 0x150 | ERS present: `ers.charge` (as float), `ers.input`, `ers.currentJ * 0.001f`; else KERS present: `kers.charge`, `kers.input`, `kers.currentJ * 0.001f`; else 0 |
+| `autoShifterOn` 0x108 | `autoShift.isActive` |
+| `rideHeight` 0x10c | `avatar->physicsState.rideHeight[0..1]` |
+| `turboBoost` 0x114 | `drivetrain.acEngine.status.turboBoost` |
+| `ballast` 0x118, `airDensity` 0x11c | `car->ballastKG`, `aeroMap.airDensity` |
+| `airTemp` 0x120, `roadTemp` 0x124 | `ksPhysics->ambientTemperature`, `->roadTemperature` |
+| `localAngularVel` 0x128 | `Car::getLocalAngularVelocity()` |
+| `finalFF` 0x134 | `Car::getFinalFF()` |
+| `performanceMeter` 0x138 | `(float)performanceMeter.getCurrentSplit().t` |
+| **`engineBrake` 0x13c** | **`avatar->currentERSPowerIndex`** (the field's name and its source disagree — that is the code) |
+| `ersRecoveryLevel` 0x140, `ersPowerLevel` 0x144, `ersHeatCharging` 0x148, `ersIsCharging` 0x14c | only with ERS: `avatar->currentERSNormalizedRecharge`, `getERSPower().first`, `currentERSRecovery != 0`, `physicsState.kersIsCharging`; else 0 |
+| `drsAvailable` 0x154, `drsEnabled` 0x158 | DRS present: `drs.isAvailable`, `drs.isActive`; else 0 |
+| `clutch` 0x16c | `car->controls.clutch` |
+| `isAIControlled` 0x1a0 | the controls provider is an `AIDriver` (`dynamic_cast`) |
+| `brakeBias` 0x234 | `BrakeSystem::getFrontBias()` |
+| `localVelocity` 0x238 | `Car::getLocalVelocity()` |
+| `P2PActivations` 0x244, `P2PStatus` 0x248 | only when `p2p.enabled`: `avatar->physicsState.p2pActivations`, `.p2pStatus`; else 0 |
+| `currentMaxRpm` 0x24c | `avatar->physicsState.limiterRPM` |
+
+What this means for measuring: the physics page is a **per-step** record (one
+`packetId` per 3 ms step), so a reader that polls fast enough sees every step;
+a reader must re-check `packetId` after copying to reject torn pages; the
+first 0.9 s of a session are not published.
+
+### `update(float)` (0x140186230) — graphics, once per frame
+
+Calls `writeStatic` first. Then the first 30 frames (`nullCounts < 0x1e`) only
+record the car's position; after that the graphics page is built in a local
+(`memset` 0x130) and copied in. **`packetId` is incremented twice per frame**
+(once at the start, once when it is stored), so the graphics page's
+`packetId` goes up by 2 per frame. Fields: not taken down yet.
+
+### `writeStatic` (0x1401877c0) — once
+
+When there is an avatar and a car and `staticWrote` is false: builds the
+static page (`memset` 0x2ac), `smVersion = L"1.7"`, …, sets `staticWrote` and
+copies **0x2ac bytes into the 0x250-byte mapping** — it does not fault only
+because the view is backed by a whole 4 KiB page. A reader has to map the
+section with size 0 (all of it) and may then read 0x2ac bytes.
+
 ## `PhysicsDriveThread` — the physics loop
 
 Layout (`tools/pdb_type.py "Game Files/acs.pdb" PhysicsDriveThread`, size 0xb8):

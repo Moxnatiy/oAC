@@ -1,0 +1,82 @@
+# Measuring the original: the shared-memory instrument
+
+Block C (docs/roadmap.md). The original runs under CrossOver
+(01-running-the-original.md); `ac_shm_log.exe` runs in the same bottle and logs
+its `acpmf_*` pages; the mac side reads the logs.
+
+## The tools
+
+| tool | what |
+|---|---|
+| `tools/ac_shm_log/` (`build.sh` → `build/windows/ac_shm_log.exe`, mingw-w64) | Windows logger: waits for `Local\acpmf_physics`, spins on `packetId`, keeps a page only when two consecutive copies agree (the writer copies non-atomically — acs.md), logs static once and graphics on change. High priority class + time-critical thread |
+| `src/telemetry/include/telemetry/pages.h` | the three pages generated from acs.pdb by `tools/pdb_struct.py` (every offset `static_assert`ed) plus a field table |
+| `shm_log_info <log> [--channels]` | records, rate, missed packets; first/last value of every physics channel |
+| `telemetry_diff <a> <b> [--summary] [--tolerance x] [--skip f,…] [--by-order]` | pairs physics pages by `packetId` (or by order), prints the first divergence; `--summary`: per channel the largest \|A−B\| |
+
+Command (the game must be started after the logger to catch packet 0):
+
+```bash
+C=~/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin
+$C/wine --bottle assettocorsa build/windows/ac_shm_log.exe 'Y:\Documents\project\OpenAsetto\captures\run.oacshm' 45 &
+SteamAppId=244210 SteamGameId=244210 $C/wine --bottle assettocorsa --workdir "$G" "$G/acs.exe"
+```
+
+## What was measured (2026-10-21, lotus_elise_sc at magione, no input)
+
+| capture | result |
+|---|---|
+| `captures/orig_rest1.oacshm` (normal priority, logger started mid-session) | 9972 physics records in 30 s, **packetId 333.3 /s**, 29 packets missed |
+| `captures/orig_rest2.oacshm` (high priority) | 10001 records, 333.4 /s, **0 missed** — every physics step of the original recorded |
+| graphics page, both | ~120–131 records/s while `packetId` advances **2 per frame** (241/s, 262/s) |
+| `orig_start3`, `orig_start4` (logger before the game) | packetId from 0; 12700 / 12570 records |
+
+These confirm, on the running original, what was read in the binary:
+
+* the physics step is **3 ms** (333.3 packets/s — PhysicsDriveThread::run,
+  acs.md);
+* `updatePhysics` publishes **once per physics step**;
+* the graphics `packetId` goes up by **2 per frame** (SharedMemoryWriter::update).
+
+## The instrument's limits (rule 13)
+
+1. **Packet 0 is an all-zero page** (cg 0, loads 0): the first published
+   step carries no car state yet.
+2. **`packetId` is not the car's step number.** It counts from the writer's
+   first publication, which starts 300 calls after the writer got a car
+   (`nullCounts`), and the car is handed over by an event from another thread —
+   so how many steps the car has run before packet 0 is not fixed.
+3. **The original is not bit-reproducible run to run at rest.** Two sessions
+   from packet 0 (`orig_start3` vs `orig_start4`) differ from packet 1 on:
+   speed, velocity, slip, wheel loads, angles, CG height. Shifting one run by
+   the best whole number of steps (−2, by the CG-height trajectory) still
+   leaves no identical page; the mean CG difference is 1e-5 m. The spread over
+   the first 45 s: wheel loads up to 17–20 N (≈0.7 %), suspension travel
+   ~0.2 mm, contact points ~1 mm, tyre core temperature ~0.002 °C
+   (`captures/orig_start_3v4.txt`). Within one run the speed of the car "at
+   rest" jitters step to step (0.0164–0.0171 km/h): the resting car is a
+   small, noisy, slowly settling system.
+4. **"At rest" settles slowly.** After spawning, the car rises for tens of
+   seconds: CG height 0.3953 m at packet 1, 0.3988 at 300, 0.4038 at 1000,
+   0.4083 after ~30 s; wheel loads fall from ~2470/3131 N to ~2115/2922 N. A
+   resting measure has to wait for convergence.
+
+What follows for the comparisons to come:
+
+* a **per-step, bit-for-bit** diff against the original needs the same initial
+  state; what varies at the start is not established yet — the spawn
+  sequence (who places the car, on which thread, at which step) is the next
+  thing to read in the binary (`Car::forcePosition`, the session start,
+  `OnNewCarLoadedEvent`);
+* until then, a measure against the original is a **settled value with the
+  original's own run-to-run spread** as its uncertainty — e.g. the four wheel
+  loads after 30 s;
+* our engine against itself can and must be bit-for-bit (`telemetry_diff`
+  with tolerance 0).
+
+## Not done yet
+
+* Our engine publishes the same pages (`telemetry::ShmLogWriter`-style output
+  from the physics step) — needs a car with suspension and tyres (block D).
+* The graphics and static pages' field sources (only the physics page is taken
+  down, acs.md).
+* The UDP telemetry (`UDPCommandListener`, port said to be 9996) — not looked at.

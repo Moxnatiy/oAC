@@ -91,7 +91,9 @@ None of these is used in `src/` until it has a source. Each row is a first task.
 | the coordinate system, handedness, units | `KN5IO`, `Node`, `Car` and the kn5 data |
 | ~~`data.acd`'s layout and its protection~~ — **established**: FolderEncrypter + ksSecurity::keyFromString, all 178 archives decode (docs/functions/ksCommon.md, ksSecurity.md) | — |
 | ~~which wins when a car has both `data/` and `data.acd`~~ — **established**: `data.acd` (INIReader ctor, Curve::load) | — |
-| the shared-memory pages (`acpmf_physics`, `acpmf_graphics`, `acpmf_static`) and their exact layouts | `SharedMemoryWriter` and its types in acs.pdb |
+| ~~the shared-memory pages and their layouts~~ — **established**: `Local\acpmf_*`, layouts generated from acs.pdb, physics page once per 3 ms step (measured 333.3/s on the original), every physics field's source (docs/functions/acs.md, docs/research/02-measuring-the-original.md) | — |
+| what makes two runs of the original differ at rest (not bit-reproducible from packet 1; 02-measuring-the-original.md) | the spawn sequence: `Car::forcePosition`, session start, `OnNewCarLoadedEvent` |
+| the graphics and static pages' field sources | `SharedMemoryWriter::update`, `writeStatic` |
 | the UDP remote telemetry (its port is said to be 9996) | `UDPCommandListener` |
 | what `.fxo` is: bare DXBC or an effect container | the file's header; `KGLShader` |
 | what `_RDATA` (entropy 7.25) holds | not established |
@@ -395,8 +397,9 @@ never for control flow.
 | a DXBC disassembler (`vkd3d-compiler` from vkd3d, or `fxc /dumpbin` under Wine) | the shaders' instructions | to find out what `.fxo` is first |
 | `kn5_info`, `acd_list`, `ini_dump`, `lut_dump`, `ksanim_info`, `ai_spline_info` (C++, built with the project) | the formats, each read to its end | to make, one per format, each with a test |
 | `tools/ac_probe/` (Python 3.3 app for the original) | per-frame log of the car-state channels with the step counter | to make |
-| `tools/ac_shm_log` | per-step log of the original's (or our) shared-memory pages | to make |
-| `tools/telemetry_diff` | two logs → the first diverging channel and step | to make |
+| `tools/ac_shm_log` (Windows, `build.sh` with mingw-w64) | per-step log of the original's shared-memory pages, run in the bottle | **works**: 0 of 10001 packets missed at high priority |
+| `shm_log_info`, `telemetry_diff` (C++) | a log's rate and gaps; two logs → the first diverging channel and step, `--summary` per channel | works |
+| `tools/pdb_struct.py <pdb> <Type>...` | a C++ struct from a PDB type with every offset `static_assert`ed, plus a field table | works (generates `src/telemetry/include/telemetry/pages.h`) |
 | live rig: the original Linux `acServer` in Docker (it is i386: a `linux/386` image) + a packet capture | the multiplayer from both ends | when the network starts |
 
 ## Working fast without guessing
