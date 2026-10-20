@@ -381,14 +381,210 @@ layout): `[HEADER] VERSION`; `[EXPLOSION] TEMPERATURE` → Tyre+0x848;
 key is missing and a default is stored, and the order of the default against
 the read, is to be confirmed per key in the decompilation.
 
+### `Tyre::init` (0x140280650), `Tyre::reset` (0x140283380)
+
+`init(hub, collisionProvider, name, index, …, car)`: `tyreModel = &scTM`;
+`TyreThermalModel::init(12, 3, car)`; **`rayCaster =
+collisionProvider->createRayCaster(3.0f)`** (+0x18; 3.0 at 0x1414196f8 → a
+dGeomRay of length 3, first contact, backface cull); `localWheelRotation =
+identity`; counters zeroed, `absOverride = 1`; `initCompounds`; `setCompound(0)`.
+`reset`: **`isLocked = true`**, `inflation = 1`, `angularVelocity`, slips,
+forces, grain/blister 0; `worldRotation` from the hub.
+
+`setCompound(i)` (0x1402834e0) copies the compound's `TyreModelData` and
+`TyreData`, the thermal patch data, the brush provider; `pressureStatic =
+pressureDynamic = PRESSURE_STATIC`; then the SCTM: `falloffSpeed`, `asy` (also
+into modelData), `Fz0`, `lsExpX/Y`, `lsMultX/Y`, `maxSlip0/1`,
+`speedSensitivity`, `camberGain`, `dcamber0/1`, `dy/dxLoadCurve`,
+`pressureCfGain = modelData.pressureFlexGain`, `cfXmult`, `brakeDXMod`,
+`dCamberCurve`, `useSmoothDCamberCurve`, `combinedFactor`. SCTM's constructor
+defaults: `cfXmult 1`, `pressureCfGain 0.1`, `brakeDXMod 1`, `dCamberBlend 1`,
+`combinedFactor 2`, the rest 0.
+
+`initCompounds`, the grip part (VERSION ≥ 5): `Fz0 = FZ0`; `lsMultX =
+calcLoadSensMult(DX_REF, FZ0, LS_EXPX)`, `lsMultY = calcLoadSensMult(DY_REF,
+FZ0, LS_EXPY)` with `calcLoadSensMult(d, fz, e) = (d · fz) / powf(fz, e)`;
+`FRICTION_LIMIT_ANGLE` (0 → 7.5) → `maxSlip0 = tan(angle · 0.017453f)`,
+`maxSlip1 = tan((FLEX_GAIN + 1) · angle · 0.017453f)` — **`tan` in double**,
+and **0.017453f** (0x3c8ef998), not π/180; `asy` 0.92 (VERSION < 5: 0.85), then
+`FALLOFF_LEVEL` → `asy` and `FALLOFF_SPEED` → `falloffSpeed` (VERSION > 6);
+`RADIUS_ANGULAR_K · 0.001` (VERSION > 9); `BRAKE_DX_MOD`: 0 → 1, else
+`+ 1`. Four `TEST MAX, LOAD:…` lines are printed per compound
+(BrushSlipProvider::calcMaximum — the brush model, not used by V10 forces).
+
+### `Tyre::addTyreForcesV10(contact, n, surface, dt)` (0x14027ed60)
+
+```
+fwd   = −row3(worldRotation);  right = row1(worldRotation)
+roadHeading = normalize(fwd − (fwd·n) n);  roadRight = normalize(right − (right·n) n)
+hubAngVel = hub->getHubAngularVelocity()     (+0x38)
+v = hub->getPointVelocity(contact)           (+0x10)
+slidingVelocityY = v·roadRight;  roadVelocityX = −(v·roadHeading)
+slipAngle = ksCalcSlipAngleRAD(slidingVelocityY, roadVelocityX)
+          = vx != 0 ? atanf(−(vy / |vx|)) : 0
+slidingVelocityX = (hubAngVel·row1(worldRotation) + angularVelocity) · effectiveRadius − roadVelocityX
+slipRatio = |roadVelocityX| == 0 ? 0 : slidingVelocityX / |roadVelocityX|
+(external inputs override both)
+camberRAD = ksCalcCamberRAD(contactNormal, worldRotation)
+          = s = M1·n; −1 < s < 1 ? −asinf(s) : −1.5707964
+totalHubVelocity = sqrt(roadVelocityX² + slidingVelocityY²)
+relaxation: R = relaxationLength; nd = clamp(ndSlip, ≤1, ≥0)
+   L = ((load / Fz0) · R − R) · 0.3 + R) · 2;  L = (R − L) · nd + L
+below 1 m/s: slipRatio = clamp(slidingVelocityX · 0.5, −1, 1);
+             slipAngle = clamp(slidingVelocityY · −5.5, −1, 1)
+smoothing (each of slipRatio, slipAngle against the previous value p):
+   if L != 0 and t = totalHubVelocity · dt / L <= 1:
+       t < 0.04 → x = 0.04 · (x − p) + p;  t < 1 → x = t · (x − p) + p
+load <= 0 → slipAngle = slipRatio = 0
+grip = getCorrectedD(1, &wearMult) · surface.gripMod · track.dynamicGripLevel
+input = {load, slipAngle, slipRatio, camber, speed = totalHubVelocity, u = grip,
+         tyreIndex, cpLength = ksCalcContactPatchLength(liveRadius, depth),
+         grain, blister, pressureRatio = pressureDynamic / idealPressure − 1,
+         useSimpleModel = aiMult > 1}
+out = scTM.solve(input)
+Dy, Dx = out; Fy = out.Fy · aiMult; Fx = −out.Fx
+stepDirtyLevel(dt, |effectiveRadius · angularVelocity|); stepPuncture(dt, totalHubVelocity)
+Mz = out.Mz
+F = Fy · roadRight + Fx · roadHeading      (NaN → "TYRE GENERATED NAN FORCE")
+torqueModeEx == original (or no car): hub->addForceAtPos(F, contact, driven);
+    localMX = −(loadedRadius · Fx)
+else addTyreForceToHub(contact, F)
+hub->addTorque(Mz · n)                      (+0x20)
+rolling resistance (|angularVelocity| > 1): v = effectiveRadius · ω;
+    p = pressureDynamic > 0 ? (idealPressure / pressureDynamic − 1) · pressureRRGain + 1 : 0
+    rr = (v² · rr1 + rr0) · sign(v) · p; above 20 rad/s · (1 + 0.001 · (slip term))
+    rollingResistence = −(load · 0.001 · rr · effectiveRadius)
+virtualKM += sqrt(slidingVelocityX² + slidingVelocityY²)·dt·tyreConsumptionRate·(load/Fz0 or 1)·0.001
+D = scTM.getStaticDY(load); ndSlip = out.ndSlip
+```
+
+(The input struct is the stack block starting at `local_110`; its fields in
+`TyreModelInput` order are local_110 load, _10c slipAngleRAD, _108 slipRatio,
+_104 camberRAD, _100 speed (= totalHubVelocity), _fc u (= grip), _f8
+tyreIndex, _f4 cpLength, _f0 grain, _ec blister, _e8 pressureRatio, _e4
+useSimpleModel.)
+
+### `SCTM::solve(in)` (0x14044bc20)
+
+Zero output when `load <= 0` or (slipAngle, slipRatio, camber all 0).
+Otherwise (constants: 0.01, 0.2, 0.75, 78.125, 0.0064, −0.99999, 0.8, 1.1, 0.1,
+0.12, −0.9, 57.29578, 3, 2):
+
+```
+asySaved = asy; useSimpleModel → asy = 1
+a  = sinf(camber) · camberGain + slipAngle;  tanA = tanf(a);  sinSA = sinf(slipAngle)
+bl = clamp(blister · 0.01, 0, 1) · 0.2 + 1
+Dy = getStaticDY(load) / bl;  Dx = getStaticDX(load) / bl
+dy = u · Dy;  dx = u · Dx;  slipRatio < 0 → dx · brakeDXMod
+cam = −(|camber| with the sign flipped when camber and a disagree)
+no dCamberCurve: c = cam·dcamber0 − cam²·dcamber1; c <= −1 → −0.9;
+                 dy = dy + (dy / (c + 1) − dy) · dCamberBlend
+curve: dy · curve(cam · 57.29578) (linear or cubic per useSmoothDCamberCurve)
+sp = sqrtf((speed·sinSA)² + (cosf(slipAngle)·speed·slipRatio)²) · speedSensitivity + 1
+dy /= sp;  dx /= sp
+sr = slipRatio > −0.99999 ? slipRatio : −0.99999
+cf = (1 / (((load − Fz0)/Fz0 · (maxSlip1 − maxSlip0) + maxSlip0) · ((u − 1)·0.75 + 1))) · 3 · 78.125
+     / (grain · 0.01 + 1) · (pressureCfGain · pressureRatio + 1)
+x = slipRatio / (sr + 1);  y = tanA / (sr + 1)
+s = combinedFactor <= 0 or == 2 ? sqrtf(y² + x²) : powf(powf(|y|, k) + powf(|x|, k), 1/k)
+fx = getPureFY(dx, cf · cfXmult, load, s);  fy = getPureFY(dy, cf, load, s)
+Fy = fy · dy · (y / s) · load;  Fx = (x / s) · fx · dx · load
+ndSlip = s / (1 / ((cf · 2 · 0.0064) / 3))
+q = clamp(1 − ndSlip · 0.8, 0, 1)
+trail = ((3 − q·2) · q · q · 1.1 − 0.1) · cpLength · 0.12 · clamp(speed, ≤1, ≥0)
+Dy = dy; Dx = dx; Mz = −(trail · Fy); asy = asySaved
+```
+
+`getPureFY(d, cf, load, s)` (0x14044ba70): `k = cf · 2 · 0.0064`, `m = 1 / (k / 3)`;
+`s <= m`: `r = s/m`, `(1 − r)² · k · s + (3 − 2r) · r²`; else `1 / ((s − m) ·
+falloffSpeed + 1) · (1 − asy) + asy`. `getStaticDY/DX(load)`: the load curve
+(cubic spline) if it has points, else `load != 0 ? powf(load, lsExp) · lsMult /
+load : 0`.
+
+### Wheel spin: `updateAngularSpeed` (0x140284fa0), `updateLockedState` (0x140285070)
+
+`updateLockedState`: when locked, it stays locked only if `|loadedRadius · Fx|
+<= max(absOverride · brakeTorque, handBrakeTorque)` and `|ω| < 1` and not
+driven; otherwise unlocked. `updateAngularSpeed`: `updateLockedState`; `ω +=
+feedbackTorque / angularInertia · dt`; a sign change of ω against the previous
+step sets `isLocked`; locked → ω = 0; `|ω| < 1` → `ω · 0.9`.
+`stepRotationMatrix` only turns the visual wheel matrix (|ω| > 0.1, car not
+sleeping). Driven wheels skip `updateAngularSpeed` here: the drivetrain sets ω.
+
+## The track's physics surfaces
+
+`TrackAvatar::initPhysics` → `processPhysicsNode(model)` (recursive over the
+track kn5's node tree): every **Mesh** whose name parses with `std::stoi` to a
+non-zero integer — the **sector id**, the name's leading digits (`NKUtils::
+getSectorID`, a `wcstol`) — becomes a physics mesh (`addPhysicsMesh`); every
+node whose name starts with `AC_` is set inactive. `addPhysicsMesh(mesh,
+sector)`: the vertex positions **as stored in the mesh** (no node transform),
+its u16 indices; the surface is `SurfacesManager::getSurface(upper-cased name)`;
+a surface with `collisionCategory == 2` uses subspace `sector + 10000`;
+`Track::addSurface` → `PhysicsCore::createCollisionMesh(verts, indices,
+category = surface.collisionCategory, collide = 0x14, subspace)` →
+`CollisionMeshODE`: copies, `dGeomTriMeshDataBuildSingle(data, verts, 12,
+nverts, indices, nindices, 6)`, `dCreateTriMesh(getStaticSubSpace(subspace))`
+— subspace 0 is the static space itself, any other a `dSimpleSpace` created
+inside it on first use (`CREATING STATIC SUBSPACE AT INDEX:%d`).
+
+`SurfacesManager::getSurface(name)`: every surface whose `KEY` occurs in the
+name (`wstring::find`, anywhere) is collected; **exactly one** → it; none →
+`ERROR: SURFACE NOT FOUND FOR OBJECT:%S`, several → `… CAN BE:` list (and a
+deliberate crash when `enableCrash`). It returns the `SurfaceDef` **by value**
+(0x1401af340). `loadSurfaceDefinitions` (0x1401afad0): `[SURFACE_n]` sections
+from 0 with `KEY`, `FRICTION` → gripMod, `DAMPING`,
+`DIRT_ADDITIVE`, `WAV`, `WAV_PITCH`, `BLACK_FLAG_TIME`, `IS_VALID_TRACK`,
+`SIN_HEIGHT`, `SIN_LENGTH`, `IS_PITLANE`, `VIBRATION_GAIN`, `VIBRATION_LENGTH`;
+`collisionCategory = 1`, `granularity = 0` set by the loader; each definition
+replaces the whole map entry of its KEY (`surfaces[key] = def`, every field).
+
+`SurfacesManager::SurfacesManager(TrackAvatar*)` (0x1401ae9b0), in order:
+`surfaces` is a `std::map<std::wstring, SurfaceDef>` (so `getSurface` walks
+the keys in `std::less<wstring>` order); `enableCrash = false`;
+1. a built-in **`WALL`** entry, built on the stack: no wav, `wavPitchSpeed 0`,
+   `gripMod 1.0f` (0x3f800000), `sectorID 0`, `dirtAdditiveK 0`,
+   **`collisionCategory 2`**, `isValidTrack true`, `blackFlagTime`,
+   `sinHeight`, `sinLength 0`, `isPitlane false`, `damping`, `granularity`,
+   `vibrationGain 0`, `vibrationLength 1.5f` (0x3fc00000);
+2. `loadSurfaceDefinitions("system/data/surfaces.ini")` — 1.16.4 has ROAD,
+   GRASS, KERB, SAND there;
+3. `loadSurfaceDefinitions(<track folder> + "/data/surfaces.ini")`, the track
+   folder being `content/tracks/<track>` or, when the avatar's config (layout)
+   string is not empty, `content/tracks/<track>/<config>`.
+So a track's file overrides the system's KEY by KEY, and a WALL mesh name
+(`category 2`, subspace `sector + 10000`) needs no file at all. Measured:
+magione defines neither GRASS nor SAND, and the original's log.txt has no
+`SURFACE NOT FOUND` for it.
+
+Ray casts: `RayCaster::rayCast(from, dir)` → `PhysicsCore::rayCast` (0x1402cd070):
+`dGeomRaySet(ray, from, dir)`, `dSpaceCollide2(ray, spaceStatic, best,
+rayNearCallback)`; `rayNearCallback` (0x1402cd210) recurses into spaces, and
+for two body-less geoms `dCollide(…, 1 contact)` keeping the hit with the
+smallest depth (the first found when best < 0). Hit → `hasContact`, position,
+normal, the geom's user data (the `CollisionMeshODE`, whose surface the tyre
+gets through vtable +0x10).
+
 ## Not read yet (block D continues)
 
-`addTyreForcesV10` and what it uses (`BrushSlipProvider`, `SCTM`),
-`updateAngularSpeed`, `stepRotationMatrix`, `updateLockedState`, the thermal
-model, `stepRelaxationLength`; `TyreCompoundDef`/`TyreData`/`TyreModelData`
-layouts to name the keys; the track's physics surfaces and the ray caster
-(`Track`, `SurfacesManager`, `RayCaster`, `PhysicsCore::createCollisionMesh`);
-`Track::step`, `stepWind`; `AntirollBar`, `Drivetrain` at idle.
+Read since (above): `addTyreForcesV10`, `SCTM`, `updateAngularSpeed`,
+`updateLockedState`, `stepRotationMatrix`, the track's physics surfaces, the
+ray caster, `SurfacesManager` whole. The car at rest is compared in
+docs/research/03-car-at-rest.md.
+
+Still open, in the order the comparison asks for them:
+* the hub's orientation at rest — camber is 0.0017 / 0.0033 rad off (front /
+  rear) while the loads match; `getHubWorldMatrix` and `createFromAxisAngle`
+  are ruled out. Needs `SharedMemoryWriter`'s per-wheel travel base (+0x140)
+  and `rideHeight` to see the original's suspension state;
+* `BrakeSystem::step` (the original's front wheels are locked at rest) and
+  `Drivetrain::step` (a driven wheel's speed);
+* the thermal model (`stepThermalModel`, `pressureDynamic`, grain, blister,
+  flat spots) — the original's dynamic pressure rises 0.001–0.005 psi at rest;
+* `Track::step`, `stepWind`, `dynamicGripLevel` (taken as 1 in `tyre.cpp`);
+* `Car::forcePosition` (placing the car on the pit);
+* `AntirollBar`, heave springs; the tyre's normal rotation when `cosA <= 0.96`;
+  the wear curve; the surface's damping force on the body.
 
 ## Not read yet (block B continues)
 

@@ -1,0 +1,87 @@
+#pragma once
+
+// The track's physics surfaces and the tyres' ray: TrackAvatar::
+// processPhysicsNode / addPhysicsMesh, SurfacesManager, Track::addSurface,
+// CollisionMeshODE, RayCaster / PhysicsCore::rayCast / rayNearCallback
+// (acs.exe 1.16.4; docs/functions/ksPhysicsAC.md, "The track's physics
+// surfaces").
+
+#include "config/ini.h"
+#include "core/math.h"
+#include "model/kn5.h"
+#include "physics/core.h"
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace oac::physics {
+
+// SurfaceDef (acs.pdb, 0xc8): the fields the physics reads.
+struct SurfaceDef {
+    std::string key;
+    float gripMod = 1.0f;          // FRICTION
+    int sectorID = 0;
+    float dirtAdditiveK = 0.0f;    // DIRT_ADDITIVE
+    unsigned collisionCategory = 1; // set by loadSurfaceDefinitions
+    bool isValidTrack = false;     // IS_VALID_TRACK
+    float blackFlagTime = 0.0f;
+    float sinHeight = 0.0f, sinLength = 0.0f;
+    bool isPitlane = false;
+    float damping = 0.0f;
+    float granularity = 0.0f;      // set to 0 by the loader
+    float vibrationGain = 0.0f, vibrationLength = 1.5f;
+};
+
+struct RayHit {
+    bool hasContact = false;
+    core::vec3f pos, normal;
+    const SurfaceDef* surface = nullptr;
+};
+
+class TrackSurfaces {
+public:
+    // SurfacesManager::SurfacesManager (0x1401ae9b0): the built-in WALL, then
+    // loadSurfaceDefinitions over system/data/surfaces.ini, then over the
+    // track's (layout's) data/surfaces.ini — a later KEY replaces an earlier.
+    TrackSurfaces(PhysicsCore& core, const config::Ini& systemSurfacesIni, const config::Ini& trackSurfacesIni);
+    ~TrackSurfaces();
+    TrackSurfaces(const TrackSurfaces&) = delete;
+    TrackSurfaces& operator=(const TrackSurfaces&) = delete;
+
+    // processPhysicsNode over a track kn5's tree.
+    void addModel(const model::Kn5File& file);
+
+    // SurfacesManager::getSurface: exactly one KEY found in the upper-cased
+    // name; nullptr otherwise (the original prints an error).
+    const SurfaceDef* getSurface(const std::string& upperName) const;
+
+    // A tyre's ray: PhysicsCore::rayCast with a ray of `length`.
+    RayHit rayCast(const core::vec3f& from, const core::vec3f& dir, float length) const;
+
+    std::size_t meshCount() const { return meshes_.size(); }
+    std::size_t unmatched() const { return unmatched_; }
+
+private:
+    struct Mesh {
+        std::vector<float> vertices;
+        std::vector<std::uint16_t> indices;
+        dTriMeshDataID data = nullptr;
+        dGeomID geom = nullptr;
+        const SurfaceDef* surface = nullptr;
+    };
+    void loadSurfaceDefinitions(const config::Ini& ini); // 0x1401afad0
+    void addNode(const model::Kn5Node& node);
+    dSpaceID staticSubSpace(unsigned index);
+
+    PhysicsCore& core_;
+    // SurfacesManager::surfaces: std::map<std::wstring, SurfaceDef> by KEY.
+    std::map<std::string, SurfaceDef> surfaces_;
+    std::vector<std::unique_ptr<Mesh>> meshes_;
+    std::map<unsigned, dSpaceID> subSpaces_;
+    std::size_t unmatched_ = 0;
+    mutable dGeomID ray_ = nullptr;
+};
+
+} // namespace oac::physics

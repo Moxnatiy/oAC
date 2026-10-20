@@ -1,0 +1,435 @@
+#include "physics/tyre.h"
+
+#include <cmath>
+#include <cstdio>
+
+namespace oac::physics {
+namespace {
+
+// vec3f::normalize (0x140024000).
+void normalize(core::vec3f& v) {
+    const float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    if (l != 0.0f) {
+        v.x = v.x / l;
+        v.y = v.y / l;
+        v.z = v.z / l;
+    }
+}
+
+float sign(float x) {
+    if (x <= 0.0f) return 0.0f <= x ? 0.0f : -1.0f;
+    return 1.0f;
+}
+
+float clampf(float x, float lo, float hi) {
+    if (x > hi) return hi;
+    if (x < lo) return lo;
+    return x;
+}
+
+float getF(const config::Ini& ini, const std::string& s, const char* k) { return ini.getFloat(s, k).value_or(0.0f); }
+
+// ksCalcSlipAngleRAD (0x1402cb080).
+float slipAngleRAD(float vy, float vx) { return vx != 0.0f ? std::atan(-(vy / std::fabs(vx))) : 0.0f; }
+
+// ksCalcCamberRAD (0x1402cafe0).
+float camberRAD(const core::vec3f& n, const core::mat44f& m) {
+    const float s = m.M12 * n.y + m.M11 * n.x + m.M13 * n.z;
+    if (-1.0f < s && s < 1.0f) return -std::asin(s);
+    return -1.5707964f;
+}
+
+// ksCalcContactPatchLength (0x1402cb040).
+float contactPatchLength(float r, float depth) {
+    const float a = r - depth;
+    if (0.0f < a && a < r) return std::sqrt(r * r - a * a) * 2.0f;
+    return 0.0f;
+}
+
+} // namespace
+
+// --- SCTM (ksTyreModel) ---------------------------------------------------
+
+float SCTM::getStaticDY(float load) const {
+    if (dyLoadCurve.getCount() < 1) return load != 0.0f ? (std::pow(load, lsExpY) * lsMultY) / load : 0.0f;
+    return dyLoadCurve.getCubicSplineValue(load);
+}
+
+float SCTM::getStaticDX(float load) const {
+    if (dxLoadCurve.getCount() < 1) return load != 0.0f ? (std::pow(load, lsExpX) * lsMultX) / load : 0.0f;
+    return dxLoadCurve.getCubicSplineValue(load);
+}
+
+float SCTM::getPureFY(float, float cf, float, float s) const {
+    const float k = cf * 2.0f * 0.0064f;
+    const float m = 1.0f / (k / 3.0f);
+    if (s <= m) {
+        const float r = s / m;
+        return (1.0f - r) * (1.0f - r) * k * s + (3.0f - r * 2.0f) * r * r;
+    }
+    return (1.0f / ((s - m) * falloffSpeed + 1.0f)) * (1.0f - asy) + asy;
+}
+
+SCTM::Output SCTM::solve(const Input& in) {
+    Output out;
+    if (in.load <= 0.0f || (in.slipAngleRAD == 0.0f && in.slipRatio == 0.0f && in.camberRAD == 0.0f)) return out;
+    const float asySaved = asy;
+    if (in.useSimpleModel) asy = 1.0f;
+    const float a = std::sin(in.camberRAD) * camberGain + in.slipAngleRAD;
+    const float tanA = std::tan(a);
+    const float sinSA = std::sin(in.slipAngleRAD);
+    const float bl = clampf(in.blister * 0.01f, 0.0f, 1.0f) * 0.2f + 1.0f;
+    out.Dy = getStaticDY(in.load) / bl;
+    float Dx = getStaticDX(in.load) / bl;
+    float dy = in.u * out.Dy;
+    float dx = in.u * Dx;
+    out.Dx = Dx;
+    if (in.slipRatio <= 0.0f && in.slipRatio != 0.0f) dx = dx * brakeDXMod;
+    float cam = std::fabs(in.camberRAD);
+    if ((in.camberRAD < 0.0f || a < 0.0f) && (0.0f < in.camberRAD || 0.0f < a)) cam = -cam;
+    cam = -cam;
+    if (dCamberCurve.getCount() == 0) {
+        float c = cam * dcamber0 - cam * cam * dcamber1;
+        if (c <= -1.0f) c = -0.9f;
+        dy = dy + (dy / (c + 1.0f) - dy) * dCamberBlend;
+    } else if (!useSmoothDCamberCurve) {
+        dy = dy * dCamberCurve.getValue(cam * 57.29578f);
+    } else {
+        dy = dy * dCamberCurve.getCubicSplineValue(cam * 57.29578f);
+    }
+    const float vy = in.speed * sinSA;
+    const float vx = std::cos(in.slipAngleRAD) * in.speed * in.slipRatio;
+    const float sp = std::sqrt(vy * vy + vx * vx) * speedSensitivity + 1.0f;
+    dy = dy / sp;
+    dx = dx / sp;
+    const float sr = -0.99999f < in.slipRatio ? in.slipRatio : -0.99999f;
+    const float cf = (((1.0f / ((((in.load - Fz0) / Fz0) * (maxSlip1 - maxSlip0) + maxSlip0) * ((in.u - 1.0f) * 0.75f + 1.0f))) * 3.0f *
+                       78.125f) /
+                      (in.grain * 0.01f + 1.0f)) *
+                     (pressureCfGain * in.pressureRatio + 1.0f);
+    const float x = in.slipRatio / (sr + 1.0f);
+    const float y = tanA / (sr + 1.0f);
+    float s;
+    if (combinedFactor <= 0.0f || combinedFactor == 2.0f) {
+        s = std::sqrt(y * y + x * x);
+    } else {
+        s = std::pow(std::pow(std::fabs(y), combinedFactor) + std::pow(std::fabs(x), combinedFactor), 1.0f / combinedFactor);
+    }
+    const float fx = getPureFY(dx, cf * cfXmult, in.load, s);
+    const float fy = getPureFY(dy, cf, in.load, s);
+    out.Fy = fy * dy * (y / s) * in.load;
+    out.Fx = (x / s) * fx * dx * in.load;
+    out.ndSlip = s / (1.0f / ((cf * 2.0f * 0.0064f) / 3.0f));
+    const float q = clampf(1.0f - out.ndSlip * 0.8f, 0.0f, 1.0f);
+    float trail = ((3.0f - q * 2.0f) * q * q * 1.1f - 0.1f) * in.cpLength * 0.12f;
+    trail = trail * clampf(in.speed, 0.0f, 1.0f);
+    out.Dy = dy;
+    out.Dx = dx;
+    out.trail = trail;
+    asy = asySaved;
+    out.Mz = -(trail * out.Fy);
+    return out;
+}
+
+// --- Tyre -------------------------------------------------------------------
+
+Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, int index, bool driven)
+    : hub_(hub), track_(track), index_(index), driven_(driven) {
+    // initCompounds for compound 0 of this wheel's section; setCompound(0).
+    const std::string s = index < 2 ? "FRONT" : "REAR";
+    version_ = ini.getInt("HEADER", "VERSION").value_or(0);
+    width_ = getF(ini, s, "WIDTH");
+    if (width_ <= 0.0f) width_ = 0.15f;
+    radius_ = getF(ini, s, "RADIUS");
+    rimRadius_ = version_ < 3 ? 0.13f : getF(ini, s, "RIM_RADIUS");
+    float angle = getF(ini, s, "FRICTION_LIMIT_ANGLE");
+    if (angle == 0.0f) angle = 7.5f;
+    float brakeDX = 1.0f;
+    float combined = 0.0f; // TyreModelData's default (0x14026de50)
+    float cxMult = 1.0f;
+    if (9 < version_) {
+        cxMult = getF(ini, s, "CX_MULT");
+        radiusRaiseK_ = getF(ini, s, "RADIUS_ANGULAR_K") * 0.001f;
+        if (ini.hasKey(s, "BRAKE_DX_MOD")) {
+            brakeDX = getF(ini, s, "BRAKE_DX_MOD");
+            brakeDX = brakeDX == 0.0f ? 1.0f : brakeDX + 1.0f;
+        }
+        if (ini.hasKey(s, "COMBINED_FACTOR")) combined = getF(ini, s, "COMBINED_FACTOR");
+    }
+    float asy = 0.85f;
+    if (5 <= version_) {
+        Fz0_ = getF(ini, s, "FZ0");
+        const float lsExpX = getF(ini, s, "LS_EXPX");
+        const float lsExpY = getF(ini, s, "LS_EXPY");
+        const float dxRef = getF(ini, s, "DX_REF");
+        const float dyRef = getF(ini, s, "DY_REF");
+        // calcLoadSensMult (0x14027f770): (d · fz) / powf(fz, e).
+        scTM_.lsMultX = (dxRef * Fz0_) / std::pow(Fz0_, lsExpX);
+        scTM_.lsMultY = (dyRef * Fz0_) / std::pow(Fz0_, lsExpY);
+        scTM_.lsExpX = lsExpX;
+        scTM_.lsExpY = lsExpY;
+        asy = 0.92f;
+        const float flexGain = getF(ini, s, "FLEX_GAIN");
+        // tan in double, deg→rad with acs.exe's 0.017453f.
+        scTM_.maxSlip0 = static_cast<float>(std::tan(static_cast<double>(angle * 0.017453f)));
+        scTM_.maxSlip1 = static_cast<float>(std::tan(static_cast<double>((flexGain + 1.0f) * angle * 0.017453f)));
+        // DY_CURVE / DX_CURVE (luts) are not read yet: no Lotus tyre has them.
+    }
+    float falloff = 0.0f;
+    if (6 < version_) {
+        asy = getF(ini, s, "FALLOFF_LEVEL");
+        falloff = getF(ini, s, "FALLOFF_SPEED");
+    }
+    scTM_.speedSensitivity = getF(ini, s, "SPEED_SENSITIVITY");
+    relaxationLength_ = getF(ini, s, "RELAXATION_LENGTH");
+    rr0_ = getF(ini, s, "ROLLING_RESISTANCE_0");
+    rr1_ = getF(ini, s, "ROLLING_RESISTANCE_1");
+    if (version_ == 1) {
+        rrSA_ = getF(ini, s, "ROLLING_RESISTANCE_SA");
+        rrSR_ = getF(ini, s, "ROLLING_RESISTANCE_SR");
+    } else {
+        rrSlip_ = getF(ini, s, "ROLLING_RESISTANCE_SLIP");
+    }
+    scTM_.camberGain = getF(ini, s, "CAMBER_GAIN");
+    float dc0 = getF(ini, s, "DCAMBER_0"), dc1 = getF(ini, s, "DCAMBER_1");
+    if (dc0 == 0.0f || dc1 == 0.0f) {
+        dc0 = 0.1f;
+        dc1 = -0.8f;
+    }
+    angularInertia_ = getF(ini, s, "ANGULAR_INERTIA");
+    d_ = getF(ini, s, "DAMP");
+    k_ = getF(ini, s, "RATE");
+    if (angularInertia_ == 0.0f) angularInertia_ = 1.2f;
+    if (d_ == 0.0f) d_ = 400.0f;
+    if (k_ == 0.0f) k_ = 220000.0f;
+    float pStatic = getF(ini, s, "PRESSURE_STATIC");
+    if (pStatic == 0.0f) pStatic = 26.0f;
+    pressureSpringGain_ = getF(ini, s, "PRESSURE_SPRING_GAIN");
+    if (pressureSpringGain_ == 0.0f) pressureSpringGain_ = 1000.0f;
+    const float pressureFlexGain = getF(ini, s, "PRESSURE_FLEX_GAIN");
+    pressureRRGain_ = getF(ini, s, "PRESSURE_RR_GAIN");
+    pressureGainD_ = getF(ini, s, "PRESSURE_D_GAIN");
+    idealPressure_ = getF(ini, s, "PRESSURE_IDEAL");
+    if (idealPressure_ == 0.0f) idealPressure_ = 26.0f;
+    pressureRef_ = pStatic;
+    status_.pressureStatic = pStatic;
+    status_.pressureDynamic = pStatic;
+
+    // setCompound → SCTM.
+    scTM_.falloffSpeed = falloff;
+    scTM_.asy = asy;
+    scTM_.Fz0 = Fz0_;
+    scTM_.dcamber0 = dc0;
+    scTM_.dcamber1 = dc1;
+    scTM_.pressureCfGain = pressureFlexGain;
+    scTM_.cfXmult = cxMult;
+    scTM_.brakeDXMod = brakeDX;
+    scTM_.combinedFactor = combined;
+
+    // Tyre::reset (0x140283380).
+    status_.isLocked = true;
+    status_.inflation = 1.0f;
+    worldRotation_ = hub_.getHubWorldMatrix();
+}
+
+float Tyre::getDynamicK() const {
+    const float k = (status_.pressureDynamic - pressureRef_) * pressureSpringGain_ + k_;
+    return k < 0.0f ? 0.0f : k;
+}
+
+void Tyre::addGroundContact(const core::vec3f& c, const core::vec3f& n) {
+    const float dy = worldPosition_.y - c.y, dx = worldPosition_.x - c.x, dz = worldPosition_.z - c.z;
+    const float sq = dy * dy + dx * dx + dz * dz;
+    status_.distToGround = sq == 0.0f ? 0.0f : std::sqrt(sq);
+    const core::vec3f v = hub_.getPointVelocity(c);
+    float r = radiusRaiseK_ == 0.0f ? radius_ : std::fabs(status_.angularVelocity) * radiusRaiseK_ + radius_;
+    if (status_.inflation < 1.0f) r = (r - rimRadius_) * status_.inflation + rimRadius_;
+    status_.liveRadius = r;
+    status_.effectiveRadius = r;
+    if (r < status_.distToGround) {
+        status_.loadedRadius = r;
+        status_.depth = status_.load = status_.Fx = status_.Mz = status_.Fy = 0.0f;
+        status_.ndSlip = 0.0f;
+        return;
+    }
+    const float depth = r - status_.distToGround;
+    status_.depth = depth;
+    status_.loadedRadius = r - depth;
+    float K = 200000.0f;
+    if (rimRadius_ <= status_.loadedRadius && status_.loadedRadius != rimRadius_) K = getDynamicK();
+    const float load = -((v.x * n.x + v.y * n.y + v.z * n.z) * d_) + depth * K;
+    status_.load = load;
+    hub_.addForceAtPos({load * n.x, load * n.y, load * n.z}, c);
+    if (status_.load < 0.0f) status_.load = 0.0f;
+}
+
+void Tyre::addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, const SurfaceDef* surface, float dt) {
+    const core::vec3f fwd{-worldRotation_.M31, -worldRotation_.M32, -worldRotation_.M33};
+    const core::vec3f right{worldRotation_.M11, worldRotation_.M12, worldRotation_.M13};
+    const float fn = fwd.x * n.x + fwd.y * n.y + fwd.z * n.z;
+    roadHeading_ = {fwd.x - fn * n.x, fwd.y - fn * n.y, fwd.z - fn * n.z};
+    const float rn = right.x * n.x + right.y * n.y + right.z * n.z;
+    roadRight_ = {right.x - rn * n.x, right.y - rn * n.y, right.z - rn * n.z};
+    normalize(roadRight_);
+    normalize(roadHeading_);
+    const core::vec3f hubW = hub_.getHubAngularVelocity();
+    const core::vec3f v = hub_.getPointVelocity(contact);
+    slidingVelocityY_ = v.y * roadRight_.y + v.x * roadRight_.x + v.z * roadRight_.z;
+    roadVelocityX_ = -(v.y * roadHeading_.y + v.x * roadHeading_.x + v.z * roadHeading_.z);
+    float slipAngle = slipAngleRAD(slidingVelocityY_, roadVelocityX_);
+    slidingVelocityX_ =
+        (hubW.y * worldRotation_.M12 + hubW.x * worldRotation_.M11 + hubW.z * worldRotation_.M13 + status_.angularVelocity) * status_.effectiveRadius -
+        roadVelocityX_;
+    const float absVx = std::fabs(roadVelocityX_);
+    float slipRatio = absVx == 0.0f ? 0.0f : slidingVelocityX_ / absVx;
+    status_.camberRAD = camberRAD(contactNormal_, worldRotation_);
+    const float load = status_.load;
+    totalHubVelocity_ = std::sqrt(roadVelocityX_ * roadVelocityX_ + slidingVelocityY_ * slidingVelocityY_);
+    const float R = relaxationLength_;
+    float nd = status_.ndSlip;
+    if (nd > 1.0f) nd = 1.0f;
+    else if (nd < 0.0f) nd = 0.0f;
+    float L = (((load / Fz0_) * R - R) * 0.3f + R) * 2.0f;
+    L = (R - L) * nd + L;
+    if (totalHubVelocity_ < 1.0f) {
+        slipRatio = clampf(slidingVelocityX_ * 0.5f, -1.0f, 1.0f);
+        slipAngle = clampf(slidingVelocityY_ * -5.5f, -1.0f, 1.0f);
+    }
+    auto smooth = [&](float x, float prev) {
+        if (L != 0.0f) {
+            const float t = (totalHubVelocity_ * dt) / L;
+            if (t <= 1.0f) {
+                if (t < 0.04f) return 0.04f * (x - prev) + prev;
+                if (t < 1.0f) return t * (x - prev) + prev;
+            }
+        }
+        return x;
+    };
+    status_.slipRatio = smooth(slipRatio, status_.slipRatio);
+    status_.slipAngleRAD = smooth(slipAngle, status_.slipAngleRAD);
+    if (load <= 0.0f) {
+        status_.slipAngleRAD = 0.0f;
+        status_.slipRatio = 0.0f;
+    }
+    // getCorrectedD (0x140280190): TyreThermalModel::getCorrectedD is not
+    // reversed (taken as 1); the pressure term is; no wear curve yet.
+    const float pressureCorr = 1.0f / (std::fabs(status_.pressureDynamic - idealPressure_) * pressureGainD_ + 1.0f);
+    const float dynamicGrip = 1.0f; // track->dynamicGripLevel: SESSION_START=100 in race.ini → 1 (Track not reversed)
+    SCTM::Input in{load, status_.slipAngleRAD, status_.slipRatio, status_.camberRAD, totalHubVelocity_,
+                   pressureCorr * (surface ? surface->gripMod : 1.0f) * dynamicGrip,
+                   index_, contactPatchLength(status_.liveRadius, status_.depth), 0.0f, 0.0f,
+                   status_.pressureDynamic / idealPressure_ - 1.0f, 1.0f < aiMult_};
+    const SCTM::Output out = scTM_.solve(in);
+    status_.Dy = out.Dy;
+    status_.Dx = out.Dx;
+    status_.Fy = out.Fy * aiMult_;
+    status_.Fx = -out.Fx;
+    status_.Mz = out.Mz;
+    const core::vec3f F{status_.Fy * roadRight_.x + status_.Fx * roadHeading_.x, status_.Fy * roadRight_.y + status_.Fx * roadHeading_.y,
+                        status_.Fy * roadRight_.z + status_.Fx * roadHeading_.z};
+    if (std::isnan(F.x) || std::isnan(F.y) || std::isnan(F.z)) std::printf("TYRE GENERATED NAN FORCE\n");
+    hub_.addForceAtPos(F, contact);
+    localMX_ = -(status_.loadedRadius * status_.Fx);
+    hub_.addTorque({out.Mz * n.x, out.Mz * n.y, out.Mz * n.z});
+    const float w = std::fabs(status_.angularVelocity);
+    if (1.0f < w) {
+        const float er = status_.effectiveRadius;
+        const float vel = er * status_.angularVelocity;
+        const float p = status_.pressureDynamic <= 0.0f ? 0.0f : (idealPressure_ / status_.pressureDynamic - 1.0f) * pressureRRGain_ + 1.0f;
+        float rr = (vel * vel * rr1_ + rr0_) * sign(vel) * p;
+        if (20.0f < w) {
+            float slipTerm;
+            if (version_ < 2) {
+                const float sr = clampf(std::fabs(status_.slipRatio), 0.0f, 1.0f);
+                slipTerm = sr * p * rrSR_ + std::fabs(status_.slipAngleRAD * 57.29578f) * p * rrSA_;
+            } else {
+                slipTerm = clampf(status_.ndSlip, 0.0f, 1.0f) * rrSlip_ * p;
+            }
+            rr = rr * (slipTerm * 0.001f + 1.0f);
+        }
+        status_.rollingResistence = -(status_.load * 0.001f * rr * er);
+    }
+    status_.D = scTM_.getStaticDY(status_.load);
+    status_.ndSlip = out.ndSlip;
+}
+
+void Tyre::updateLockedState(float) {
+    if (!status_.isLocked) return;
+    const float brake = std::fmax(absOverride_ * brakeTorque_, handBrakeTorque_);
+    status_.isLocked = std::fabs(status_.loadedRadius * status_.Fx) <= std::fabs(brake) && std::fabs(status_.angularVelocity) < 1.0f && !driven_;
+}
+
+void Tyre::updateAngularSpeed(float dt) {
+    updateLockedState(dt);
+    const float w = (status_.feedbackTorque / angularInertia_) * dt + status_.angularVelocity;
+    status_.angularVelocity = w;
+    if (sign(oldAngularVelocity_) != sign(w)) status_.isLocked = true;
+    oldAngularVelocity_ = w;
+    if (status_.isLocked) status_.angularVelocity = 0.0f;
+    if (std::fabs(status_.angularVelocity) < 1.0f) status_.angularVelocity = status_.angularVelocity * 0.9f;
+}
+
+void Tyre::step(float dt) {
+    status_.feedbackTorque = status_.Fx = status_.Mz = status_.slipFactor = status_.rollingResistence = 0.0f;
+    slidingVelocityY_ = slidingVelocityX_ = totalHubVelocity_ = 0.0f;
+    worldRotation_ = hub_.getHubWorldMatrix();
+    worldPosition_ = {worldRotation_.M41, worldRotation_.M42, worldRotation_.M43};
+    worldRotation_.M41 = worldRotation_.M42 = worldRotation_.M43 = 0.0f;
+    if (std::isnan(status_.angularVelocity)) {
+        std::printf("TYRE ANG VELOCITY IS NAN!\n");
+        status_.angularVelocity = 0.0f;
+    }
+    bool contact = false;
+    const RayHit hit = track_.rayCast({worldPosition_.x, worldPosition_.y + 2.0f, worldPosition_.z}, {0.0f, -1.0f, 0.0f}, 3.0f);
+    if (hit.hasContact && 0.35f < worldRotation_.M22) {
+        contact = true;
+        core::vec3f n = hit.normal;
+        const core::vec3f up{worldRotation_.M21, worldRotation_.M22, worldRotation_.M23};
+        const float cosA = n.y * up.y + n.x * up.x + n.z * up.z;
+        if (cosA <= 0.96f) {
+            // The normal is turned towards the hub's up axis (Tyre::step lines 138–177).
+            const float angle = ((cosA <= -1.0f || 1.0f <= cosA) ? 0.0f : std::acos(cosA)) - std::acos(0.96f);
+            core::vec3f axis{up.z * n.y - up.y * n.z, up.x * n.z - up.z * n.x, up.y * n.x - up.x * n.y};
+            const float l = std::sqrt(axis.y * axis.y + axis.x * axis.x + axis.z * axis.z);
+            if (l != 0.0f) axis = {axis.x * (1.0f / l), axis.y * (1.0f / l), axis.z * (1.0f / l)};
+            (void)angle;
+            // Not exercised by a car at rest on a flat pit lane; the rotation of
+            // the normal is to be implemented with createFromAxisAngle when needed.
+            contactPoint_ = hit.pos;
+        } else {
+            const float t = n.y * (hit.pos.y - worldPosition_.y) + n.x * (hit.pos.x - worldPosition_.x) + n.z * (hit.pos.z - worldPosition_.z);
+            contactPoint_ = {n.x * t + worldPosition_.x, n.y * t + worldPosition_.y, n.z * t + worldPosition_.z};
+        }
+        const SurfaceDef* sd = hit.surface;
+        if (sd && sd->sinHeight != 0.0f) {
+            contactPoint_.y = contactPoint_.y - (std::sin(sd->sinLength * contactPoint_.x) * std::cos(sd->sinLength * contactPoint_.z) + 1.0f) * sd->sinHeight;
+        }
+        contactNormal_ = n;
+        addGroundContact(contactPoint_, n);
+        addTyreForcesV10(contactPoint_, n, sd, dt);
+        if (sd && 0.0f < sd->damping) {
+            // the body's damping force (needs the car body; not wired yet)
+        }
+    }
+    if (!contact) {
+        status_.ndSlip = 0.0f;
+        status_.Fy = 0.0f;
+    }
+    const float brake = std::fmax(brakeTorque_ * absOverride_, handBrakeTorque_);
+    const float s = sign(status_.angularVelocity);
+    float t = status_.rollingResistence - (s * brake + localMX_); // version >= 10
+    t = t + electricTorque_;
+    status_.feedbackTorque = t;
+    if (!driven_) {
+        updateAngularSpeed(dt);
+    } else {
+        // The drivetrain integrates a driven wheel (Drivetrain::step — not reversed yet).
+        updateLockedState(dt);
+        if (sign(oldAngularVelocity_) != sign(status_.angularVelocity) && totalHubVelocity_ < 1.0f) status_.isLocked = true;
+        oldAngularVelocity_ = status_.angularVelocity;
+    }
+    if (totalHubVelocity_ < 10.0f) status_.slipFactor = std::fabs(totalHubVelocity_ * 0.1f) * status_.slipFactor;
+    // stepThermalModel, pressureDynamic, grain/blister, flat spot: not reversed yet.
+}
+
+} // namespace oac::physics

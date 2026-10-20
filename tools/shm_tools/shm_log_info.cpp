@@ -2,19 +2,78 @@
 // limits (rule 13): how many physics packets, at what rate, how many were
 // missed, how the graphics page advances.
 //
-//   shm_log_info <log.oacshm> [--channels]     --channels: first/last value of every physics field
+//   shm_log_info <log.oacshm> [--channels] [--stats <field> [--from <s>]]
+//     --channels  first/last value of every physics field
+//     --stats     mean, standard deviation, min and max of each element of a
+//                 physics field over the records from <s> seconds after the
+//                 first one (default 0): a settled value and its spread
 
 #include "telemetry/shm_log.h"
 
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
 #include <string>
 
 using namespace oac::telemetry;
 
+namespace {
+
+int stats(const ShmLog& log, const char* field, double from) {
+    const auto pages = log.pages(PageKind::Physics);
+    if (pages.empty()) return 0;
+    const FieldInfo* info = nullptr;
+    for (const auto& f : fieldsOf(PageKind::Physics)) {
+        if (std::strcmp(f.name, field) == 0) info = &f;
+    }
+    if (!info) {
+        std::fprintf(stderr, "no physics field '%s'\n", field);
+        return 1;
+    }
+    const double freq = static_cast<double>(log.header.qpcFrequency);
+    const auto start = pages.front()->qpc;
+    for (int i = 0; i < info->count; ++i) {
+        double sum = 0, sum2 = 0, lo = std::numeric_limits<double>::infinity(), hi = -lo;
+        long long n = 0;
+        for (const auto* p : pages) {
+            if (static_cast<double>(p->qpc - start) / freq < from) continue;
+            const double v = fieldValue(p->bytes, *info, i);
+            sum += v;
+            sum2 += v * v;
+            lo = v < lo ? v : lo;
+            hi = v > hi ? v : hi;
+            ++n;
+        }
+        if (n == 0) continue;
+        const double mean = sum / static_cast<double>(n);
+        const double var = sum2 / static_cast<double>(n) - mean * mean;
+        std::printf("  %-22s[%2d]  n %-6lld mean %-12.6g sd %-10.4g min %-12.6g max %-12.6g\n", info->name, i, n, mean,
+                    std::sqrt(var > 0 ? var : 0), lo, hi);
+    }
+    return 0;
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: shm_log_info <log.oacshm> [--channels]\n");
+        std::fprintf(stderr, "usage: shm_log_info <log.oacshm> [--channels] [--stats <field> [--from <s>]]\n");
         return 2;
+    }
+    bool channels = false;
+    const char* statsField = nullptr;
+    double from = 0.0;
+    for (int i = 2; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--channels") channels = true;
+        else if (a == "--stats" && i + 1 < argc) statsField = argv[++i];
+        else if (a == "--from" && i + 1 < argc) from = std::atof(argv[++i]);
+        else {
+            std::fprintf(stderr, "unknown argument %s\n", a.c_str());
+            return 2;
+        }
     }
     std::string error;
     const auto log = ShmLog::load(argv[1], &error);
@@ -49,7 +108,7 @@ int main(int argc, char** argv) {
         if (kind == PageKind::Physics) std::printf(", missed packets %lld", gaps);
         std::printf(", non-increasing %lld\n", backwards);
     }
-    if (argc > 2 && std::string(argv[2]) == "--channels") {
+    if (channels) {
         const auto pages = log->pages(PageKind::Physics);
         if (pages.empty()) return 0;
         for (const auto& f : fieldsOf(PageKind::Physics)) {
@@ -59,5 +118,6 @@ int main(int argc, char** argv) {
             }
         }
     }
+    if (statsField) return stats(*log, statsField, from);
     return 0;
 }

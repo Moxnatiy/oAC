@@ -32,6 +32,14 @@ public:
     core::vec3f getLocalPointVelocity(const core::vec3f& p) const; // 0x1402ce4e0
     void stop();                                // 0x1402cead0
 
+    core::vec3f getPosition() const;                                // dBodyGetPosition
+    core::vec3f localToWorld(const core::vec3f& p) const;           // dBodyGetRelPointPos
+    core::vec3f worldToLocal(const core::vec3f& p) const;           // dBodyGetPosRelPoint
+    core::vec3f getPointVelocity(const core::vec3f& worldP) const;  // dBodyGetPointVel
+    core::vec3f getAngularVelocity() const;                         // dBodyGetAngularVel
+    void addForceAtPos(const core::vec3f& f, const core::vec3f& p); // dBodyAddForceAtPos
+    void addTorque(const core::vec3f& t);                           // dBodyAddTorque
+
     void addForceAtLocalPos(const core::vec3f& f, const core::vec3f& p);      // 0x1402cdee0
     void addLocalForceAtLocalPos(const core::vec3f& f, const core::vec3f& p); // 0x1402cdfc0
     void addLocalTorque(const core::vec3f& t);                                // 0x1402ce060

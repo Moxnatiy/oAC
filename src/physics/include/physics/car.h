@@ -1,0 +1,64 @@
+#pragma once
+
+// The car as far as it is reversed (Car, ksPhysicsAC, acs.exe 1.16.4;
+// docs/functions/ksPhysicsAC.md): the body and its mass, the fuel tank on a
+// fixed joint, four DWB suspensions, four V10 tyres, and Car::step's
+// speed-dependent joint stiffness, updateBodyMass, and the suspension and
+// tyre steps of stepComponents in their order.
+//
+// Not reversed yet, so absent: the drivetrain (a driven wheel's speed is not
+// integrated), anti-roll bars, heave springs, brakes, aero, steering and
+// controls, electronics, the thermal model, Car::forcePosition (placing the
+// car: done here by moving every body rigidly), the fuel consumption.
+
+#include "config/ini.h"
+#include "physics/car_body.h"
+#include "physics/engine.h"
+#include "physics/suspension.h"
+#include "physics/tyre.h"
+
+#include <memory>
+
+namespace oac::physics {
+
+struct CarFiles {
+    const config::Ini* car;          // car.ini
+    const config::Ini* suspensions;  // suspensions.ini
+    const config::Ini* tyres;        // tyres.ini
+    const config::Ini* drivetrain;   // drivetrain.ini
+};
+
+class Car : public ICarStep {
+public:
+    Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, const CarFiles& files);
+    ~Car() override;
+
+    // Moves every body of the car rigidly so the body's world matrix becomes
+    // `pose` (a stand-in for Car::forcePosition, which is not reversed).
+    void place(const core::mat44f& pose);
+
+    void stepPreCacheValues(float dt) override;
+    void step(float dt) override;
+
+    RigidBody& body() { return *body_; }
+    Suspension& suspension(int i) { return *suspensions_[i]; }
+    Tyre& tyre(int i) { return *tyres_[i]; }
+    double fuel() const { return fuel_; }
+    PhysicsCore& core() { return core_; }
+
+private:
+    void updateBodyMass();
+
+    PhysicsCore& core_;
+    PhysicsEngine& engine_;
+    std::unique_ptr<RigidBody> body_;
+    std::unique_ptr<RigidBody> fuelTankBody_;
+    dJointID fuelTankJoint_ = nullptr;
+    CarBodyMass mass_;
+    float fuelKG_ = 0.74f; // Car::Car (0x14026bf00)
+    double fuel_ = 0.0;
+    std::unique_ptr<Suspension> suspensions_[4];
+    std::unique_ptr<Tyre> tyres_[4];
+};
+
+} // namespace oac::physics

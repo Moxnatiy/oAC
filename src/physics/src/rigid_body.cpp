@@ -101,6 +101,40 @@ core::vec3f RigidBody::getLocalPointVelocity(const core::vec3f& p) const {
     return {v[0], v[1], v[2]};
 }
 
+core::vec3f RigidBody::getPosition() const {
+    const dReal* p = dBodyGetPosition(id_);
+    return {p[0], p[1], p[2]};
+}
+
+core::vec3f RigidBody::localToWorld(const core::vec3f& p) const {
+    dVector3 r;
+    dBodyGetRelPointPos(id_, p.x, p.y, p.z, r);
+    return {r[0], r[1], r[2]};
+}
+
+core::vec3f RigidBody::worldToLocal(const core::vec3f& p) const {
+    dVector3 r;
+    dBodyGetPosRelPoint(id_, p.x, p.y, p.z, r);
+    return {r[0], r[1], r[2]};
+}
+
+core::vec3f RigidBody::getPointVelocity(const core::vec3f& p) const {
+    dVector3 r;
+    dBodyGetPointVel(id_, p.x, p.y, p.z, r);
+    return {r[0], r[1], r[2]};
+}
+
+core::vec3f RigidBody::getAngularVelocity() const {
+    const dReal* w = dBodyGetAngularVel(id_);
+    return {w[0], w[1], w[2]};
+}
+
+void RigidBody::addForceAtPos(const core::vec3f& f, const core::vec3f& p) {
+    dBodyAddForceAtPos(id_, f.x, f.y, f.z, p.x, p.y, p.z);
+}
+
+void RigidBody::addTorque(const core::vec3f& t) { dBodyAddTorque(id_, t.x, t.y, t.z); }
+
 void RigidBody::stop() {
     dBodySetLinearVel(id_, 0, 0, 0);
     dBodySetAngularVel(id_, 0, 0, 0);

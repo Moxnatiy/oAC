@@ -1,0 +1,80 @@
+#pragma once
+
+// The double-wishbone suspension (TYPE=DWB): Suspension in ksPhysicsAC,
+// acs.exe 1.16.4. Hub = its own rigid body on five DBall links to the body;
+// spring, packer, damper and bump stops as forces between the two.
+// docs/functions/ksPhysicsAC.md, "Suspension".
+
+#include "config/ini.h"
+#include "core/math.h"
+#include "physics/joints.h"
+
+#include <memory>
+
+namespace oac::physics {
+
+// SDWSuspensionData (acs.pdb, 0x7c).
+struct SDWSuspensionData {
+    core::vec3f carTopWB_F, carTopWB_R, carBottomWB_F, carBottomWB_R;
+    core::vec3f tyreTopWB, tyreBottomWB, carSteer, tyreSteer;
+    core::vec3f refPoint;
+    float hubMass = 0;
+    core::vec3f hubInertiaBox;
+};
+
+// Damper (acs.pdb, 0x18); getForce 0x1402b3280.
+struct Damper {
+    float reboundSlow = 0, reboundFast = 0, bumpSlow = 0, bumpFast = 0;
+    float fastThresholdBump = 0, fastThresholdRebound = 0;
+    float getForce(float v) const;
+};
+
+struct SuspensionStatus {
+    float travel = 0;
+    float damperSpeedMS = 0;
+};
+
+class Suspension {
+public:
+    // Suspension::Suspension (0x1402c0720): loadINI, mirroring, the hub body,
+    // attach, the joints' ERP/CFM.
+    Suspension(PhysicsCore& core, RigidBody& carBody, const config::Ini& suspensionsIni, int index);
+
+    void step(float dt);                       // 0x1402c3390
+    void setERPCFM(float erp, float cfm);      // 0x1402c3230
+    // Suspension::addForceAtPos (0x1402c0bf0) without the steer-torque part
+    // (steering is not implemented yet).
+    void addForceAtPos(const core::vec3f& f, const core::vec3f& p);
+    void addTorque(const core::vec3f& t) { hub_->addTorque(t); }      // 0x1402c0f10, steer part omitted
+    core::mat44f getHubWorldMatrix() const;    // 0x1402c4c50
+    core::vec3f getPointVelocity(const core::vec3f& p) const { return hub_->getPointVelocity(p); }
+    core::vec3f getHubAngularVelocity() const { return hub_->getAngularVelocity(); }
+    float getMass() const { return hub_->getMass(); }
+
+    const SuspensionStatus& status() const { return status_; }
+    RigidBody& hub() { return *hub_; }
+    const SDWSuspensionData& dataRelToWheel() const { return dataRelToWheel_; }
+    int index() const { return index_; }
+    float baseCFM() const { return baseCFM_; }
+
+private:
+    void loadINI(const config::Ini& ini, int index); // 0x1402c1d90
+    void attach(PhysicsCore& core);                  // 0x1402c0fb0
+
+    RigidBody& carBody_;
+    std::unique_ptr<RigidBody> hub_;
+    int index_;
+    // ISuspension fields
+    float k_ = 90000.0f; // the ctor's value before loadINI (0x47afc800)
+    float progressiveK_ = 0, bumpStopRate_ = 0, bumpStopProgressive_ = 0, staticCamber_ = 0;
+    float bumpStopUp_ = 0, bumpStopDn_ = 0, rodLength_ = 0, toeOutLinear_ = 0, packerRange_ = 0;
+    float baseCFM_ = 1e-7f; // 0x33d6bf95
+    core::vec3f basePosition_;
+    SDWSuspensionData dataRelToWheel_, dataRelToBody_;
+    Damper damper_;
+    SuspensionStatus status_;
+    float steerLinkBaseLength_ = 0;
+    std::unique_ptr<DistanceJoint> joints_[5];
+};
+
+} // namespace oac::physics

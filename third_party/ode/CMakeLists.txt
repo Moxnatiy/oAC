@@ -58,8 +58,12 @@ add_library(oac_ode STATIC ${ODE_SOURCES})
 target_include_directories(oac_ode
   PUBLIC ${ODE_GEN} ${ODE_DIR}/include
   PRIVATE ${ODE_GEN} ${ODE_DIR}/ode/src ${ODE_DIR}/ode/src/joints ${ODE_DIR}/OPCODE ${ODE_DIR}/OPCODE/Ice ${ODE_DIR}/ou/include)
+# dTriIndex (include/ode/common.h) depends on dTRIMESH_16BIT_INDICES, which only
+# the generated config.h defines, and OPCODE's sources never include config.h:
+# without these on the command line OPCODE reads 32-bit indices while ODE's
+# trimesh code hands it 16-bit ones. Public, so every TU sees one dTriIndex.
 target_compile_definitions(oac_ode
-  PUBLIC dSINGLE ODE_LIB
+  PUBLIC dSINGLE ODE_LIB dTRIMESH_ENABLED=1 dTRIMESH_OPCODE=1 dTRIMESH_16BIT_INDICES=1
   PRIVATE dNODEBUG NDEBUG _OU_NAMESPACE=odeou _USE_MATH_DEFINES)
 # Upstream code: no warnings from us, the same floating-point rules as ours
 # (rule 14 — no FMA contraction, no fast-math).

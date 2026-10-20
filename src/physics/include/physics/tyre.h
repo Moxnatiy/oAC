@@ -1,0 +1,93 @@
+#pragma once
+
+// The tyre (Tyre + SCTM, ksPhysicsAC / ksTyreModel, acs.exe 1.16.4), for
+// tyres.ini VERSION 10 (addTyreForcesV10). docs/functions/ksPhysicsAC.md.
+//
+// Not reversed yet, and stated where they are used: the thermal model (the
+// temperatures stay at their initial values, so pressureDynamic stays at
+// PRESSURE_STATIC and TyreThermalModel::getCorrectedD is taken as 1), the
+// dirt/puncture/grain/blister/flat-spot steps, wear (no WEAR_CURVE yet), the
+// external inputs, reaction torques (torqueModeEx is taken as `original`).
+
+#include "config/curve.h"
+#include "config/ini.h"
+#include "core/math.h"
+#include "physics/suspension.h"
+#include "physics/track_surfaces.h"
+
+namespace oac::physics {
+
+// SCTM (acs.pdb, 0x1e8): the V10 tyre model.
+struct SCTM {
+    float lsMultY = 0, lsExpY = 0, lsMultX = 0, lsExpX = 0, Fz0 = 0, maxSlip0 = 0, maxSlip1 = 0;
+    float asy = 0, falloffSpeed = 0, speedSensitivity = 0, camberGain = 0, dcamber0 = 0, dcamber1 = 0;
+    float cfXmult = 1.0f;
+    config::Curve dyLoadCurve, dxLoadCurve;
+    float pressureCfGain = 0.1f, brakeDXMod = 1.0f;
+    config::Curve dCamberCurve;
+    bool useSmoothDCamberCurve = false;
+    float dCamberBlend = 1.0f, combinedFactor = 2.0f;
+
+    struct Input {
+        float load, slipAngleRAD, slipRatio, camberRAD, speed, u;
+        int tyreIndex;
+        float cpLength, grain, blister, pressureRatio;
+        bool useSimpleModel;
+    };
+    struct Output {
+        float Fy = 0, Fx = 0, Mz = 0, trail = 0, ndSlip = 0, Dy = 0, Dx = 0;
+    };
+    Output solve(const Input& in);               // 0x14044bc20
+    float getPureFY(float d, float cf, float load, float s) const; // 0x14044ba70
+    float getStaticDY(float load) const;         // 0x14044bbb0
+    float getStaticDX(float load) const;         // 0x14044bb30
+};
+
+struct TyreStatus {
+    float depth = 0, load = 0, camberRAD = 0, slipAngleRAD = 0, slipRatio = 0, angularVelocity = 0;
+    float Fy = 0, Fx = 0, Mz = 0;
+    bool isLocked = false;
+    float slipFactor = 0, ndSlip = 0, distToGround = 0, Dy = 0, Dx = 0, D = 0, dirtyLevel = 0;
+    float rollingResistence = 0, feedbackTorque = 0, loadedRadius = 0, effectiveRadius = 0, liveRadius = 0;
+    float pressureStatic = 0, pressureDynamic = 0;
+    double virtualKM = 0;
+    float inflation = 1.0f;
+};
+
+class Tyre {
+public:
+    // Tyre::init + initCompounds (compound 0 of the wheel's section) + setCompound(0).
+    Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& tyresIni, int index, bool driven);
+
+    void step(float dt);   // 0x140283800
+
+    const TyreStatus& status() const { return status_; }
+    const core::vec3f& contactPoint() const { return contactPoint_; }
+
+private:
+    void addGroundContact(const core::vec3f& contact, const core::vec3f& n);                  // 0x14027d980
+    void addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, const SurfaceDef* s, float dt); // 0x14027ed60
+    void updateAngularSpeed(float dt);  // 0x140284fa0
+    void updateLockedState(float dt);   // 0x140285070
+    float getDynamicK() const;          // 0x140280560
+
+    Suspension& hub_;
+    const TrackSurfaces& track_;
+    int index_;
+    bool driven_;
+    // TyreData
+    float width_ = 0, radius_ = 0, k_ = 0, d_ = 0, angularInertia_ = 0, rimRadius_ = 0, radiusRaiseK_ = 0;
+    // TyreModelData (the parts used)
+    int version_ = 0;
+    float Fz0_ = 0, relaxationLength_ = 0, rr0_ = 0, rr1_ = 0, rrSA_ = 0, rrSR_ = 0, rrSlip_ = 0;
+    float pressureSpringGain_ = 0, pressureRRGain_ = 0, pressureGainD_ = 0, idealPressure_ = 0, pressureRef_ = 0;
+    SCTM scTM_;
+    TyreStatus status_;
+    core::mat44f worldRotation_;
+    core::vec3f worldPosition_, contactPoint_, contactNormal_, roadRight_, roadHeading_;
+    float absOverride_ = 1.0f, aiMult_ = 1.0f, localMX_ = 0, oldAngularVelocity_ = 0;
+    float slidingVelocityX_ = 0, slidingVelocityY_ = 0, roadVelocityX_ = 0, totalHubVelocity_ = 0;
+    float brakeTorque_ = 0, handBrakeTorque_ = 0, electricTorque_ = 0;
+};
+
+} // namespace oac::physics

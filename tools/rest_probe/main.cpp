@@ -1,0 +1,156 @@
+// rest_probe: our engine's car standing in the pit, logged like the original.
+//
+//   rest_probe [--root <install>] [--car lotus_elise_sc] [--track magione]
+//              [--seconds 30] [--out captures/ours_rest.oacshm]
+//
+// Builds the track's physics surfaces from its kn5 files, the car from its
+// data.acd, places the car at AC_PIT_0 and runs PhysicsEngine steps of
+// 3 ms. Writes an OACSHM01 log whose physics pages carry what our engine
+// computes today (wheelLoad, the car's velocity); packetId is the step
+// number. Compare with the original's log: telemetry_diff / shm_log_info.
+//
+// The starting height above the pit node is an initial condition of this
+// probe (Car::forcePosition is not reversed): the body origin is put 0.40 m
+// above the node; the original's first published CG height is 0.395 m.
+
+#include "config/ini.h"
+#include "model/kn5.h"
+#include "model/kn5_flatten.h"
+#include "physics/car.h"
+#include "physics/core.h"
+#include "physics/engine.h"
+#include "physics/track_surfaces.h"
+#include "telemetry/pages.h"
+#include "telemetry/shm_log_format.h"
+#include "vfs/car_data.h"
+#include "vfs/dlc.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+namespace fs = std::filesystem;
+using namespace oac;
+
+namespace {
+
+std::optional<config::Ini> carIni(const vfs::CarData& d, const char* name) {
+    const auto b = d.read(name);
+    if (!b) return std::nullopt;
+    return config::Ini::parse(std::string(b->begin(), b->end()), name);
+}
+
+std::optional<model::Kn5File> kn5(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+    auto r = model::parseKn5(bytes);
+    return std::move(r.file);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    fs::path root = "Game Files";
+    std::string car = "lotus_elise_sc", track = "magione", out = "captures/ours_rest.oacshm";
+    double seconds = 30.0;
+    for (int i = 1; i + 1 < argc; i += 2) {
+        const std::string a = argv[i];
+        if (a == "--root") root = argv[i + 1];
+        else if (a == "--car") car = argv[i + 1];
+        else if (a == "--track") track = argv[i + 1];
+        else if (a == "--seconds") seconds = std::atof(argv[i + 1]);
+        else if (a == "--out") out = argv[i + 1];
+    }
+
+    physics::PhysicsCore core;
+    physics::PhysicsEngine engine(core);
+
+    // The track: system/data/surfaces.ini and the track's surfaces.ini, then
+    // every kn5 of models.ini.
+    const fs::path trackDir = root / "content" / "tracks" / track;
+    const auto systemSurfaces = config::Ini::load((root / "system" / "data" / "surfaces.ini").string());
+    const auto surfaces = config::Ini::load((trackDir / "data" / "surfaces.ini").string());
+    const auto models = config::Ini::load((trackDir / "models.ini").string());
+    if (!systemSurfaces || !surfaces || !models) {
+        std::fprintf(stderr, "no system surfaces.ini, or no surfaces.ini / models.ini in %s\n", trackDir.string().c_str());
+        return 1;
+    }
+    physics::TrackSurfaces trackSurfaces(core, *systemSurfaces, *surfaces);
+    core::mat44f pit;
+    bool havePit = false;
+    for (int n = 0; models->hasSection("MODEL_" + std::to_string(n)); ++n) {
+        const auto file = kn5(trackDir / models->getString("MODEL_" + std::to_string(n), "FILE"));
+        if (!file) return 1;
+        trackSurfaces.addModel(*file);
+        if (!havePit) havePit = model::findNodeWorld(*file, "AC_PIT_0", pit);
+    }
+    std::printf("track: %zu physics meshes (%zu without a surface)\n", trackSurfaces.meshCount(), trackSurfaces.unmatched());
+
+    // The car.
+    const auto keys = vfs::installedDlcKeys(vfs::appManifestFor(root));
+    const auto data = vfs::CarData::open(root / "content" / "cars" / car, keys);
+    const auto ci = carIni(data, "car.ini"), si = carIni(data, "suspensions.ini"), ti = carIni(data, "tyres.ini"),
+               di = carIni(data, "drivetrain.ini");
+    if (!ci || !si || !ti || !di) {
+        std::fprintf(stderr, "car data missing\n");
+        return 1;
+    }
+    physics::Car c(core, engine, trackSurfaces, {&*ci, &*si, &*ti, &*di});
+    engine.addCar(&c);
+    pit.M42 += 0.40f;
+    c.place(pit);
+
+    // The log.
+    std::FILE* f = std::fopen(out.c_str(), "wb");
+    telemetry::ShmLogHeader h{};
+    std::memcpy(h.magic, telemetry::kShmLogMagic, 8);
+    h.version = telemetry::kShmLogVersion;
+    h.physicsSize = sizeof(telemetry::SPageFilePhysics);
+    h.graphicSize = sizeof(telemetry::SPageFileGraphic);
+    h.staticSize = sizeof(telemetry::SPageFileStatic);
+    h.qpcFrequency = 1000; // timestamps: physics time in ms
+    std::fwrite(&h, sizeof h, 1, f);
+
+    const long steps = static_cast<long>(seconds * 1000.0 / 3.0);
+    double t = 0.0;
+    for (long s = 0; s < steps; ++s) {
+        t += 3.0;
+        engine.step(0.003f, t, t);
+        telemetry::SPageFilePhysics p{};
+        p.packetId = static_cast<std::int32_t>(s);
+        // The fields SharedMemoryWriter takes from TyreStatus and the tyre
+        // (docs/functions/acs.md, the physics page).
+        for (int i = 0; i < 4; ++i) {
+            const auto& ts = c.tyre(i).status();
+            p.wheelSlip[i] = ts.ndSlip;
+            p.wheelLoad[i] = ts.load;
+            p.wheelsPressure[i] = ts.pressureDynamic;
+            p.wheelAngularSpeed[i] = ts.angularVelocity;
+            p.tyreDirtyLevel[i] = ts.dirtyLevel;
+            p.camberRAD[i] = ts.camberRAD;
+            p.tyreContactPoint[i][0] = c.tyre(i).contactPoint().x;
+            p.tyreContactPoint[i][1] = c.tyre(i).contactPoint().y;
+            p.tyreContactPoint[i][2] = c.tyre(i).contactPoint().z;
+        }
+        const auto v = c.body().getVelocity();
+        p.velocity[0] = v.x;
+        p.velocity[1] = v.y;
+        p.velocity[2] = v.z;
+        p.fuel = static_cast<float>(c.fuel());
+        telemetry::ShmLogRecordHeader r{static_cast<std::int64_t>(t), static_cast<std::uint32_t>(sizeof p),
+                                        static_cast<std::uint8_t>(telemetry::PageKind::Physics), {0, 0, 0}};
+        std::fwrite(&r, sizeof r, 1, f);
+        std::fwrite(&p, sizeof p, 1, f);
+        if (s % 1000 == 999 || s == 0) {
+            std::printf("t %6.2f s  loads %8.1f %8.1f %8.1f %8.1f  sum %8.1f  vy % .5f\n", t / 1000.0, p.wheelLoad[0], p.wheelLoad[1],
+                        p.wheelLoad[2], p.wheelLoad[3], p.wheelLoad[0] + p.wheelLoad[1] + p.wheelLoad[2] + p.wheelLoad[3], v.y);
+        }
+    }
+    std::fclose(f);
+    std::printf("wrote %s (%ld steps)\n", out.c_str(), steps);
+    return 0;
+}

@@ -1,0 +1,182 @@
+#include "physics/track_surfaces.h"
+
+#include <cctype>
+#include <cerrno>
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
+
+namespace oac::physics {
+namespace {
+
+// NKUtils::getSectorID: std::stoi of the name (wcstol base 10). A name with
+// no leading number throws in the original; that the exception is caught
+// and the mesh skipped follows from the game loading such tracks — the
+// handler itself is not read yet.
+int sectorID(const std::string& name) {
+    const char* begin = name.c_str();
+    char* end = nullptr;
+    errno = 0;
+    const long v = std::strtol(begin, &end, 10);
+    if (end == begin || errno == ERANGE || v < INT_MIN || v > INT_MAX) return 0;
+    return static_cast<int>(v);
+}
+
+std::string upper(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+struct RayBest {
+    float depth = -1.0f;
+    dContactGeom contact{};
+};
+
+// rayNearCallback (0x1402cd210).
+void rayNear(void* data, dGeomID g1, dGeomID g2) {
+    if (dGeomIsSpace(g1) || dGeomIsSpace(g2)) {
+        dSpaceCollide2(g1, g2, data, rayNear);
+        return;
+    }
+    if (dGeomGetBody(g1) != nullptr || dGeomGetBody(g2) != nullptr) return;
+    dContactGeom contacts[1];
+    const int n = dCollide(g1, g2, 1, contacts, sizeof(dContactGeom));
+    auto* best = static_cast<RayBest*>(data);
+    for (int i = 0; i < n; ++i) {
+        if (best->depth < 0.0f || (contacts[i].depth <= best->depth && best->depth != contacts[i].depth)) {
+            best->depth = contacts[i].depth;
+            best->contact = contacts[i];
+        }
+    }
+}
+
+} // namespace
+
+TrackSurfaces::TrackSurfaces(PhysicsCore& core, const config::Ini& systemSurfacesIni, const config::Ini& trackSurfacesIni)
+    : core_(core) {
+    // The built-in WALL (SurfacesManager::SurfacesManager, 0x1401ae9b0): its
+    // SurfaceDef is built on the stack before the files are read — no wav,
+    // gripMod 1.0f (0x3f800000), collisionCategory 2, isValidTrack true,
+    // vibrationLength 1.5f (0x3fc00000), everything else 0.
+    SurfaceDef wall;
+    wall.key = "WALL";
+    wall.gripMod = 1.0f;
+    wall.collisionCategory = 2;
+    wall.isValidTrack = true;
+    wall.vibrationLength = 1.5f;
+    surfaces_["WALL"] = wall;
+    loadSurfaceDefinitions(systemSurfacesIni);
+    loadSurfaceDefinitions(trackSurfacesIni);
+    ray_ = dCreateRay(nullptr, 3.0f);
+    dGeomRaySetFirstContact(ray_, 1);
+    dGeomRaySetBackfaceCull(ray_, 1);
+}
+
+void TrackSurfaces::loadSurfaceDefinitions(const config::Ini& ini) {
+    // [SURFACE_n] from 0 while present; each replaces the whole entry of its
+    // KEY (`surfaces[key] = def`).
+    for (int n = 0; ini.hasSection("SURFACE_" + std::to_string(n)); ++n) {
+        const std::string s = "SURFACE_" + std::to_string(n);
+        SurfaceDef d;
+        d.key = ini.getString(s, "KEY");
+        d.dirtAdditiveK = ini.getFloat(s, "DIRT_ADDITIVE").value_or(0.0f);
+        d.gripMod = ini.getFloat(s, "FRICTION").value_or(0.0f);
+        d.blackFlagTime = ini.getFloat(s, "BLACK_FLAG_TIME").value_or(0.0f);
+        d.isValidTrack = ini.getInt(s, "IS_VALID_TRACK").value_or(0) != 0;
+        d.sinHeight = ini.getFloat(s, "SIN_HEIGHT").value_or(0.0f);
+        d.sinLength = ini.getFloat(s, "SIN_LENGTH").value_or(0.0f);
+        d.isPitlane = ini.getInt(s, "IS_PITLANE").value_or(0) != 0;
+        d.damping = ini.getFloat(s, "DAMPING").value_or(0.0f);
+        d.vibrationGain = ini.getFloat(s, "VIBRATION_GAIN").value_or(0.0f);
+        d.vibrationLength = ini.getFloat(s, "VIBRATION_LENGTH").value_or(0.0f);
+        surfaces_[d.key] = d;
+    }
+}
+
+TrackSurfaces::~TrackSurfaces() {
+    if (ray_) dGeomDestroy(ray_);
+    for (auto& m : meshes_) {
+        if (m->geom) dGeomDestroy(m->geom);
+        if (m->data) dGeomTriMeshDataDestroy(m->data);
+    }
+    for (auto& [index, space] : subSpaces_) dSpaceDestroy(space);
+}
+
+const SurfaceDef* TrackSurfaces::getSurface(const std::string& name) const {
+    const SurfaceDef* found = nullptr;
+    int count = 0;
+    for (const auto& [key, s] : surfaces_) {
+        if (!s.key.empty() && name.find(s.key) != std::string::npos) {
+            found = &s;
+            ++count;
+        }
+    }
+    if (count == 1) return found;
+    std::printf("ERROR: SURFACE NOT FOUND FOR OBJECT:%s%s\n", name.c_str(), count > 1 ? " (several keys match)" : "");
+    return nullptr;
+}
+
+dSpaceID TrackSurfaces::staticSubSpace(unsigned index) {
+    // PhysicsCore::getStaticSubSpace (0x1402ccac0).
+    if (index == 0) return core_.staticSpace();
+    auto it = subSpaces_.find(index);
+    if (it != subSpaces_.end()) return it->second;
+    std::printf("CREATING STATIC SUBSPACE AT INDEX:%u\n", index);
+    const dSpaceID s = dSimpleSpaceCreate(core_.staticSpace());
+    subSpaces_.emplace(index, s);
+    return s;
+}
+
+void TrackSurfaces::addModel(const model::Kn5File& file) { addNode(file.root); }
+
+void TrackSurfaces::addNode(const model::Kn5Node& node) {
+    if (node.nodeClass == model::Kn5NodeClass::eMesh) {
+        const int sector = sectorID(node.name);
+        if (sector != 0 && !node.vertices.empty()) {
+            // addPhysicsMesh: positions as stored, u16 indices.
+            auto m = std::make_unique<Mesh>();
+            m->vertices.reserve(node.vertices.size() * 3);
+            for (const auto& v : node.vertices) {
+                m->vertices.push_back(v.pos.x);
+                m->vertices.push_back(v.pos.y);
+                m->vertices.push_back(v.pos.z);
+            }
+            m->indices = node.indices;
+            m->surface = getSurface(upper(node.name));
+            if (!m->surface) ++unmatched_;
+            const unsigned category = m->surface ? m->surface->collisionCategory : 0;
+            unsigned sub = static_cast<unsigned>(sector);
+            if (category == 2) sub += 10000;
+            m->data = dGeomTriMeshDataCreate();
+            dGeomTriMeshDataBuildSingle(m->data, m->vertices.data(), 12, static_cast<int>(node.vertices.size()), m->indices.data(),
+                                        static_cast<int>(m->indices.size()), 6);
+            m->geom = dCreateTriMesh(staticSubSpace(sub), m->data, nullptr, nullptr, nullptr);
+            dGeomSetData(m->geom, m.get());
+            dGeomSetCategoryBits(m->geom, category);
+            dGeomSetCollideBits(m->geom, 0x14);
+            meshes_.push_back(std::move(m));
+        }
+    }
+    for (const auto& c : node.children) addNode(c);
+}
+
+RayHit TrackSurfaces::rayCast(const core::vec3f& from, const core::vec3f& dir, float length) const {
+    // PhysicsCore::rayCast (0x1402cd070) with the tyre's RayCaster ray.
+    dGeomRaySetLength(ray_, length);
+    dGeomRaySet(ray_, from.x, from.y, from.z, dir.x, dir.y, dir.z);
+    RayBest best;
+    dSpaceCollide2(ray_, reinterpret_cast<dGeomID>(core_.staticSpace()), &best, rayNear);
+    RayHit hit;
+    if (0.0f <= best.depth) {
+        hit.hasContact = true;
+        hit.pos = {best.contact.pos[0], best.contact.pos[1], best.contact.pos[2]};
+        hit.normal = {best.contact.normal[0], best.contact.normal[1], best.contact.normal[2]};
+        // The mesh is whichever geom of the pair is not the ray.
+        const dGeomID g = best.contact.g1 == ray_ ? best.contact.g2 : best.contact.g1;
+        const auto* m = static_cast<const Mesh*>(dGeomGetData(g));
+        hit.surface = m ? m->surface : nullptr;
+    }
+    return hit;
+}
+
+} // namespace oac::physics

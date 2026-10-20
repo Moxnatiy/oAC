@@ -23,3 +23,17 @@ original's), then confirmed in the original's disassembly.
 Not audited yet: every other ODE function on the physics path (`dWorldStep`
 and its LCP solver, the colliders, `dBodyAddForce*`, the rotation update).
 Divisions by constants are the first thing to look for in each.
+
+## Build: the trimesh switches on the command line
+
+`dTriIndex` (`include/ode/common.h`) is `duint16` only when
+`dTRIMESH_16BIT_INDICES` is set, and upstream sets it only in the generated
+`config.h`. OPCODE's sources reach `dTriIndex` through
+`Ice/IceIndexedTriangle.h` → `ode/common.h` and never include `config.h`, so
+with the 16-bit option they compile with 32-bit indices while ODE's trimesh
+code passes them 16-bit ones. Found by a crash: `AABBTreeOfTrianglesBuilder::ComputeGlobalBox`
+read a vertex 32 MB past a 45-vertex mesh built with stride 6 (the stride
+acs.exe passes, `ODE_OPC_16bit_indices` in its `dGetConfiguration`). Our
+`CMakeLists.txt` defines `dTRIMESH_ENABLED=1 dTRIMESH_OPCODE=1
+dTRIMESH_16BIT_INDICES=1` publicly, so every translation unit agrees; the
+sources are unchanged.
