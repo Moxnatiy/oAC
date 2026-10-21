@@ -40,6 +40,18 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
         Tyre* t4[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
         drivetrain_ = std::make_unique<Drivetrain>(engine_, *files.drivetrain, *files.engine, files.curves, t4);
     }
+    // Car::buildARBS (0x14026f750), after EDL::init: the front bar on hubs
+    // 0, 1, the rear on 2, 3; k = suspensions.ini [ARB] FRONT / REAR
+    // (INIReader::getFloat). ctrl_arb_front.ini / ctrl_arb_rear.ini: the
+    // controllers are not ported.
+    antirollBars_[0].init(*body_, *suspensions_[0], *suspensions_[1]);
+    antirollBars_[1].init(*body_, *suspensions_[2], *suspensions_[3]);
+    antirollBars_[0].k = files.suspensions->getFloat("ARB", "FRONT").value_or(0.0f);
+    antirollBars_[1].k = files.suspensions->getFloat("ARB", "REAR").value_or(0.0f);
+    // ABS, TC, LapInvalidator init (not ported), then updateBodyMass: with
+    // lastBodyMassUpdateTime at −1e8 it runs now — the body takes its sprung
+    // mass at construction, not after the first second of physics.
+    updateBodyMass();
     // SetupManager::init, near the end of Car::Car (after updateBodyMass and
     // CarColliderManager::init).
     Suspension* s[4] = {suspensions_[0].get(), suspensions_[1].get(), suspensions_[2].get(), suspensions_[3].get()};
@@ -181,7 +193,8 @@ void Car::step(float dt) {
     for (auto& t : tyres_) t->step(dt);
     // … SteeringSystem, AutoBlip, AutoShifter, GearChanger (not ported), then:
     drivetrain_->step(dt, {controls.gas, controls.clutch, speed_});
-    // AntirollBar, ABS, TC, … (not ported), CarColliderManager, then:
+    for (auto& arb : antirollBars_) arb.step(dt);
+    // ABS, TC, … (not ported), CarColliderManager, then:
     setupManager_->step();
 }
 

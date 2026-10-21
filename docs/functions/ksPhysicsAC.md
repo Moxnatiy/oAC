@@ -149,7 +149,12 @@ Only when `ksPhysics->physicsTime - lastBodyMassUpdateTime > 1000.0` (ms):
 `calcBodyMass` (0x14026fb70) = `(mass - Σ suspension[i]->getMass() for the
 four suspensions) + ballastKG`. So the body starts with `TOTALMASS` (from
 initCarData) and **after the first second of physics time drops to the sprung
-mass plus ballast**. (`lastBodyMassUpdateTime`'s initial value: not checked.)
+mass plus ballast**. — Corrected (2026-10-21): `Car::Car` sets
+`lastBodyMassUpdateTime = −1e8` (the immediate 0xc197d78400000000 at
+0x14026c857) and calls `updateBodyMass` itself, after `LapInvalidator::init`;
+`PhysicsEngine::PhysicsEngine` (0x140262430) sets `physicsTime = ksGetTime()`.
+So the update runs at construction: **the body has the sprung mass from the
+start**, never `TOTALMASS` during a step.
 
 ## `Car::Car` (0x14026bf00) — construction order
 
@@ -766,9 +771,76 @@ true)`** — neutral; `TimeTransponder::invalidate` when asked; the
 .getBasePosition().y − tyres[2].data.radius))` — the higher of the front
 and rear axle's wheel radius below the body's origin.
 
+**Who calls it, and why twice.** `goToSpawnPosition` has 22 callers
+(`ghidra_projects/decomp/spawn/refs.txt`); in an offline practice the two in
+the log are:
+
+1. `Sim::addCar` (0x1401978a0): the `CarAvatar` is built, its `PIT` and `START`
+   spawn indices set to its place in `Sim::cars`, then
+   `goToSpawnPosition("PIT")`, then the object is added and **`evNewCarLoaded`**
+   fires — the event that hands the car to `SharedMemoryWriter` (whose first
+   page comes 300 calls later, acs.md).
+2. `CarAvatar::onNewSession` (0x1400d91c0), run by the `OnNewSessionEvent`
+   handler (lambda `a91698bf`, 0x1400d09a0): `goToSpawnPosition(session's
+   spawnSet)` — `PIT` for the practice measured — then, queued on the physics
+   thread (lambda `0d49ab5f`, 0x1400d04c0), `TimeTransponder::reset` on the
+   car's transponder (`Car` +0x1168 → +0x1f8).
+
+Both requests are queued onto the physics thread before the engine runs:
+log.txt prints both `goToSpawnPosition PIT` (lines 910, 937 in
+`captures/orig_start5.log.txt`) before `STARTING PHYSICS ENGINE` (1234), and
+`RESET PHYSICS TIMER` follows at 1236 (the drive thread's clock jumps to
+`ksGetTime()`). So no step runs between the two spawns. The measured start
+looked like that of a car resting before its landing only because our body
+kept `TOTALMASS` for its first second (`updateBodyMass` above); with the body
+mass as `Car::Car` sets it, steps between the spawns change nothing
+(docs/research/03-car-at-rest.md, ninth pass).
+
 So the original's car starts at the ground under the pit node, its body
 origin `max(radius − baseY) + 0.01` m above it, level (`up = (0, 1, 0)`),
 every velocity zero, in neutral — not dropped.
+
+## `AntirollBar` (0x48)
+
+Layout (acs.pdb): `carBody` 0x0 (`IRigidBody*`), `hubs[2]` 0x8
+(`ISuspension*`), `ctrl` 0x18 (`DynamicController`, 0x28), `k` 0x40 (float).
+`Car::antirollBars[2]`: [0] front, [1] rear.
+
+| function | address | what it does |
+|---|---|---|
+| ctor | 0x14026bd30 | `carBody = 0`, the controller's ctor, `k = 0` |
+| dtor | 0x1402bb600 | the controller's dtor |
+| `init(body, hubs)` | 0x1402bb610 | `carBody = body`, `hubs = hubs[0], hubs[1]`, `k = 0` |
+| `step(dt)` | 0x1402bb640 | below |
+
+**`Car::buildARBS`** (0x14026f750; in `Car::Car` after `EDL::init`, before
+`ABS::init`): reads `suspensions.ini` through `getConfigPath`; `init` the
+front bar with suspensions 0, 1 and the rear with 2, 3; `k = [ARB] FRONT` and
+`[ARB] REAR` (`INIReader::getFloat`); then, when `ctrl_arb_front.ini` /
+`ctrl_arb_rear.ini` exists in the car's data, prints `Loading front ARB
+controller from: %S` and builds a `DynamicController` from it into `ctrl`
+(the rear the same; its print not taken down). Setup items `ARB_FRONT`,
+`ARB_REAR` and the `_NMM` ones write `k` (the `initItems` table below).
+
+**`step(dt)`** (0x1402bb640, from the disassembly):
+
+1. `if ctrl.ready: k = DynamicController::eval(ctrl)`.
+2. Only when `0 < k`:
+3. `p0`, `p1` = the translation (+0x30..+0x38) of each hub's
+   `getHubWorldMatrix()` (ISuspension +0x8);
+4. `l0`, `l1` = `carBody->worldToLocal(p0 / p1)` (+0x58);
+   `d = l1.y − l0.y`;
+5. `up` = `carBody->getWorldMatrix()` (+0x48) row 2 (+0x10..+0x18),
+   normalised: `len = sqrt((y·y + x·x) + z·z)`, `1.0f / len` times each,
+   skipped when `len == 0`;
+6. `hubs[0]->addForceAtPos((up.x · d) · k, …, p0, false, false)` (ISuspension
+   +0x18);
+7. `carBody->addLocalForceAtLocalPos((0, −(d · k), 0), l0)` (+0xf0);
+8. `hubs[1]->addForceAtPos((up.x · −d) · k, …, p1, false, false)`;
+9. `carBody->addLocalForceAtLocalPos((0, d · k, 0), l1)`.
+
+Stepped in `stepComponents` right after `Drivetrain::step`, every bar.
+Ported in `physics/antiroll_bar.cpp`; the controller is not.
 
 ## `Drivetrain` (0x648) — in **double**
 
@@ -1172,7 +1244,8 @@ Still open, in the order the comparison asks for them:
   `SplineLocator::reset`, `setDamageLevel`, `resetSuspensionDamageLevel`;
   what runs between the two `goToSpawnPosition PIT` calls and for how many
   steps (docs/research/03-car-at-rest.md, sixth pass);
-* `AntirollBar`, heave springs; the tyre's normal rotation when `cosA <= 0.96`;
+* the anti-roll bars' `DynamicController` (`ctrl_arb_*.ini`) and setup
+  items; heave springs; the tyre's normal rotation when `cosA <= 0.96`;
   the wear curve; the surface's damping force on the body.
 
 ## Not read yet (block B continues)

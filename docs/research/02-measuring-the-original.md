@@ -29,6 +29,7 @@ SteamAppId=244210 SteamGameId=244210 $C/wine --bottle assettocorsa --workdir "$G
 | `captures/orig_rest2.oacshm` (high priority) | 10001 records, 333.4 /s, **0 missed** — every physics step of the original recorded |
 | graphics page, both | ~120–131 records/s while `packetId` advances **2 per frame** (241/s, 262/s) |
 | `orig_start3`, `orig_start4` (logger before the game) | packetId from 0; 12700 / 12570 records |
+| `orig_start5` … `orig_start8` (the same, 2026-10-21, for the spread of the rest state; logs `captures/orig_start*.logger.txt`, `.log.txt`) | 12940 / 12978 / 12885 / 12923 records; 1 packet gap in `orig_start7` |
 
 These confirm, on the running original, what was read in the binary:
 
@@ -79,4 +80,10 @@ What follows for the comparisons to come:
   from the physics step) — needs a car with suspension and tyres (block D).
 * The graphics and static pages' field sources (only the physics page is taken
   down, acs.md).
-* The UDP telemetry (`UDPCommandListener`, port said to be 9996) — not looked at.
+* The UDP telemetry (port said to be 9996) — not looked at. `UDPCommandListener`
+  is not it: it is the original's remote control on UDP 9666 (acs.md), and its
+  `0x44` (restart the session) and `0x4b` (car 0 back to the pit spot) can
+  repeat the original's start without relaunching it — the way to sample the
+  original's own placement spread, as `--shift` samples ours.
+  `tools/ac_command.py pit` sends `0x4b`; tried once (`captures/orig_respawn1`,
+  03-car-at-rest.md "Eighth pass"): the landing lands inside the page.

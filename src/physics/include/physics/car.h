@@ -6,15 +6,16 @@
 // and Car::step's speed-dependent joint stiffness, updateBodyMass, and the
 // brake, suspension, tyre and setup steps of stepComponents in their order.
 //
-// The drivetrain and the engine: 2WD (physics/drivetrain.h).
+// The drivetrain and the engine: 2WD (physics/drivetrain.h). The anti-roll
+// bars (physics/antiroll_bar.h). Placing the car: forceRotation and
+// forcePosition.
 //
-// Not reversed yet, so absent: AWD, gear changes, anti-roll bars, heave
-// springs, aero, steering, the controls
-// provider (CarControls is set by the caller), electronics, the thermal
-// model, Car::forcePosition (placing the car: done here by moving every body
-// rigidly), the fuel consumption.
+// Not reversed yet, so absent: AWD, gear changes, heave springs, aero,
+// steering, the controls provider (CarControls is set by the caller),
+// electronics, the thermal model's heat flows, the fuel consumption.
 
 #include "config/ini.h"
+#include "physics/antiroll_bar.h"
 #include "physics/brakes.h"
 #include "physics/car_body.h"
 #include "physics/drivetrain.h"
@@ -99,6 +100,7 @@ private:
     std::unique_ptr<SetupManager> setupManager_;
     std::unique_ptr<BrakeSystem> brakeSystem_;
     std::unique_ptr<Drivetrain> drivetrain_;
+    AntirollBar antirollBars_[2]; // Car::antirollBars: front (hubs 0, 1), rear (2, 3)
     float speed_ = 0.0f;
     int framesToSleep_ = 50; // 0x32 (Car::Car, Car::forcePosition)
     int sleepingFrames_ = 0;

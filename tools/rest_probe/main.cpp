@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     // which makes the last of the settling slow — compare from 90 s on.
     double seconds = 120.0;
     float shift = 0.0f; // a world x and z offset of the start, m (to test how the rest depends on placement)
-    long between = 1000; // physics steps between the two spawns (not measured on the original)
+    long between = 0;   // physics steps between the two spawns
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--root") root = argv[i + 1];
@@ -140,11 +140,10 @@ int main(int argc, char** argv) {
     // CarAvatar::forcePosition's lambda, forceRotation(−row 3) then
     // forcePosition(translation). --shift moves the spawn (a test of how the
     // rest depends on the placement).
-    // Between the two the physics runs; how many steps is not measured
-    // (--between). The default 1000 is not the original's count: it is a
-    // count past which the result no longer depends on it (1000 and 3000
-    // give the same trajectory: the car is asleep by the second spawn;
-    // docs/research/03-car-at-rest.md, "Sixth pass"). 0 lands hard.
+    // Both requests are queued before the physics engine starts (log.txt), so
+    // no step runs between them: --between defaults to 0. Any other count
+    // gives the same pages step for step (docs/research/03-car-at-rest.md,
+    // "Ninth pass"); the option stays to show it.
     double t = 0.0;
     for (int k = 0; k < 2; ++k) {
         std::printf("goToSpawnPosition PIT\n");

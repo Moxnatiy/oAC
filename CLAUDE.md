@@ -1,8 +1,7 @@
 # OpenAsetto
 
-Licence: **not chosen yet** — the intent is MIT, as in OpenBattlefield2. Until a
-`LICENSE` exists, nothing from a source with an incompatible licence enters `src/`
-(rule 4).
+Licence: **MIT** (see `LICENSE`), as in OpenBattlefield2. Nothing from a source
+with an incompatible licence enters `src/` (rule 4).
 
 Goal: a clean-room reimplementation of the engine of **Assetto Corsa** (Kunos
 Simulazioni, 2014) — an open engine that reads the user's own original install.
@@ -94,10 +93,9 @@ None of these is used in `src/` until it has a source. Each row is a first task.
 | ~~the shared-memory pages and their layouts~~ — **established**: `Local\acpmf_*`, layouts generated from acs.pdb, physics page once per 3 ms step (measured 333.3/s on the original), every physics field's source (docs/functions/acs.md, docs/research/02-measuring-the-original.md) | — |
 | what makes two runs of the original differ at rest (not bit-reproducible from packet 1; 02-measuring-the-original.md) | the spawn sequence: `Car::forcePosition`, session start, `OnNewCarLoadedEvent` |
 | the graphics and static pages' field sources | `SharedMemoryWriter::update`, `writeStatic` |
-| the UDP remote telemetry (its port is said to be 9996) | `UDPCommandListener` |
+| the UDP remote telemetry (its port is said to be 9996) | not `UDPCommandListener` — that one is a remote control on port 9666 (docs/functions/acs.md); look for the telemetry elsewhere |
 | what `.fxo` is: bare DXBC or an effect container | the file's header; `KGLShader` |
 | what `_RDATA` (entropy 7.25) holds | not established |
-| whether the original runs well enough under CrossOver/Wine on this Mac to be measured, or needs Windows | try it (see "Measuring the original") |
 
 ## How the work goes
 
@@ -365,9 +363,14 @@ What the original offers, in the order to establish them:
 * **Frames**: RenderDoc captures of the original (D3D11) are the only source for
   renderer measurements.
 
-Where the original runs is not decided: CrossOver/Wine on this Mac may be enough
-for the data, `log.txt`, shared memory and the Python probe; RenderDoc and the
-virtual controller want Windows. Record what was tried and what worked.
+**The original runs in the CrossOver bottle `assettocorsa`** (decided by the
+maintainer, 2026-10-21): the data, `log.txt`, the shared memory and the Python
+probe are all taken there, the shared-memory reader running inside the same
+bottle. RenderDoc and a virtual controller are Windows tools and are not part of
+that setup; until a way to get frames and scripted input inside the bottle is
+found and written down, renderer measurements and input-driven physics cases
+are **not measured**, and the measures that need no input come first. Record
+what was tried and what worked in docs/research/01-running-the-original.md.
 
 ## Tools
 
@@ -398,6 +401,7 @@ never for control flow.
 | `kn5_info`, `acd_list`, `ini_dump`, `lut_dump`, `ksanim_info`, `ai_spline_info` (C++, built with the project) | the formats, each read to its end | to make, one per format, each with a test |
 | `tools/ac_probe/` (Python 3.3 app for the original) | per-frame log of the car-state channels with the step counter | to make |
 | `tools/ac_shm_log` (Windows, `build.sh` with mingw-w64) | per-step log of the original's shared-memory pages, run in the bottle | **works**: 0 of 10001 packets missed at high priority |
+| `tools/ac_command.py` | the original's own remote control (UDP 9666, `UDPCommandListener`): `pit` puts car 0 back on its spot, `restart` restarts the session — repeated starts and landings without relaunching | **works**: a respawn lands inside the page (03-car-at-rest.md, eighth pass) |
 | `shm_log_info`, `telemetry_diff` (C++) | a log's rate and gaps; two logs → the first diverging channel and step, `--summary` per channel | works |
 | `tools/pdb_struct.py <pdb> <Type>...` | a C++ struct from a PDB type with every offset `static_assert`ed, plus a field table | works (generates `src/telemetry/include/telemetry/pages.h`) |
 | live rig: the original Linux `acServer` in Docker (it is i386: a `linux/386` image) + a packet capture | the multiplayer from both ends | when the network starts |
@@ -507,8 +511,8 @@ large).
    `docs/reference/acs-source-tree.txt` and `docs/reference/acs-classes.txt`.
 6. Find the physics step (rule: the first row of "Not established").
 7. Find ODE's version; vendor it into `third_party/ode` at that version.
-8. Run the original once (CrossOver or Windows), keep its `log.txt`, read the
-   shared memory, and decide where measurements will be taken.
+8. Run the original once in the CrossOver bottle `assettocorsa`, keep its
+   `log.txt` and read the shared memory.
 9. Write `docs/research/00-prior-art.md` with each third-party source and its
    licence.
 

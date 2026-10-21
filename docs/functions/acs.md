@@ -212,3 +212,47 @@ What follows from it:
 
 Matches the running original: `log.txt` prints `WAS LATE, HAD TO LOOP n times`
 (41 times in captures/acs-run2-log.txt, under CrossOver).
+
+## `UDPCommandListener` — remote control, not telemetry
+
+Built unconditionally by `Sim::Sim` (the call at 0x1401946f4, between
+`StartingTrackSemaphore` and the next object). This is **not** the UDP remote
+telemetry: it is a remote control for the session and the cameras.
+
+**Constructor** (0x1401d0f30): a `GameObject` named `UDPCOMMAND_LISTENER`;
+`socket(AF_INET, SOCK_DGRAM, 0)` (ws2_32 ordinal 23), bound to
+`INADDR_ANY` (`htonl(0)`, ordinal 8) port **9666** (`htons(0x25c2)`, ordinal 9);
+a failed bind prints `ERROR: BINDING LISTENER SOCKET UdpCommandListener`.
+
+**`update(float)`** (0x1401d1570), once per frame: `select` on the socket
+with the frame's argument in the timeout (ordinal 10), at most one datagram per
+call (`recv`, up to 0xfbc bytes, ordinal 17). Byte 0 is the command, byte 1
+an argument where one is used:
+
+| byte 0 | what it does |
+|---|---|
+| 0x42 | the `Sim`'s virtual slot +0x8 — **which method is not established** |
+| 0x43 | fade, then camera mode `eCockpit` (lambda `b43090e5`, 0x1401d13e0) |
+| 0x44 | `RaceManager::restartCurrentSession` |
+| 0x45 | `Sim::startGame` |
+| 0x46 | fade, then focus the previous car (`0ef6d36d`, 0x1401d1250) |
+| 0x47 | fade, then focus car 0 (`580681a2`, 0x1401d1310) |
+| 0x48 | fade, then focus the next car (`4d92bba0`, 0x1401d12b0) |
+| 0x49 | in car-camera mode `CameraCarManager::nextCamera`; otherwise fade, then mode `eCar` (`bdd0c6e4`, 0x1401d1400) |
+| 0x4a | fade, then mode `eTrack` (`0304b909`, 0x1401d11f0) |
+| 0x4b | car 0 → `goToSpawnPosition("PIT")` (a condition guards it — not read) |
+| 0x4c | the same, then `Sim::activateEscMenu` and `ESCMenu::setRaceControlScreen` |
+| 0x4d | fade, then focus car `byte 1` (`c9308712`, 0x1401d1420) |
+| 0x4e | fade, then focus the car whose session id is `byte 1` (`ACClient::getNetCarFromSessionID`; `6fe0215b`, 0x1401d1360) |
+| 0x4f | car `byte 1` → `goToSpawnPosition("PIT")` |
+| 0x50 | car 0 → `CarAvatar::setGentleStop(true)` |
+| 0x51 | `RaceManager::skipCurrentSession` |
+| other | nothing |
+
+For the measurements this is an instrument the original carries itself: from
+inside the bottle a datagram `0x44` restarts the session, `0x4b` puts the car
+back on its pit spot through the very path a session start uses — many
+placements of the original without relaunching it (02-measuring-the-original.md).
+
+The UDP remote telemetry (the documented one, said to be on 9996) is
+elsewhere; not found yet.

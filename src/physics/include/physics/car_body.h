@@ -15,7 +15,9 @@ struct CarBodyMass {
     core::vec3f bodyInertia;        // [BASIC] INERTIA — a box size, used with setMassBox
     core::vec3f explicitInertia;    // [EXPLICIT_INERTIA] INERTIA
     bool explicitSection = false;   // car.ini has [EXPLICIT_INERTIA]
-    double lastBodyMassUpdateTime = 0.0; // initial value not checked in the original
+    // Car::Car (0x14026c857): −1e8 (0xc197d78400000000), so the first
+    // updateBodyMass — Car::Car's own — always runs.
+    double lastBodyMassUpdateTime = -100000000.0;
 };
 
 // initCarData's mass part: reads car.ini, sets the body's mass, prints

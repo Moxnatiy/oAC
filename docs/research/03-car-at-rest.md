@@ -24,6 +24,162 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Ninth pass (2026-10-21): the open question of the eighth pass — the body mass
+
+The eighth pass left a contradiction: by the code nothing runs between the two
+spawns (both are queued before `STARTING PHYSICS ENGINE`), yet our fresh car
+(`--between 0`) landed far harder than the original's start, and only a car
+that had rested first (`--between 1000`) matched.
+
+The difference was the body's mass. `Car::updateBodyMass` only runs when
+`physicsTime − lastBodyMassUpdateTime > 1000` ms. Ours started that timer at 0
+with a clock at 0 and never called it in the constructor, so for its first
+second the body carried `TOTALMASS` (the hubs' masses twice over) — exactly
+the landing. The original: `Car::Car` sets `lastBodyMassUpdateTime = −1e8`
+(0x14026c857) and calls `updateBodyMass` itself, so the body is sprung from
+construction on (docs/functions/ksPhysicsAC.md, "updateBodyMass"). Its own
+clock does not matter here, though it is far from 0 as well: `PhysicsEngine`
+starts `physicsTime` at `ksGetTime()`, and log.txt prints `RESET PHYSICS
+TIMER` right after `STARTING PHYSICS ENGINE`.
+
+Ported (`car_body.h`, `Car::Car`). Now:
+
+* `--between 0` and `--between 1000` give **the same physics pages, step for
+  step**, over 50 s (`telemetry_diff`: no divergence over 16 666 steps): what
+  runs between the spawns no longer matters; the probe's default is back to 0,
+  the code's reading.
+* The start against the original (ours at step k + 299 against its packet k):
+  packet 1 2469 / 2469 / 3145 / 3143 N against 2471 / 2471 / 3130 / 3132
+  (orig 3) and 2468 / 2471 / 3132 / 3134 (orig 5); packet 281 2372 / 2370 /
+  3091 / 3089 against 2376 / 2370 / 3082 / 3081 and 2373 / 2372 / 3085 /
+  3086; packet 1000 2228 / 2228 / 3010 / 3011 against 2231 / 2229 / 3001 /
+  3000 and 2230 / 2226 / 3011 / 3005.
+* The 120-s run is step for step the seventh pass's (no divergence over
+  40 000 steps), so its rest-state numbers stand. Bit-reproducible
+  (sha256 `f1a6456eaedc20ec…`; the header differs from the seventh pass's
+  file, the pages do not).
+
+The eighth pass's conclusion "the session start is a respawn of a resting car"
+is withdrawn: the start is the fresh car's landing, as the code says. Its
+table of the respawn landing stands (the trajectory is the same).
+
+Still open at rest: the sign of the left/right lean (seventh pass) — ours
++2.05 N at the measured spot, deterministic; the original −2.3 … +1.6 N over
+eight runs from that spot. `tools/ac_command.py pit` can now sample the
+original's spread from one session.
+
+## Eighth pass (2026-10-21): a landing of the original inside its own page
+
+**The instrument.** The original carries a remote control on UDP 9666
+(`UDPCommandListener`, docs/functions/acs.md); `tools/ac_command.py pit` sends
+it `0x4b`, and car 0 goes back to its `PIT` spot through `goToSpawnPosition` —
+the same path a session start uses. Sent 45 s into a session, with the logger
+running: `captures/orig_respawn1.oacshm` (150 s, 15 packets missed) and its
+`orig_respawn1.log.txt` (three `goToSpawnPosition PIT`). The respawn is at
+packet **17495**: `cgHeight` 0.40832 → 0.43699, every load 0 for 11 steps.
+For the first time a landing of the original is recorded step by step.
+
+**Ours against it.** `rest_probe --between 1000` lands its asleep car the same
+way after its second spawn (log step = steps after the respawn):
+
+| step | orig `wheelLoad` FL / RL, N | ours | orig `localVelocity.y`, m/s | ours |
+|---|---|---|---|---|
+| 0 | 0 / 0 | 0 / 0 | 0.0055 | 0.0055 |
+| 8 | 0 / 0 | 0 / 0 | −0.1182 | −0.1182 |
+| 16 | 0 / 3218 | 0 / 3118 | −0.3283 | −0.3317 |
+| 24 | 830 / 4072 | 627 / 4100 | −0.4511 | −0.4595 |
+| 32 | 4832 / 3677 | 4794 / 3716 | −0.4560 | −0.4684 |
+| 48 | 2565 / 3792 | 2609 / 3809 | −0.1815 | −0.1913 |
+| 80 | 2680 / 3054 | 2698 / 3079 | 0.0080 | 0.0083 |
+| 104 | 2650 / 3236 | 2658 / 3253 | 0.0065 | 0.0069 |
+| 200 | 2512 / 3154 | 2521 / 3167 | 0.0051 | 0.0053 |
+
+The free fall is the original's to four digits; the landing's peaks within
+1–3 %, the settle within 1 %. What the 3 % at the first contact is: not
+established (the step the rear tyres touch, 16, is the same).
+
+**The session start is a respawn of a resting car.** The original's start
+logs (`orig_start3` …) begin at packet 1 with 2471 / 3130 N; its own respawn
+passes 2474 / 3137 at +280 steps and 2370 / 3081 at +580, against 2371 / 3080
+at the start log's packet 300. So the start's first page is ~280 steps after
+a landing **of a car that was asleep before it** — the trajectory a fresh car
+does not follow: `rest_probe --between 0` (no step between the two spawns, a
+fresh car) lands far harder, 3224 / 4023 N at step 300 against 2508 / 3154
+for the respawn of a resting car.
+
+**And the code read so far says nothing runs before the spawns.** Both spawn
+requests are queued (`CarAvatar::forcePosition` →
+`PhysicsAvatar::executeOnPhysicsThread`, a concurrent queue) before
+`STARTING PHYSICS ENGINE` (log lines 910, 937 against 1234), and the queue is
+drained by `PhysicsAvatar::stepCommandQueue`, a handler of the engine's
+`evOnPreStep` (`PhysicsAvatar::PhysicsAvatar`, lambda `ac4834ed`) — at the
+start of the first step. `Car::Car` sets `sleepingFrames = 0`
+(0x14026d2d3). By that reading the original's start is our `--between 0`, and
+the measurement says it is not. Something not read runs steps with the car
+resting before the last spawn lands — candidates: another start of the drive
+thread (`PhysicsAvatar::pausePhysics(false)` also calls
+`PhysicsDriveThread::start`, from `Sim::setPauseMode`, `ReplayManager::load`,
+`Sim::onReplayModeChanged`), what else the first pre-step drains, and the
+writer's 300-call delay counted on a different clock. The probe's
+`--between 1000` stays, now backed by the measurement (it reproduces the
+start), not by the code. **Open.**
+
+## Seventh pass (2026-10-21): the lean, the travel jitter, the anti-roll bar
+
+**The original's own spread first.** Four more sessions of the original
+from packet 0 (`orig_start5` … `orig_start8`, 02-measuring-the-original.md),
+eight runs in all, the rest state from 20 s (orig 1, 2 whole):
+
+| run | `wheelLoad` front L − R, N | rear L − R, N | `suspensionTravel` sd (four wheels) |
+|---|---|---|---|
+| orig 1 | −0.1 | +0.1 | 4.0e-5 … 7.8e-5 |
+| orig 2 | +1.6 | +1.0 | 3.6e-5 … 6.8e-5 |
+| orig 3 | −1.0 | −0.7 | 5.0e-5 … 7.4e-5 |
+| orig 4 | +0.4 | +0.2 | 3.9e-5 … 5.5e-5 |
+| orig 5 | −2.3 | −1.6 | 4.1e-5 … 5.9e-5 |
+| orig 6 | −1.9 | −1.5 | 3.9e-5 … 5.1e-5 |
+| orig 7 | −2.3 | −1.5 | 4.1e-5 … 5.9e-5 |
+| orig 8 | +0.2 | +0.2 | 4.1e-5 … 5.8e-5 |
+
+The original leans too, by up to 2.3 N, run to run (the page's `roll` falls
+into two groups, about −3e-5 and −2e-6 rad). So one run of ours against one
+of the original says little; the sixth pass's "2 N lean" was inside the
+original's range.
+
+**Ours is placement-sensitive.** Moving the spawn by 0.1–20 mm (`--shift`)
+changes the rest state: before this pass the front lean went from −5.2 to
++4.7 N over 15 placements and the travel sd from 2.4e-5 to 1.1e-4 — the
+landing after the second spawn (a 1-cm fall, the body kicked sideways at up
+to 0.15 m/s for a few steps, then asleep) ends in a different spot each time.
+The original's runs all start from the same spot and still differ (the open
+item of 02-measuring-the-original.md).
+
+**The missing component: the front anti-roll bar.** lotus_elise_sc's
+`suspensions.ini` has `[ARB] FRONT=21000`, `REAR=0`; `AntirollBar` was not
+ported. Read whole (docs/functions/ksPhysicsAC.md, "AntirollBar") and ported
+(`physics/antiroll_bar.cpp`, `test_antiroll_bar`). With it, over 12
+placements (0, ±0.1, ±0.5, ±1, ±2, ±5 mm, +10 mm):
+
+| | ours without the bar | ours with the bar | the original (8 runs) |
+|---|---|---|---|
+| front L − R, N | −5.2 … +4.7 | −1.4 … +7.7 (at 0: +2.05) | −2.3 … +1.6 |
+| `suspensionTravel` sd | 2.4e-5 … 1.1e-4 | 3.1e-5 … 9.1e-5 | 3.6e-5 … 7.8e-5 |
+| `camberRAD` sd at shift 0 | 1.2e-4 / 1.2e-4 / 8.4e-5 / 9.9e-5 | 6.1e-5 / 5.3e-5 / 4.4e-5 / 4.4e-5 | 5.1e-5 / 5.0e-5 / 4.9e-5 / 3.7e-5 (orig 5) |
+
+The travel and camber jitter now sit in the original's range — the 2× of the
+fifth and sixth passes was the bar missing. The start transient is unchanged
+within the original's own run-to-run difference (front 2228 / 2228 N at
+packet 1000 against 2231 / 2229 in orig 3 and 2230 / 2226 in orig 5).
+Bit-reproducible (sha256 `a28b4935bddde66c…`, 120 s).
+
+**The lean is not settled.** Ours with the bar leans left-heavy on most
+placements (mean +1.9 N over 12, up to +7.7), the original right-heavy (mean
+−0.7 N over 8). What sets the sign in the original is not established; with
+only its spawn spot sampled and ours sampled by moving the spawn, the two
+spreads are not the same experiment. Not chased further without a source:
+the next look is what happens between the two spawns and in the landing
+(step 0–300, before the original's page starts).
+
 ## Sixth pass (2026-10-21): placing the car as the original does
 
 Ported from the reading in docs/functions/ksPhysicsAC.md ("Placing the car"):
@@ -49,7 +205,10 @@ no longer depends on it, not the original's count.
 **The start against `orig_start3` / `orig_start4`** (45 s from the session's
 start). The original's physics page starts some steps after the spawn; the
 offset is not measured. Ours shifted by 299 steps lines up (an alignment for
-comparing shapes, fitted by eye — not a measured number, rule 6):
+comparing shapes, fitted by eye — not a measured number, rule 6; it agrees
+with the writer's 300 `nullCounts` before its first page,
+02-measuring-the-original.md, but the car's hand-over to the writer is not
+fixed in steps):
 
 | packet | `wheelLoad` orig 3 | orig 4 | ours (step + 299) |
 |---|---|---|---|
