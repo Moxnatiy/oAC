@@ -57,6 +57,21 @@ folded with the CRT's `_wsetargv`, it creates **no** joint, so
 `Suspension::Suspension` calls `rand()` for the damage direction (±1),
 which consumes the CRT's sequence — no effect until damage is ported.
 
+Also read and ruled out (same day): the wings — `Wing::step` (0x1402b2bc0)
+adds drag and lift only when the wing's local airspeed z is non-zero, and
+right after a respawn every body is stopped and there is no wind; the
+drivetrain and the driven tyres — `Drivetrain::step2WD`'s and `Tyre::step`'s
+only body/hub torques are for AXLE suspensions or `reactionTorques`; the
+hubs' mass and inertia (`HUB_MASS`, else 20 kg at 0x1404a686c; the box from
+`[…] INERTIA`-less default 0.2/0.6/0.6 at 0x1404ada48/58, the same test
+`(x²+y²)+z² == 0`); ODE auto-disable (`RigidBodyODE::setAutoDisable` is only
+reached through the vtable, and the original's resting car keeps a velocity
+jitter of ~2e-4 m/s, so its bodies are not disabled). Where the difference
+shows first: the page values computed from the state *after* step 0 differ
+only for the rear wheels (camber 1 ulp, contact heading) — consistent with the
+body's different velocity reaching the hubs through the links, not a culprit
+of its own.
+
 Sensitivity: one ulp of the spawn's height (±1, +2), like one ulp sideways
 (eleventh pass), leaves our step 0 identical. The remaining step-0
 difference (~1e-5 relative in the body's lengthwise velocity and its yaw
