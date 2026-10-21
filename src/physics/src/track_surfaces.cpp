@@ -180,3 +180,41 @@ RayHit TrackSurfaces::rayCast(const core::vec3f& from, const core::vec3f& dir, f
 }
 
 } // namespace oac::physics
+
+namespace oac::physics {
+namespace {
+
+const model::Kn5Node* findNode(const model::Kn5Node& n, const std::string& name) {
+    if (n.name == name) return &n;
+    for (const auto& c : n.children) {
+        if (const auto* f = findNode(c, name)) return f;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+std::vector<core::mat44f> spawnPositionSet(const TrackSurfaces& track, const std::vector<const model::Kn5File*>& models,
+                                           const std::string& set) {
+    std::vector<core::mat44f> out;
+    for (unsigned n = 0;; ++n) {
+        const std::string name = "AC_" + set + "_" + std::to_string(n);
+        const model::Kn5Node* node = nullptr;
+        for (const auto* m : models) {
+            if ((node = findNode(m->root, name))) break;
+        }
+        if (!node) break;
+        core::mat44f m = node->matrix;
+        // From 10 m above (0x41200000), (0, -1, 0), length 100 (0x42c80000).
+        const RayHit hit = track.rayCast({m.M41, m.M42 + 10.0f, m.M43}, {0.0f, -1.0f, 0.0f}, 100.0f);
+        if (hit.hasContact) {
+            m.M41 = hit.pos.x;
+            m.M42 = hit.pos.y;
+            m.M43 = hit.pos.z;
+        }
+        out.push_back(m);
+    }
+    return out;
+}
+
+} // namespace oac::physics

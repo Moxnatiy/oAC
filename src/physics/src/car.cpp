@@ -11,12 +11,14 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     if (files.car->hasSection("FUEL_EXT")) fuelKG_ = files.car->getFloat("FUEL_EXT", "KG_PER_LITER").value_or(0.0f);
     fuel_ = files.car->getFloat("FUEL", "FUEL").value_or(0.0f);
     if (fuel_ == 0.0) fuel_ = 30.0;
+    requestedFuel_ = static_cast<float>(fuel_);
     // The fuel tank: a 1 kg box of 0.5 m at [FUELTANK] POSITION (given as a
     // world position while the car is still at the origin), on a fixed joint.
     const auto tank = files.car->getVector3("FUELTANK", "POSITION").value_or(core::vec3f{});
     fuelTankBody_ = std::make_unique<RigidBody>(core);
     fuelTankBody_->setMassBox(1.0f, 0.5f, 0.5f, 0.5f);
     fuelTankBody_->setPosition(tank);
+    fuelTankPos_ = tank; // the body is still at the origin: world = body-local
     fuelTankJoint_ = dJointCreateFixed(core.world(), nullptr);
     dJointAttach(fuelTankJoint_, fuelTankBody_->id(), body_->id());
     dJointSetFixed(fuelTankJoint_);
@@ -55,30 +57,61 @@ Car::~Car() {
     if (fuelTankJoint_) dJointDestroy(fuelTankJoint_);
 }
 
-void Car::place(const core::mat44f& pose) {
-    // new = old · inverse(bodyNow) · pose, for every body (rigid move).
-    const core::mat44f now = body_->getWorldMatrix();
-    auto inverseRigid = [](const core::mat44f& m) {
-        core::mat44f r;
-        r.M11 = m.M11; r.M12 = m.M21; r.M13 = m.M31; r.M14 = 0;
-        r.M21 = m.M12; r.M22 = m.M22; r.M23 = m.M32; r.M24 = 0;
-        r.M31 = m.M13; r.M32 = m.M23; r.M33 = m.M33; r.M34 = 0;
-        r.M41 = -(m.M41 * r.M11 + m.M42 * r.M21 + m.M43 * r.M31);
-        r.M42 = -(m.M41 * r.M12 + m.M42 * r.M22 + m.M43 * r.M32);
-        r.M43 = -(m.M41 * r.M13 + m.M42 * r.M23 + m.M43 * r.M33);
-        r.M44 = 1;
-        return r;
-    };
-    const core::mat44f delta = core::mul(inverseRigid(now), pose);
-    auto move = [&](RigidBody& b) {
-        const core::mat44f m = core::mul(b.getWorldMatrix(), delta);
-        b.setRotation(m);
-        b.setPosition({m.M41, m.M42, m.M43});
-        b.stop();
-    };
-    move(*body_);
-    move(*fuelTankBody_);
-    for (auto& s : suspensions_) move(s->hub());
+float Car::getBaseCarHeight() const {
+    // max(−(base₀.y − radius₀), −(base₂.y − radius₂)): the front and the rear
+    // axle's wheel radius below the body's origin.
+    const float front = -(suspensions_[0]->getBasePosition().y - tyres_[0]->radius());
+    const float rear = -(suspensions_[2]->getBasePosition().y - tyres_[2]->radius());
+    return rear < front ? front : rear;
+}
+
+void Car::reset() {
+    // Car::reset (0x1402758e0): hasGridPosition, water temperature, penalties,
+    // KERS/ERS, collisions — not ported; these are.
+    framesToSleep_ = 50;
+    fuel_ = static_cast<double>(requestedFuel_);
+}
+
+void Car::forceRotation(const core::vec3f& dir) {
+    // right = dir × (0, 1, 0) as the binary writes it: (y·0 − z, z·0 − x·0, x − y·0).
+    core::vec3f right{dir.y * 0.0f - dir.z, dir.z * 0.0f - dir.x * 0.0f, dir.x - dir.y * 0.0f};
+    const float len = std::sqrt(right.y * right.y + right.x * right.x + right.z * right.z);
+    if (len != 0.0f) {
+        const float inv = 1.0f / len;
+        right = {right.x * inv, right.y * inv, right.z * inv};
+    }
+    core::mat44f m;
+    m.M11 = right.x; m.M12 = right.y; m.M13 = right.z; m.M14 = 0.0f;
+    m.M21 = 0.0f;    m.M22 = 1.0f;    m.M23 = 0.0f;    m.M24 = 0.0f;
+    m.M31 = -dir.x;  m.M32 = -dir.y;  m.M33 = -dir.z;  m.M34 = 0.0f;
+    m.M41 = 0.0f;    m.M42 = 0.0f;    m.M43 = 0.0f;    m.M44 = 1.0f;
+    body_->setRotation(m);
+    fuelTankBody_->setRotation(m);
+    for (auto& s : suspensions_) s->attach();
+    body_->stop();
+    fuelTankBody_->stop();
+}
+
+void Car::forcePosition(const core::vec3f& p, bool) {
+    core::vec3f pos = p;
+    pos.y = pos.y + getBaseCarHeight() + 0.01f; // 0x3c23d70a
+    reset();
+    body_->stop();
+    body_->setPosition(pos);
+    fuelTankBody_->setPosition(body_->localToWorld(fuelTankPos_));
+    for (auto& s : suspensions_) {
+        s->stop();
+        s->attach();
+    }
+    drivetrain_->reset();
+    brakeSystem_->reset(engine_.ambientTemperature);
+    for (auto& t : tyres_) t->reset();
+    drivetrain_->setCurrentGear(1, true, controls.gas);
+    // TimeTransponder::invalidate, evOnForcedPositionCompleted: not ported.
+    body_->stop();
+    fuelTankBody_->stop();
+    framesToSleep_ = 50;
+    // SplineLocator::reset: not ported.
 }
 
 void Car::stepPreCacheValues(float) {

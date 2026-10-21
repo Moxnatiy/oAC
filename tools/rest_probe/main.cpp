@@ -1,21 +1,19 @@
 // rest_probe: our engine's car standing in the pit, logged like the original.
 //
 //   rest_probe [--root <install>] [--car lotus_elise_sc] [--track magione]
-//              [--seconds 120] [--out captures/ours_rest.oacshm] [--trace <file.tsv>] [--drop 0.40] [--shift 0]
+//              [--seconds 120] [--out captures/ours_rest.oacshm] [--trace <file.tsv>] [--shift 0]
 //
 // --trace: per step and per tyre, what the page does not carry (slip ratio
 // and angle, Fx, Fy, the road-frame velocities, the feedback torque) — ours
 // only, for finding which internal quantity differs.
 //
 // Builds the track's physics surfaces from its kn5 files, the car from its
-// data.acd, places the car at AC_PIT_0 and runs PhysicsEngine steps of
+// data.acd, spawns the car at PIT 0 as the original does (goToSpawnPosition:
+// the spawn set's ground point, forceRotation, forcePosition — twice, as its
+// log.txt shows), applies the setup screen, and runs PhysicsEngine steps of
 // 3 ms. Writes an OACSHM01 log whose physics pages carry what our engine
-// computes today (wheelLoad, the car's velocity); packetId is the step
-// number. Compare with the original's log: telemetry_diff / shm_log_info.
-//
-// The starting height above the pit node is an initial condition of this
-// probe (Car::forcePosition is not reversed): the body origin is put 0.40 m
-// above the node; the original's first published CG height is 0.395 m.
+// computes today; packetId is the step number. Compare with the original's
+// log: telemetry_diff / shm_log_info.
 
 #include "config/ini.h"
 #include "model/kn5.h"
@@ -63,8 +61,8 @@ int main(int argc, char** argv) {
     // 120 s: at rest the car sleeps (Car::step stops the body every step),
     // which makes the last of the settling slow — compare from 90 s on.
     double seconds = 120.0;
-    float drop = 0.40f; // the height above AC_PIT_0 the body starts at (a probe initial condition)
     float shift = 0.0f; // a world x and z offset of the start, m (to test how the rest depends on placement)
+    long between = 1000; // physics steps between the two spawns (not measured on the original)
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--root") root = argv[i + 1];
@@ -73,8 +71,8 @@ int main(int argc, char** argv) {
         else if (a == "--seconds") seconds = std::atof(argv[i + 1]);
         else if (a == "--out") out = argv[i + 1];
         else if (a == "--trace") trace = argv[i + 1];
-        else if (a == "--drop") drop = static_cast<float>(std::atof(argv[i + 1]));
         else if (a == "--shift") shift = static_cast<float>(std::atof(argv[i + 1]));
+        else if (a == "--between") between = std::atol(argv[i + 1]);
     }
 
     physics::PhysicsCore core;
@@ -91,15 +89,23 @@ int main(int argc, char** argv) {
         return 1;
     }
     physics::TrackSurfaces trackSurfaces(core, *systemSurfaces, *surfaces);
-    core::mat44f pit;
-    bool havePit = false;
+    std::vector<model::Kn5File> trackModels;
     for (int n = 0; models->hasSection("MODEL_" + std::to_string(n)); ++n) {
-        const auto file = kn5(trackDir / models->getString("MODEL_" + std::to_string(n), "FILE"));
+        auto file = kn5(trackDir / models->getString("MODEL_" + std::to_string(n), "FILE"));
         if (!file) return 1;
         trackSurfaces.addModel(*file);
-        if (!havePit) havePit = model::findNodeWorld(*file, "AC_PIT_0", pit);
+        trackModels.push_back(std::move(*file));
     }
     std::printf("track: %zu physics meshes (%zu without a surface)\n", trackSurfaces.meshCount(), trackSurfaces.unmatched());
+    // The PIT spawn set (TrackAvatar::initRespawnPositionSet) and its entry 0.
+    std::vector<const model::Kn5File*> modelPtrs;
+    for (const auto& m : trackModels) modelPtrs.push_back(&m);
+    const auto pits = physics::spawnPositionSet(trackSurfaces, modelPtrs, "PIT");
+    if (pits.empty()) {
+        std::fprintf(stderr, "no AC_PIT_0 in %s\n", trackDir.string().c_str());
+        return 1;
+    }
+    const core::mat44f pit = pits[0];
 
     // The car.
     const auto keys = vfs::installedDlcKeys(vfs::appManifestFor(root));
@@ -124,22 +130,36 @@ int main(int argc, char** argv) {
     physics::Car c(core, engine, trackSurfaces,
                    {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves});
     c.setupManager().carName = car;
-    // The setup screen as the session loads (the original's player car in
-    // the pits): only when the car has a setup.ini.
-    if (setupIni) c.applySetupScreen(*setupIni, *ti);
     // The inputs, measured on the original at rest in the pits: brake = 1,
     // gas = clutch = steer = 0 on every step of both rest runs (the physics
     // page; docs/research/03-car-at-rest.md). The handbrake is not on the
     // page: 0, not measured.
     c.controls.brake = 1.0f;
-    // The gear on the page is 1 (neutral) throughout; who selects it at
-    // session start is not read (Drivetrain::init leaves 0, reverse).
-    c.drivetrain().currentGear = 1;
     engine.addCar(&c);
-    pit.M42 += drop;
-    pit.M41 += shift;
-    pit.M43 += shift;
-    c.place(pit);
+    // goToSpawnPosition PIT — twice, as the original's log.txt prints it:
+    // CarAvatar::forcePosition's lambda, forceRotation(−row 3) then
+    // forcePosition(translation). --shift moves the spawn (a test of how the
+    // rest depends on the placement).
+    // Between the two the physics runs; how many steps is not measured
+    // (--between). The default 1000 is not the original's count: it is a
+    // count past which the result no longer depends on it (1000 and 3000
+    // give the same trajectory: the car is asleep by the second spawn;
+    // docs/research/03-car-at-rest.md, "Sixth pass"). 0 lands hard.
+    double t = 0.0;
+    for (int k = 0; k < 2; ++k) {
+        std::printf("goToSpawnPosition PIT\n");
+        c.forceRotation({-pit.M31, -pit.M32, -pit.M33});
+        c.forcePosition({pit.M41 + shift, pit.M42, pit.M43 + shift}, true);
+        if (k == 0) {
+            for (long s = 0; s < between; ++s) {
+                t += 3.0;
+                engine.step(0.003f, t, t);
+            }
+        }
+    }
+    // The setup screen as the session loads (the original's player car in
+    // the pits): only when the car has a setup.ini.
+    if (setupIni) c.applySetupScreen(*setupIni, *ti);
 
     // The log.
     std::FILE* f = std::fopen(out.c_str(), "wb");
@@ -155,7 +175,6 @@ int main(int argc, char** argv) {
     std::FILE* tr = trace.empty() ? nullptr : std::fopen(trace.c_str(), "w");
     if (tr) std::fprintf(tr, "step\ttyre\tslipRatio\tslipAngle\tFx\tFy\troadVx\tslideVx\tslideVy\tfeedback\tomega\tload\tbodyX\tbodyY\tbodyZ\n");
     const long steps = static_cast<long>(seconds * 1000.0 / 3.0);
-    double t = 0.0;
     for (long s = 0; s < steps; ++s) {
         t += 3.0;
         engine.step(0.003f, t, t);

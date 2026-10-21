@@ -40,6 +40,18 @@ struct RayHit {
     const SurfaceDef* surface = nullptr;
 };
 
+class TrackSurfaces;
+
+// TrackAvatar::initRespawnPositionSet (0x1401cb8c0): the nodes AC_<set>_0,
+// AC_<set>_1, … of the track's models (searched in models.ini order, each
+// tree depth-first — the order Model's name lookup uses is not read; the
+// names are unique in the tracks seen) until one is missing; each node's
+// **local** matrix with its translation moved to where a ray from 10 m above
+// it, straight down, length 100, hits the track (when it hits).
+// getSpawnPosition (0x1401c8200) returns entry `index`.
+std::vector<core::mat44f> spawnPositionSet(const TrackSurfaces& track, const std::vector<const model::Kn5File*>& models,
+                                           const std::string& set);
+
 class TrackSurfaces {
 public:
     // SurfacesManager::SurfacesManager (0x1401ae9b0): the built-in WALL, then

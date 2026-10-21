@@ -55,6 +55,9 @@ public:
     double getInertiaFromEngine() const;             // 0x140266ba0
     double getInertiaFromWheels() const;             // 0x140266c20
     const GearRatio& getCurrentGear() const { return gears[static_cast<std::size_t>(currentGear)]; } // 0x140266b10
+    // Drivetrain::setCurrentGear (0x1402692e0). isGearboxLocked is not
+    // ported (taken as unlocked).
+    void setCurrentGear(int gear, bool force, float gas);
 
     // The fields as acs.pdb names them.
     float finalRatio = 1.0f;
@@ -81,6 +84,7 @@ public:
     double gearUpTime = 0, gearDnTime = 0, autoCutOffTime = 0, validShiftRPMWindow = 0, controlsWindowGain = 0;
     double damageRpmWindow = 0, orgRpmWindow = 0;
     bool isShifterSupported = false;
+    bool isGearGrinding = false;
     float clutchInertia = 1.0f, locClutch = 1.0f;
 
 private:

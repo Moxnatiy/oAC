@@ -120,7 +120,7 @@ void Suspension::loadINI(const config::Ini& ini, int index) {
 }
 
 Suspension::Suspension(PhysicsCore& core, RigidBody& carBody, const config::Ini& ini, int index)
-    : carBody_(carBody), index_(index) {
+    : core_(core), carBody_(carBody), index_(index) {
     loadINI(ini, index);
     auto& d = dataRelToWheel_;
     if (0.0f < d.refPoint.x) {

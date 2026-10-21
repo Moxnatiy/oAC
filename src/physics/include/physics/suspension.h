@@ -54,6 +54,12 @@ public:
 
     const SuspensionStatus& status() const { return status_; }
     RigidBody& hub() { return *hub_; }
+    // ISuspension +0x98 stop (0x1402c6b20): hub->stop.
+    void stop() { hub_->stop(); }
+    // ISuspension +0x40 attach (0x1402c0fb0) again: the hub to the body's
+    // rotation and to body->localToWorld(basePosition); the joints are kept.
+    void attach() { attach(core_); }
+    const core::vec3f& getBasePosition() const { return basePosition_; } // 0x1402c4690
     const SDWSuspensionData& dataRelToWheel() const { return dataRelToWheel_; }
     int index() const { return index_; }
     float baseCFM() const { return baseCFM_; }
@@ -76,6 +82,7 @@ private:
     void loadINI(const config::Ini& ini, int index); // 0x1402c1d90
     void attach(PhysicsCore& core);                  // 0x1402c0fb0
 
+    PhysicsCore& core_;
     RigidBody& carBody_;
     std::unique_ptr<RigidBody> hub_;
     int index_;

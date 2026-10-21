@@ -94,6 +94,7 @@ public:
          const PhysicsEngine& physics, const CurveReader& curves);
 
     void step(float dt);   // 0x140283800
+    void reset();          // 0x140283380
 
     // Tyre::setCompound (0x1402834e0): the compound's data into the tyre;
     // pressureStatic = pressureDynamic = its PRESSURE_STATIC.
@@ -112,6 +113,7 @@ public:
     // What Drivetrain::step reads and writes on a driven tyre.
     TyreStatus& statusForDrivetrain() { return status_; }
     float angularInertia() const { return angularInertia_; } // data.angularInertia
+    float radius() const { return radius_; }                 // data.radius
     float absOverride() const { return absOverride_; }
 
     const TyreStatus& status() const { return status_; }

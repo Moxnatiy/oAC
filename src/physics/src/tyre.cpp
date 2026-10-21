@@ -264,12 +264,29 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
         compounds_.push_back(std::move(c));
     }
     setCompound(0);
+    reset();
+}
 
+void Tyre::reset() {
     // Tyre::reset (0x140283380).
     status_.isLocked = true;
     status_.inflation = 1.0f;
+    status_.slipRatio = 0.0f;
+    status_.angularVelocity = 0.0f;
+    status_.slipAngleRAD = 0.0f;
+    status_.Fy = status_.Fx = status_.Mz = 0.0f;
+    // flatSpot, grain, blister (and their last values): not ported.
+    slidingVelocityX_ = slidingVelocityY_ = 0.0f; // rSlidingVelocityX/Y
     worldRotation_ = hub_.getHubWorldMatrix();
+    worldPosition_ = {worldRotation_.M41, worldRotation_.M42, worldRotation_.M43};
+    worldRotation_.M41 = worldRotation_.M42 = worldRotation_.M43 = 0.0f;
+    // virtualKM > 0.001: getIMO into lastTempIMO (not ported).
+    status_.virtualKM = 0.0;
+    status_.dirtyLevel = 0.0f;
+    status_.feedbackTorque = 0.0f;
+    absOverride_ = 1.0f;
     resetThermal();
+    // tyreBlanketsOn = true: blankets not ported.
 }
 
 void Tyre::resetThermal() {

@@ -10,9 +10,10 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   logged by `tools/ac_shm_log` (0 missed; 02-measuring-the-original.md). The
   car is already settled when the log starts, gear neutral, brake on.
 * **Ours**: `tools/rest_probe` — the track's physics meshes from its kn5
-  files (both surface files, see below), the car from its data, placed at
-  the pit's matrix raised 0.40 m (a probe initial condition: our
-  stand-in for `Car::forcePosition`), 40 000 steps (120 s) of
+  files (both surface files, see below), the car from its data, placed as
+  the original places it (from the sixth pass on: the `PIT` spawn set,
+  `forceRotation` and `forcePosition` twice; until then the pit's matrix
+  raised 0.40 m), 40 000 steps (120 s) of
   `PhysicsEngine::step(0.003f)`, written as the same log format →
   `captures/ours_rest.oacshm`.
 * **The comparison**: `shm_log_info <log> --stats <field> --from <s>` — mean,
@@ -22,6 +23,63 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   `--dump n` prints a field step by step. A step-by-step `telemetry_diff` is
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
+
+## Sixth pass (2026-10-21): placing the car as the original does
+
+Ported from the reading in docs/functions/ksPhysicsAC.md ("Placing the car"):
+`spawnPositionSet` (`TrackAvatar::initRespawnPositionSet` 0x1401cb8c0 — the
+`AC_PIT_n` nodes' local matrices moved onto the ray hit), `Car::forceRotation`
+(0x140270040), `Car::forcePosition` (0x14026fe10) with `Car::reset`,
+`RaceEngineer::getBaseCarHeight` (0x14027ba00), `Suspension::stop`/`attach`,
+`Tyre::reset` (0x140283380), `Drivetrain::setCurrentGear(1, true)`. The probe
+calls `forceRotation(−row 3)` + `forcePosition(row 4)` twice, as the
+original's log prints `goToSpawnPosition PIT` twice. The `--drop` option and
+the probe's own `currentGear = 1` are gone.
+
+**Between the two spawns the physics runs; how long is not measured.** With
+the spawns back to back (`--between 0`) the second one drops the car 1 cm
+while it still moves, and it lands hard: 14 488 N on a rear wheel at step 300
+against the original's 3130 N at its packet 1. With 1000 or 3000 steps in
+between the trajectories after the second spawn are **identical** (the car is
+asleep by then: the body is `stop()`ped every step, `forcePosition` does not
+reset `sleepingFrames`, and the second 1 cm fall happens at rest); 300 steps
+differ slightly. The probe's default is 1000 — a count past which the answer
+no longer depends on it, not the original's count.
+
+**The start against `orig_start3` / `orig_start4`** (45 s from the session's
+start). The original's physics page starts some steps after the spawn; the
+offset is not measured. Ours shifted by 299 steps lines up (an alignment for
+comparing shapes, fitted by eye — not a measured number, rule 6):
+
+| packet | `wheelLoad` orig 3 | orig 4 | ours (step + 299) |
+|---|---|---|---|
+| 1 | 2471 / 2471 / 3130 / 3132 | 2470 / 2474 / 3135 / 3133 | 2473 / 2470 / 3142 / 3139 |
+| 1000 | 2231 / 2229 / 3001 / 3000 | 2228 / 2228 / 3004 / 3002 | 2229 / 2228 / 3003 / 2998 |
+| 4000 | 2114 / 2117 / 2928 / 2929 | 2115 / 2118 / 2925 / 2924 | 2114 / 2117 / 2921 / 2924 |
+| 12000 | 2112 / 2111 / 2916 / 2914 | 2111 / 2102 / 2926 / 2921 | 2109 / 2108 / 2924 / 2921 |
+
+`suspensionTravel` follows the same way (packet 1: 0.15479 / 0.14881 front /
+rear in orig 3, ours 0.15470 / 0.14922; packet 2000: 0.13813 / 0.14268 against
+0.13814 / 0.14276). The whole slow settle — 2470 → 2111 N at the front over
+about 40 s — is the original's: it is the sleeping car's settle, not a probe
+artefact, and the original's "settled" logs (orig 1, 2) were taken after it.
+
+**The settled window** (ours 90–120 s; orig 1, 2 whole; orig 3, 4 from 20 s):
+
+| channel | orig 1 | orig 2 | orig 3 | orig 4 | ours |
+|---|---|---|---|---|---|
+| `wheelLoad`, N | 2111.0 / 2111.1 / 2921.3 / 2921.2 | 2111.9 / 2110.3 / 2921.6 / 2920.6 | 2110.9 / 2111.9 / 2921.3 / 2922.0 | 2111.5 / 2111.1 / 2921.3 / 2921.2 | 2109.4 / 2112.1 / 2918.3 / 2922.3 |
+| `suspensionTravel`, m | 0.136152 / 0.136151 / 0.141652 / 0.141652 | 0.136148 / 0.136125 / 0.141657 / 0.141631 | 0.136137 / 0.136152 / 0.141647 / 0.141664 | 0.136130 / 0.136126 / 0.141662 / 0.141656 | 0.136043 / 0.136159 / 0.141570 / 0.141684 |
+| `suspensionTravel` sd | 4.0e-5 / 5.2e-5 / 4.7e-5 / 7.8e-5 | 6.8e-5 / 3.6e-5 / 4.5e-5 / 6.3e-5 | 5.0e-5 / 5.4e-5 / 6.5e-5 / 7.4e-5 | 3.9e-5 / 5.3e-5 / 4.4e-5 / 5.5e-5 | 1.1e-4 / 8.6e-5 / 1.1e-4 / 8.4e-5 |
+| rear `wheelAngularSpeed` sd | 0.0022 / 0.0023 | 0.0023 / 0.0024 | 0.0023 / 0.0023 | 0.0023 / 0.0024 | 0.0023 / 0.0023 |
+
+Bit-reproducible run to run. The loads stay inside 3 N of the original, but
+ours now leans: the left wheels carry 1.6–2.6 N less than the right
+(the original's four runs: within ±1 N), and the left travel sits 1e-4 m
+lower — a roll the dropped car of the fifth pass did not have. The travel
+jitter is still 2× the original's, now **without** the settling tail the
+fifth pass suspected: the car has been at rest since step 0 in the same way
+the original's has. Both are open; neither has a source yet.
 
 ## Fifth pass (2026-10-21): the wheel spread, the creep, the car asleep
 
@@ -86,11 +144,7 @@ How the 15 % wider rear wheel spread was taken apart:
 
 Still open at rest: the front `wheelSlip` 7 % above the original's; the
 pressure's 0.001–0.005 psi (the heat flows); `Car::forcePosition` itself
-(read: `y + baseCarHeight + 0.01f`, `Car::reset`, the body's `stop` and
-position, the fuel tank, each suspension's `stop` and `attach`, the
-drivetrain, brakes and tyres reset, **`setCurrentGear(1, true)`** — neutral,
-`framesToSleep = 50`; not ported yet, and `RaceEngineer::getBaseCarHeight`
-not read).
+(ported in the sixth pass, above).
 
 The measure's limits (rule 13): a settled mean says the equilibrium matches,
 not that the dynamics do; the original's spread between its own runs (column

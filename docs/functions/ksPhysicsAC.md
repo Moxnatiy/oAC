@@ -712,6 +712,64 @@ Measured input at rest: the original's page has `brake = 1`, `gas = 0`,
 `clutch = 0`, `gear = 1` (neutral), `steerAngle = 0` on every step of both rest
 runs — who sets `controls.brake` in the pits is not read yet.
 
+## Placing the car: the spawn, `forceRotation`, `forcePosition`
+
+**The spawn set** — `TrackAvatar::initRespawnPositionSet(set)` (0x1401cb8c0),
+for set names such as `PIT` (log: `goToSpawnPosition PIT`): for n = 0, 1, …
+the node `AC_<set>_<n>` (a stringstream: `"AC_"`, the set, `"_"`, n) is
+looked up in the track model (Model vtable +0x28) until one is missing; for
+each, a ray from its translation **+10 m** up (0x41200000), direction `(0,
+−1, 0)`, length **100** (0x42c80000), through `Track::rayCast` (0x140278bb0 →
+`PhysicsCore::rayCast(from, dir, length)` 0x1402cd1a0: the core's own ray —
+`dCreateRay(0, 100)`, first contact, backface cull — with its length set,
+then the shared `rayCast` 0x1402cd070); on a hit, **the node's local
+`matrix` translation (M41..M43, Node +0x38..+0x40) becomes the hit point**.
+The node is appended to `spawnPositions[set]`; Node +0xd8 = false.
+
+`TrackAvatar::getSpawnPosition(set, index)` (0x1401c8200): the node's
+**local `matrix`** (Node +0x8, not `matrixWS`); an index past the end prints
+`ERROR: REQUESTING SPAWN SET %S POSITION:%u  BUT ONLY %d` and gives identity.
+
+`CarAvatar::goToSpawnPosition(set)` (0x1400d3ae0): prints `goToSpawnPosition
+%S`; the index from `CarRaceInfo::getSpawnPositionIndex`; `getSpawnPosition`;
+`fuelLapEvaluator.setIgnoreLap(true)`; `CarAvatar::forcePosition(matrix)`
+(0x1400d2f30): the local car (`guid == 0`) resets the pit stop state; then
+queues onto the physics thread (lambda 0x1400d0440) with `dir = −(M31, M32,
+M33)` and `pos = (M41, M42, M43)`:
+`Car::forceRotation(dir)`, `Car::forcePosition(pos, true)`,
+`setDamageLevel(0)`, `resetSuspensionDamageLevel`. In the measured runs
+log.txt prints `goToSpawnPosition PIT` twice.
+
+**`Car::forceRotation(dir)`** (0x140270040): the matrix, rows (row-vector
+convention): `right = normalize(dir × (0, 1, 0)) = normalize((−dir.z, 0,
+dir.x))` (written as `(y·0 − z, z·0 − x·0, x − y·0)`, the sqrt skipped when
+0), `up = (0, 1, 0)`, `back = −dir`, translation 0 — not re-orthogonalised
+when `dir` has a y component; `body->setRotation`, `fuelTankBody->setRotation`;
+every suspension's `attach()` (vtable +0x40); `body->stop`,
+`fuelTankBody->stop`.
+
+**`Car::forcePosition(pos, invalidateLap)`** (0x14026fe10):
+`pos.y += RaceEngineer::getBaseCarHeight() + 0.01f` (0x3c23d70a);
+`Car::reset` (0x1402758e0: `hasGridPosition false`, water 60, `framesToSleep
+50`, penalties 0, `fuel = requestedFuel`, KERS/ERS reset, collisions on);
+`body->stop`; `body->setPosition(pos)`; `fuelTankBody->setPosition(
+body->localToWorld(fuelTankPos))`; every suspension's `stop()` (+0x98) and
+`attach()` (+0x40) — the hub back to `body->localToWorld(basePosition)` with
+the body's rotation, the joints kept; `Drivetrain::reset`;
+`BrakeSystem::reset`; every `Tyre::reset`; **`Drivetrain::setCurrentGear(1,
+true)`** — neutral; `TimeTransponder::invalidate` when asked; the
+`evOnForcedPositionCompleted` handlers; `body->stop`, `fuelTankBody->stop`;
+`framesToSleep = 50`; `SplineLocator::reset`.
+
+**`RaceEngineer::getBaseCarHeight()`** (0x14027ba00): `max(−(suspension[0]
+.getBasePosition().y − tyres[0].data.radius), −(suspension[2]
+.getBasePosition().y − tyres[2].data.radius))` — the higher of the front
+and rear axle's wheel radius below the body's origin.
+
+So the original's car starts at the ground under the pit node, its body
+origin `max(radius − baseY) + 0.01` m above it, level (`up = (0, 1, 0)`),
+every velocity zero, in neutral — not dropped.
+
 ## `Drivetrain` (0x648) — in **double**
 
 Layout (acs.pdb), the fields the step uses: `finalRatio` 0x4 (float); six
@@ -1108,9 +1166,12 @@ Still open, in the order the comparison asks for them:
   performance curve, the reset to ambient and `pressureDynamic` are ported
   (`Tyre::stepThermalModel` below);
 * `Track::step`, `stepWind`, `dynamicGripLevel` (taken as 1 in `tyre.cpp`);
-* `Car::forcePosition` (0x14026fe10, read in docs/research/03-car-at-rest.md;
-  not ported — `RaceEngineer::getBaseCarHeight` not read) and who calls it
-  with which rotation;
+* in `Car::forcePosition` (ported, "Placing the car" above): `Car::reset`'s
+  water temperature, penalties, KERS/ERS and collisions,
+  `TimeTransponder::invalidate`, `evOnForcedPositionCompleted`,
+  `SplineLocator::reset`, `setDamageLevel`, `resetSuspensionDamageLevel`;
+  what runs between the two `goToSpawnPosition PIT` calls and for how many
+  steps (docs/research/03-car-at-rest.md, sixth pass);
 * `AntirollBar`, heave springs; the tyre's normal rotation when `cosA <= 0.96`;
   the wear curve; the surface's damping force on the body.
 

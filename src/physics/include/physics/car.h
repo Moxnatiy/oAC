@@ -51,9 +51,15 @@ public:
     Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, const CarFiles& files);
     ~Car() override;
 
-    // Moves every body of the car rigidly so the body's world matrix becomes
-    // `pose` (a stand-in for Car::forcePosition, which is not reversed).
-    void place(const core::mat44f& pose);
+    // Placing the car (docs/functions/ksPhysicsAC.md, "Placing the car"):
+    // Car::forceRotation (0x140270040) to face `dir`, Car::forcePosition
+    // (0x14026fe10) with `pos` on the ground (lifted by getBaseCarHeight +
+    // 0.01), both as CarAvatar::forcePosition's physics-thread lambda calls
+    // them. TimeTransponder, the spline locator, the damage: not ported.
+    void forceRotation(const core::vec3f& dir);
+    void forcePosition(const core::vec3f& pos, bool invalidateLap);
+    void reset();                     // Car::reset (0x1402758e0), the ported parts
+    float getBaseCarHeight() const;   // RaceEngineer::getBaseCarHeight (0x14027ba00)
 
     void stepPreCacheValues(float dt) override;
     void step(float dt) override;
@@ -86,6 +92,8 @@ private:
     CarBodyMass mass_;
     float fuelKG_ = 0.74f; // Car::Car (0x14026bf00)
     double fuel_ = 0.0;
+    float requestedFuel_ = 0.0f;  // Car::requestedFuel (the starting fuel)
+    core::vec3f fuelTankPos_;     // [FUELTANK] POSITION, body-local
     std::unique_ptr<Suspension> suspensions_[4];
     std::unique_ptr<Tyre> tyres_[4];
     std::unique_ptr<SetupManager> setupManager_;

@@ -105,6 +105,28 @@ void Drivetrain::reset() {
     acEngine.reset();
 }
 
+void Drivetrain::setCurrentGear(int gear, bool force, float gas) {
+    // isGearboxLocked (a gear other than N while locked → N): not ported.
+    isGearGrinding = false;
+    if (gear < 0 || static_cast<std::size_t>(gear) >= gears.size() || gear == currentGear) return;
+    if (gear != 1 && !force) {
+        // The rev-matching window: · 0.15915507152579872 · 60 turns rad/s
+        // into rpm (0x3fc45f318199117e, 0x404e000000000000).
+        const double window = validShiftRPMWindow;
+        const double miss =
+            std::fabs(engine.velocity - gears[static_cast<std::size_t>(gear)].ratio * drive.velocity * static_cast<double>(finalRatio));
+        const double clutchMiss = static_cast<double>(locClutch) * miss;
+        if (window <= ((static_cast<double>(gas) * static_cast<double>(locClutch) * miss - clutchMiss) * controlsWindowGain + clutchMiss) *
+                          0.15915507152579872 * 60.0) {
+            isGearGrinding = true;
+            // The window shrinks with mechanical damage: mechanicalDamageRate
+            // is not ported.
+            return;
+        }
+    }
+    currentGear = gear;
+}
+
 float Drivetrain::getEngineRPM() const {
     // (float)engine.velocity · 0.15915507f (0x1404f67d0) · 60 (0x1404b4d30).
     return static_cast<float>(engine.velocity) * 0.15915507f * 60.0f;
