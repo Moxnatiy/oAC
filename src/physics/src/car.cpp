@@ -32,6 +32,12 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
         const bool driven = (traction == "RWD" && rear) || (traction == "FWD" && !rear) || traction == "AWD";
         tyres_[i] = std::make_unique<Tyre>(*suspensions_[i], track, *files.tyres, i, driven);
     }
+    // Drivetrain::init (Engine::init inside), after Tyre::init and the
+    // steering (Car::Car's order, docs/functions/ksPhysicsAC.md).
+    {
+        Tyre* t4[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
+        drivetrain_ = std::make_unique<Drivetrain>(engine_, *files.drivetrain, *files.engine, files.curves, t4);
+    }
     // SetupManager::init, near the end of Car::Car (after updateBodyMass and
     // CarColliderManager::init).
     Suspension* s[4] = {suspensions_[0].get(), suspensions_[1].get(), suspensions_[2].get(), suspensions_[3].get()};
@@ -114,6 +120,9 @@ void Car::step(float dt) {
     brakeSystem_->step(dt, {controls.brake, controls.handBrake, speed_}, t);
     for (auto& s : suspensions_) s->step(dt);
     for (auto& t : tyres_) t->step(dt);
+    // … SteeringSystem, AutoBlip, AutoShifter, GearChanger (not ported), then:
+    drivetrain_->step(dt, {controls.gas, controls.clutch, speed_});
+    // AntirollBar, ABS, TC, … (not ported), CarColliderManager, then:
     setupManager_->step();
 }
 

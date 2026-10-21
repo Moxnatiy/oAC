@@ -94,13 +94,24 @@ int main(int argc, char** argv) {
     const auto keys = vfs::installedDlcKeys(vfs::appManifestFor(root));
     const auto data = vfs::CarData::open(root / "content" / "cars" / car, keys);
     const auto ci = carIni(data, "car.ini"), si = carIni(data, "suspensions.ini"), ti = carIni(data, "tyres.ini"),
-               di = carIni(data, "drivetrain.ini"), bi = carIni(data, "brakes.ini");
+               di = carIni(data, "drivetrain.ini"), bi = carIni(data, "brakes.ini"), ei = carIni(data, "engine.ini");
     const auto setupIni = carIni(data, "setup.ini");
-    if (!ci || !si || !ti || !di || !bi) {
+    if (!ci || !si || !ti || !di || !bi || !ei) {
         std::fprintf(stderr, "car data missing\n");
         return 1;
     }
-    physics::Car c(core, engine, trackSurfaces, {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr});
+    // A .lut of the car: Curve::loadEncrypted's text from data.acd, or a plain file.
+    const physics::CurveReader curves = [&data](const std::string& name) -> std::optional<config::Curve> {
+        const auto b = data.read(name);
+        if (!b) return std::nullopt;
+        const std::string text(b->begin(), b->end());
+        return data.fromArchive() ? config::Curve::parseDecrypted(text) : config::Curve::parseFile(text);
+    };
+    // The session's air temperature: race.ini [TEMPERATURE] AMBIENT=26 of the
+    // measured runs (log.txt prints it).
+    engine.ambientTemperature = 26.0f;
+    physics::Car c(core, engine, trackSurfaces,
+                   {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves});
     c.setupManager().carName = car;
     // The setup screen as the session loads (the original's player car in
     // the pits): only when the car has a setup.ini.
@@ -110,6 +121,9 @@ int main(int argc, char** argv) {
     // page; docs/research/03-car-at-rest.md). The handbrake is not on the
     // page: 0, not measured.
     c.controls.brake = 1.0f;
+    // The gear on the page is 1 (neutral) throughout; who selects it at
+    // session start is not read (Drivetrain::init leaves 0, reverse).
+    c.drivetrain().currentGear = 1;
     engine.addCar(&c);
     pit.M42 += 0.40f;
     c.place(pit);
@@ -164,6 +178,8 @@ int main(int argc, char** argv) {
         p.velocity[2] = v.z;
         p.fuel = static_cast<float>(c.fuel());
         p.brake = c.controls.brake;
+        p.gear = c.drivetrain().currentGear;                         // drivetrain.currentGear
+        p.rpms = static_cast<std::int32_t>(c.drivetrain().getEngineRPM()); // (int)getEngineRPM()
         p.gas = c.controls.gas;
         p.speedKmh = c.getSpeed() * 3.6f; // SharedMemoryWriter: Car::getSpeed() * 3.6f (__real@40666666)
         telemetry::ShmLogRecordHeader r{static_cast<std::int64_t>(t), static_cast<std::uint32_t>(sizeof p),

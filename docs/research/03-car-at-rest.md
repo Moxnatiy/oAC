@@ -42,10 +42,11 @@ After the steer link's toe and the setup at session start (below):
 | `tyreContactPoint` y, m | | 5.06027 / 5.06026 / 5.05833 / 5.05833 | 5.06026 / 5.06025 / 5.05833 / 5.05832 | ≤ 1e-5 | |
 | `tyreContactPoint` x, z | | | | +0.003 / +0.006 on every wheel | |
 | `wheelSlip` front | | 0.00388 / 0.00371 | 0.00397 / 0.00399 | | |
-| `wheelSlip` rear | | 0.0343 / 0.0346 | 0.0319 / 0.0320 | | |
+| `wheelSlip` rear | | 0.0343 / 0.0346 | 0.0325 / 0.0325 | | |
 | `wheelAngularSpeed` front | | 0 (locked, sd 0) | **0 (locked, sd 0)** — with the brakes; before them sd 0.009 | | |
-| `wheelAngularSpeed` rear | | sd 0.0023 | 0 — the drivetrain | | |
-| `brake`, `gas`, `clutch`, `gear` (inputs) | 1, 0, 0, 1 on every step | 1, 0, 0, 1 | 1, 0 (ours: inputs set by the probe) | | |
+| `wheelAngularSpeed` rear | sd 0.0022 / 0.0023, **0 on 4430 of 6643 steps** | sd 0.0022 / 0.0024, **0 on 4443 of 6666** | sd 0.0026 / 0.0028, **0 on 4444 of 6666** — with the drivetrain | | |
+| `rpms` | 849–852 | mean 850.10, sd 0.34, 850–852 | mean 850.14, sd 0.43, 849–852 | | |
+| `brake`, `gas`, `clutch`, `gear` (inputs) | 1, 0, 0, 1 on every step | 1, 0, 0, 1 | 1, 0, 0, 1 (set by the probe as measured) | | |
 | `wheelsPressure` | | 26.0014 / 26.0014 / 26.005 / 26.005 | 25 / 25 / 26 / 26 | the thermal model | |
 
 `suspensionTravel` is the page's: the suspension's `travel` minus
@@ -59,8 +60,9 @@ front and 0.0033 at the rear, and the rear toe ±0.00006 rad against the
 original's ±0.0022.
 
 Our own engine is bit-reproducible: two runs of `rest_probe` give identical
-logs (sha256 `fe3fe82f97ce48c0…`, with the brakes; the table's other rows are
-from this run too, unchanged by the brakes within the spread).
+logs (sha256 `df00769d01c3845a…`, with the brakes, the drivetrain and the
+engine; the loads, camber, travel rows did not move outside the spread with
+them).
 
 ## What it says
 
@@ -72,17 +74,36 @@ from this run too, unchanged by the brakes within the spread).
 * **The contact height matches** to 1e-5 m; x and z are offset by the same
   amount on every wheel: the car is placed differently (our stand-in for
   `forcePosition`), not shaped differently.
-* **The jitter is half the original's** (sd 1.9–2.5 N against 2.9–4.3 N), and
-  the brakes did not change that. What ours still lacks at rest: the
-  drivetrain on the rear wheels (the engine idles at ~850 rpm in the
-  original), the thermal model. Not established which is the source.
+* **The jitter is half the original's** (sd 1.9–2.6 N against 2.9–4.3 N), and
+  neither the brakes nor the drivetrain changed that. What ours still lacks
+  at rest: the thermal model, the engine's reaction on the body (none for
+  this car: `torqueModeEx` original), anything else not ported. Not
+  established which is the source.
 * **The brakes**: with `BrakeSystem` ported and the measured input `brake = 1`,
   the front wheels lock exactly as in the original (ω = 0 on every step):
   `brakePower · 1 · 1 · 0.72` = 1728 N·m on each front wheel (each gets the
-  whole front share) holds them through `updateLockedState`. The rear, driven, wheels are never
-  locked (`updateLockedState` unlocks a driven wheel); their speed comes from
-  `Drivetrain::step`, not ported, so ours stay at 0 while the original's move
-  (sd 0.0023 rad/s). That also leaves the rear `wheelSlip` 7 % low.
+  whole front share) holds them through `updateLockedState`.
+* **The rear wheels and the drivetrain**: a driven tyre is unlocked at the
+  start of every `Tyre::step` and locked again when its ω changes sign at
+  low speed; when both driven tyres end up locked, `Drivetrain::step2WD`
+  compares the brake torques with the engine's torque through the gearbox
+  (0 in neutral) and, with the clutch open, sets the shafts to 0. Otherwise
+  the shafts take the tyres' feedback torques over the drivetrain's inertia
+  (both output shafts plus the gearbox's `drive` element). The signature in
+  the original — ω exactly 0 on two thirds of the steps, on both wheels at
+  once — is reproduced to one step in 6666 (4444 against 4443). The spread
+  of the non-zero steps is 15 % wider in ours; the rear `wheelSlip` is 5 %
+  low. Not established which input differs (the tyre's feedback torque at
+  rest is the candidate: rolling resistance, `localMX`).
+* **The engine at idle**: neutral, clutch open, gas 0. Below `MINIMUM` (850)
+  the engine gives at least 15 N·m; above it only the coast term `(rpm −
+  850) · coast1 · air` drags it back (`coast1 = −60 / 7650` from `[COAST_REF]`,
+  `air = (1.2922 − 0.0041 · 26) · 0.8263`), so the rpm saws just above 850:
+  mean 850.14 against the original's 850.10, the same 849–852 range. The
+  engine starts from 0 rpm in ours (Drivetrain::init) and reaches idle within
+  the first second; the original's start is not measured (its log starts
+  settled), and who selects neutral at session start is not read (the probe
+  sets gear 1, as measured).
 * **Pressure**: the setup writes the front `pressureStatic` back to 26 over
   the compound's 25 (as the original logs), but the page shows
   `pressureDynamic = (coreTemp − 26) · pressureTemperatureGain +

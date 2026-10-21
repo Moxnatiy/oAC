@@ -633,6 +633,216 @@ Measured input at rest: the original's page has `brake = 1`, `gas = 0`,
 `clutch = 0`, `gear = 1` (neutral), `steerAngle = 0` on every step of both rest
 runs — who sets `controls.brake` in the pits is not read yet.
 
+## `Drivetrain` (0x648) — in **double**
+
+Layout (acs.pdb), the fields the step uses: `finalRatio` 0x4 (float); six
+`GearElement` (0x18: `velocity`, `inertia`, `oldVelocity`, all double):
+`engine` 0x8, `drive` 0x20, `outShaftL` 0x38, `outShaftR` 0x50, `outShaftLF`
+0x68, `outShaftRF` 0x80; `gears` 0x98 (`SGearRatio`: double `ratio`, name);
+`rootVelocity` 0xb0; `clutchOpenState` 0xb8; `ratio` 0xc0 (double);
+`diffPowerRamp`, `diffCoastRamp`, `diffPreLoad` 0xc8–0xd0; `diffType` 0xd4
+(`LSD` 0, `Spool` 1); `cutOff` 0xd8; `acEngine` 0xe0 (`Engine`);
+`clutchMaxTorque` 0x4d0 (double); `totalTorque` 0x4d8; `awdFrontShare` 0x4dc;
+the AWD `DifferentialSetting`s 0x4e0–0x500; `currentClutchTorque` 0x538; `car`
+0x578; `tractionType` 0x580 (`RWD` 0, `FWD` 1, `AWD` 2, `AWD_NEW` 3);
+`currentGear` 0x584; `lastRatio` 0x588; `tyreLeft`, `tyreRight` 0x590, 0x598;
+`gearRequest` 0x5a0; `gearUpTime`, `gearDnTime`, `autoCutOffTime`,
+`validShiftRPMWindow`, `controlsWindowGain` 0x5c0–0x5e0;
+`wheelTorqueGenerators` 0x5e8; `controllers` 0x620; `clutchInertia` 0x640;
+`locClutch` 0x644.
+
+**Constructor** (0x14026d870): every element 0, `finalRatio 1`, `diffType LSD`,
+`awdFrontShare 0.1`, `gearRequest.timeout 200`, `requestedGear −1`,
+`downshiftProtection.lockN true`, `clutchInertia 1.0`, `locClutch 1.0`.
+
+**`init(car)`** (0x140266dc0): `Engine::init`; `lockCounter[]`, `totalTorque`,
+`rootVelocity` 0, `clutchOpenState false`, `ratio 12`, `diffPowerRamp 0.7`,
+`diffCoastRamp 0.2`, `diffPreLoad 0`, `gearUpTime 0.1f`, `gearDnTime 0.15f`,
+`awdFrontShare 0.3`, `engine.inertia = drive.inertia = 0.01f`, `tractionType
+RWD`, `currentGear 0`, `finalRatio 4`, tyreLeft/Right = tyres 2, 3, **their
+`outShaft` inertias = the tyres' `data.angularInertia` now** (the compound of
+`Tyre::init`, 0 — a later compound change does not reach them), `cutOff 0`,
+`lastRatio −1`; `loadINI(data dir)`; KERS / ERS torque generators;
+`initControllers`.
+
+**`loadINI`** (0x140267440), drivetrain.ini: `[HEADER] VERSION`; `[DAMAGE]
+RPM_WINDOW_K` → `damageRpmWindow` (VERSION > 1); gears `addGear("R",
+GEAR_R)`, `addGear("N", 0)`, then `GEAR_1 … GEAR_<COUNT>` (so index 0 is R, 1
+is N); `[GEARS] FINAL`; `[DIFFERENTIAL] POWER`, `COAST`, and when both ≥ 1:
+`diffType = Spool` (`Activating differential spool code`); `PRELOAD`;
+`[TRACTION] TYPE` FWD (tyres 0, 1 driven, their inertias) / RWD (tyres 2, 3
+driven) / AWD (`[AWD] FRONT_SHARE · 0.01`, the three differentials,
+`CENTRE_…`, all four shafts) / `[AWD2]` → AWD_NEW (…); none → `ERROR:
+TRACTION TYPE NOT FOUND`; `[GEARBOX] CHANGE_UP_TIME`, `CHANGE_DN_TIME` (·
+0.001f; 0 → 0.1, 0.15), `AUTO_CUTOFF_TIME` (· 0.001 double),
+`SUPPORTS_SHIFTER`, `[DOWNSHIFT_PROTECTION]` (when no shifter), `[CLUTCH]
+MAX_TORQUE` (0 → 450), `VALID_SHIFT_RPM_WINDOW` (0 → 500),
+`CONTROLS_WINDOW_GAIN`, **`[GEARBOX] INERTIA` → `clutchInertia` and
+`drive.inertia`** (only when non-zero).
+
+**`step(dt)`** (0x14026b130): the four output shafts' `oldVelocity =
+velocity`; `locClutch = powf(controls.clutch, 1.5f)`; `currentClutchTorque =
+0`; `stepControllers`; RWD/FWD → `step2WD`, AWD → `step4WD`, AWD_NEW →
+`step4WD_new`.
+
+**`step2WD(dt)`** (0x1402694e0), from the disassembly (`dt` widened to double
+where it meets a double):
+
+```
+gear request: a pending up/down past its timeout → currentGear = requestedGear; else timeAccumulator += dt
+ratio = (double)finalRatio · gears[currentGear].ratio
+engine.inertia = (double)acEngine.inertia
+each wheel torque generator: t = gen() · 0.5f, added to both tyres' feedbackTorque
+lastRatio != ratio → reallignSpeeds(dt); lastRatio = ratio
+gas = cutOff > 0 ? (cutOff -= dt, 0) : controls.gas
+Engine::step({gas, 0, 0, rpm = (float)engine.velocity · 0.15915507f · 60}, dt)
+clutchOpenState = locClutch < 1 ? true
+                : engine.velocity == 0 ? rootVelocity != 0
+                : |rootVelocity / engine.velocity − 1| >= 0.1
+I = ratio == 0 ? engine.inertia
+  : (outL.inertia + drive.inertia + outR.inertia [+ LF + RF for AWD]) / |ratio²| + clutchInertia + engine.inertia
+Iw = getInertiaFromWheels()        (ratio 0: outL + drive + outR; else |ratio²|·(clutchInertia [+ engine.inertia when closed]) + drive + outL + outR)
+fb = (double)(tyreRight.feedbackTorque + tyreLeft.feedbackTorque)      (float sum)
+clutch open:
+    c = (engine.v − root) / (|engine.v − root| + 4.0) · (double)locClutch · clutchMaxTorque
+    currentClutchTorque = (float)(−c)
+    ratio 0:  engine.v += outTorque / engine.inertia · dt; root = engine.v
+              d = fb / Iw · dt; drive.v += d; outR.v += d; outL.v += d
+    else:     engine.v += (−c + outTorque) / engine.inertia · dt
+              r = dt · (c / (I − engine.inertia)); root += r; accelerateDrivetrainBlock(r / ratio, true)
+              d = dt · (fb / Iw); root += d · ratio; drive.v += d; outR.v += d; outL.v += d
+clutch closed:
+    ratio 0:  root += outTorque / I · dt; d = fb / Iw · dt; drive.v += d; outR.v, outL.v += d
+    else:     r = dt · (outTorque / I); root += r; accelerateDrivetrainBlock(r / ratio, true)
+              d = dt · (fb / Iw); root += d · ratio; drive.v += d; outR.v, outL.v += d
+(AWD: d · 0.5 · 2 into the front shafts as well)
+LSD: T = (double)locClutch · outTorque, or −(−c) = c when the clutch torque is non-zero
+     T = T > 0 ? |ratio| · (powerRamp · T) : |(|ratio| · (coastRamp · T))|;  T += preload
+     s = −((L − R) / (|L − R| + 0.01f) · T)
+     if |L − drive.v| >= 0.1f or |(double)(fbR − fbL)| > T:
+         L += dt · (s / outL.inertia · 0.5);  R −= the same
+         k = dt · ((double)(fbR − fbL) / outR.inertia · 0.5);  L −= k;  R += k
+     else L = R = drive.v
+Spool: L = R = drive.v
+both driven tyres isLocked:
+     if |(|ratio| · outTorque)| > (double)(Σ absOverride·brakeTorque + handBrakeTorque, float) or speed > 1.0f:
+         both tyres isLocked = false
+     else if clutchOpenState: root = drive.v = outL.v = outR.v = 0
+tyres present and not AWD_NEW: clutch closed → engine.v = root;
+     |drive.v − root / ratio| > 0.5 → "NOT GOOD, WE ARE STUFFED %f expected %f";
+     tyreLeft.angularVelocity = (float)outL.v; tyreRight = (float)outR.v; stepRotationMatrix both
+totalTorque = ratio == 0 ? |(float)outTorque · locClutch|
+            : |(|(float)ratio| · ((float)outTorque · locClutch)) − (fbL + fbR)|
+T = (float)((double)locClutch · outTorque · gears[currentGear].ratio)
+rear suspension AXLE (suspensionTypeR == 2): body.addLocalTorque((0, 0, T · axleTorqueReaction));
+     rigidAxle.addLocalTorque((0, 0, −(T · k))); torqueModeEx == reactionTorques: (−T, 0, 0) into the
+     body (axleTorqueReaction == 0) or the axle
+else torqueModeEx == reactionTorques and neither driven tyre locked: for the two driven
+     wheels, body.addTorque(hub matrix row 1 · −T · 0.5)
+```
+
+Constants: 0.15915507f (0x1404f67d0), 60 (0x1404b4d30), 4.0 (0x1404c8108),
+0.1 (0x1404abb10), 0.01f and 0.1f as doubles (0x1404c7e98, 0x1404f67e0), 0.5
+(0x1404abb18), 2.0 (0x1404bb938). `torqueModeEx` is set to `original` in
+`Car::Car`; no other writer has been found.
+
+`accelerateDrivetrainBlock(a, useShare)` (0x1402664c0): `drive.v += a`; AWD:
+the share split (`awdFrontShare` or 0.5) · 2 into the front and rear shafts;
+else `outR.v += a`, `outL.v += a`. `reallignSpeeds` (0x140269100): ratio ≠ 0 →
+root = drive.v · ratio (locClutch ≤ 0.9f) or the inertia-weighted blend;
+`accelerateDrivetrainBlock((float)(root / ratio − drive.v), false)`; clutch
+closed → engine.v = root. `reset` (0x140269280): `clutchOpenState true`, every
+velocity 0, no gear request, `Engine::reset`. `getEngineRPM` = `(float)
+engine.velocity · 0.15915507f · 60`.
+
+**Measured at rest** (both rest runs): the rear, driven wheels' `angularVelocity`
+is exactly 0 on two thirds of the steps (4430 of 6643, 4443 of 6666), the two
+wheels on the same steps — the "both locked" branch zeroing them; otherwise
+up to ±0.016 rad/s.
+
+## `Engine` (0x3e8)
+
+Layout (acs.pdb): `data` 0x8 (`acEngineData`: `powerCurve`, `coastCurve`,
+`coast2` +0x100, `coast1` +0x104, `coast0` +0x108, `useCoastCurve`, `minimum`
++0x110, `limiter`, `limiterCycles`, `overlapFreq`, `overlapGain`,
+`overlapIdealRPM`), `status` 0x130 (`outTorque`, `externalCoastTorque` double,
+`turboBoost`, `isLimiterOn`), `coastTorqueMultiplier` 0x148, `limiterMultiplier`
+0x14c, `fuelPressure` 0x150, `bov`, `turbos`, `isEngineStallEnabled` 0x170,
+`starterTorque`, `rpmDamageThreshold`, `restrictor` 0x17c, `p2p`, the
+generators, `lastInput` 0x1dc (`SACEngineInput`: gasInput, carSpeed,
+altitude, rpm), `defaultEngineLimiter`, `inertia` 0x1f0, `limiterOn`,
+`electronicOverride` 0x1f8, the power/torque maxima, `throttleResponseCurve`,
+`…Max`, `…MaxRef`, `gasUsage`, `lifeLeft` 0x320, the damage fields,
+`bovThreshold`, `car`, `turboControllers`, `gasCoastOffset`,
+`gasCoastOffsetCurve`, `coastSettingsDefaultIndex`, `coastEntryRpm`.
+
+**Constructor** (0x1402852b0): `fuelPressure 1.0`, `isEngineStallEnabled
+false`, `starterTorque 20`, `inertia 1.0`, `electronicOverride 0`,
+`maxPowerW_Dynamic −1`, `throttleResponseCurveMaxRef 6000`, `bovThreshold 0.2`,
+the rest 0. **`init`** (0x140285e10): stall off, `limiterMultiplier =
+coastTorqueMultiplier = electronicOverride = 1`, `limiterOn 0`, `loadINI`,
+`reset` (`lifeLeft = 1000`, the turbos reset), `precalculatePowerAndTorque`,
+`restrictor = 0`.
+
+**`loadINI`** (0x140286100), engine.ini (prints `Loading engine file %S`,
+`VERSION=%d`): `[HEADER] POWER_CURVE` (a lut) → `powerCurve`; `[ENGINE_DATA]
+MINIMUM` (0 → 1000); `[HEADER] COAST_CURVE`: `FROM_COAST_REF` →
+`loadCoastSettings([COAST_REF])` (0x140285ea0: `RPM`, `TORQUE`,
+`NON_LINEARITY` = n; `coast1 = −(TORQUE / ((1 − n) · RPM − minimum))` (0 when
+the divisor is 0), `coast2 = TORQUE / (n · RPM)²` (0 when n · RPM is 0); prints
+`GENERATING COAST CURVE PARAMETERS…`, `COAST CURVE EXAMPLE`); other values: the
+`[COAST_DATA]` / `[COAST_CURVE]` paths (not read yet); `INERTIA`; `LIMITER` →
+`defaultEngineLimiter` and `data.limiter`; `LIMITER_HZ` → `limiterCycles =
+(1000 / hz) / 3` (integer; 0 → 50); `[COAST_SETTINGS]`; `[TURBO_n]`
+(`LAG_DN`, `LAG_UP`, `MAX_BOOST`, `REFERENCE_RPM`, `GAMMA`, `WASTEGATE`,
+`COCKPIT_ADJUSTABLE`); `[OVERLAP] FREQUENCY`, `GAIN`, `IDEAL_RPM`; the
+`throttle.lut` file → `throttleResponseCurve`; `rpmDamageThreshold =
+defaultEngineLimiter · 1.05f`, `rpmDamageK 10` when there is a limiter; `[DAMAGE]
+TURBO_BOOST_THRESHOLD`, `TURBO_DAMAGE_K`, `RPM_THRESHOLD`, `RPM_DAMAGE_K`; `[BOV]
+PRESSURE_THRESHOLD`; `ctrl_turbo<n>.ini`, `ctrl_wastegate<n>.ini`;
+`[PUSH_TO_PASS]`; `[THROTTLE_RESPONSE] RPM_REFERENCE`, `LUT`.
+
+**`step(input, dt)`** (0x1402880e0):
+
+```
+lastInput = input; lastInput.gasInput = getThrottleResponseGas(gas, rpm)
+p2p.enabled → stepP2P
+gasCoastOffset > 0: o = gasCoastOffset · clamp((rpm − minimum) / coastEntryRpm, 0, 1);
+                    gas = clamp((1 − o) · gas + o, 0, 1)
+limiter != 0 and limiter · limiterMultiplier < rpm → limiterOn = limiterCycles
+limiterOn > 0 → gas = 0, limiterOn −= 1
+lifeLeft <= 0 → fuelPressure = 0
+gas = electronicOverride · gas; gasUsage = gas
+P = powerCurve(rpm)
+C = coast1 != 0 ? (rpm − minimum) · coast1 : 0
+stepTurbos; turboBoost != 0 → P = P · (turboBoost + 1)
+coast2 != 0 → C −= (rpm − minimum)² · coast2 · sign(rpm)
+coast generators → C += Σ
+rpm <= minimum → C = 0, externalCoastTorque = 0
+bov, the turbo and rpm damage (· 0.003f · mechanicalDamageRate)
+air = PhysicsEngine::getAirDensity() · 0.82630974f   (getAirDensity = 1.2922f − 0.0041f · ambientTemperature)
+restrictor > 0 → air = max(0, air − restrictor · rpm · 1e-4f · gas)
+outTorque = (double)(((P − C) · gas + C) · air)
+fuelPressure > 0:
+    rpm >= minimum: overlapGain != 0 → outTorque += (double)((float)(sin(physicsTime · 0.001 ·
+                    overlapFreq · rpm · k) · 0.5 − 0.5) · |rpm − overlapIdealRPM| · overlapGain)
+    rpm < minimum:  stall disabled → outTorque = max(outTorque, 15.0)
+                    stall enabled → rpm · −0.01f, or starterTorque while GetAsyncKeyState(8)
+fuelPressure < 1 → outTorque = (outTorque − rpm · −0.01) · fuelPressure + rpm · −0.01
+torque generators → outTorque += Σ
+isLimiterOn = limiterOn != 0; non-finite → "!_finite(output->outTorque) : %f"
+electronicOverride = 1; maxPowerW_Dynamic = max(…, rpm · outTorque · 0.10472)
+```
+
+`getThrottleResponseGas(gas, rpm)` (0x140285b90): no throttle curves → gas;
+only `throttleResponseCurve` → `clamp(curve(gas · 100) · 0.01, 0, 1)`; both →
+the two clamped, blended by `clamp(rpm / throttleResponseCurveMaxRef, 0, 1)`.
+
+**At idle** (gas 0, neutral, clutch open): below `minimum` the torque is at
+least 15 N·m; above it, only the coast term (`(rpm − minimum) · coast1 ·
+air`, negative) — the rpm saws just above `minimum`. Measured: the original's
+`rpms` 849–852, mean 850.09 (lotus_elise_sc, `MINIMUM=850`).
+
 ## The steer link's toe: `Suspension::setSteerLengthOffset(offset)` (0x1402c3290)
 
 Called by the constructor after `attach()` (with `baseCarSteerPosition =
@@ -807,8 +1017,12 @@ Still open, in the order the comparison asks for them:
   construction);
 * `BrakeSystem`'s remaining paths: the DynamicController EBB and steer brake,
   `stepTemps` with `PERF_CURVE`; who sets `controls.brake = 1` in the pits;
-* `Drivetrain::step` (a driven wheel's speed: the original's rear wheels move,
-  sd 0.0023 rad/s, ours stay at 0);
+* the drivetrain's remaining paths: AWD / AWD_NEW (`step4WD`,
+  `step4WD_new`), the dynamic controllers, the gear changes and requests, the
+  AXLE / `reactionTorques` reaction torques and who sets `torqueModeEx`; who
+  selects neutral at session start; the engine's turbos, coast curve paths,
+  `[THROTTLE_RESPONSE]`, overlap noise (its `sin` constant), damage, stall,
+  `precalculatePowerAndTorque`;
 * the thermal model (`stepThermalModel`, `pressureDynamic`, grain, blister,
   flat spots) — the original's dynamic pressure rises 0.001–0.005 psi at rest,
   and only through it does the setup's `pressureStatic` reach the tyre's

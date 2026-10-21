@@ -43,7 +43,7 @@ int stats(const ShmLog& log, const char* field, double from) {
     const auto start = pages.front()->qpc;
     for (int i = 0; i < info->count; ++i) {
         double sum = 0, sum2 = 0, lo = std::numeric_limits<double>::infinity(), hi = -lo;
-        long long n = 0;
+        long long n = 0, zeros = 0;
         for (const auto* p : pages) {
             if (static_cast<double>(p->qpc - start) / freq < from) continue;
             const double v = fieldValue(p->bytes, *info, i);
@@ -51,13 +51,14 @@ int stats(const ShmLog& log, const char* field, double from) {
             sum2 += v * v;
             lo = v < lo ? v : lo;
             hi = v > hi ? v : hi;
+            if (v == 0.0) ++zeros;
             ++n;
         }
         if (n == 0) continue;
         const double mean = sum / static_cast<double>(n);
         const double var = sum2 / static_cast<double>(n) - mean * mean;
-        std::printf("  %-22s[%2d]  n %-6lld mean %-12.6g sd %-10.4g min %-12.6g max %-12.6g\n", info->name, i, n, mean,
-                    std::sqrt(var > 0 ? var : 0), lo, hi);
+        std::printf("  %-22s[%2d]  n %-6lld mean %-12.6g sd %-10.4g min %-12.6g max %-12.6g zeros %lld\n", info->name, i, n,
+                    mean, std::sqrt(var > 0 ? var : 0), lo, hi, zeros);
     }
     return 0;
 }

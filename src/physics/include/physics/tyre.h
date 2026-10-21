@@ -86,6 +86,10 @@ public:
     // TyreInputs (acs.pdb): what BrakeSystem::step writes.
     float& brakeTorque() { return brakeTorque_; }
     float& handBrakeTorque() { return handBrakeTorque_; }
+    // What Drivetrain::step reads and writes on a driven tyre.
+    TyreStatus& statusForDrivetrain() { return status_; }
+    float angularInertia() const { return angularInertia_; } // data.angularInertia
+    float absOverride() const { return absOverride_; }
 
     const TyreStatus& status() const { return status_; }
     const core::vec3f& contactPoint() const { return contactPoint_; }

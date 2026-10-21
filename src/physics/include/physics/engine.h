@@ -39,6 +39,15 @@ public:
     std::function<void(float)> trackStep;  // Track::step — not reversed yet
     std::function<void(float)> windStep;   // PhysicsEngine::stepWind — not reversed yet
 
+    // PhysicsEngine::ambientTemperature (+0x100): the session's air
+    // temperature (race.ini [TEMPERATURE] AMBIENT in the measured runs; who
+    // copies it in, and its value before that, is not read — the caller must
+    // set it; 0 here is only "unset").
+    float ambientTemperature = 0.0f;
+    // PhysicsEngine::getAirDensity (0x140263a60): 1.2922f (0x1404f5edc) −
+    // 0.0041f (0x1404f5ec8) · ambientTemperature.
+    float getAirDensity() const { return 1.2922f - ambientTemperature * 0.0041f; }
+
     double physicsTime() const { return physicsTime_; }
     double gameTime() const { return gameTime_; }
     std::uint32_t stepCounter() const { return stepCounter_; }
