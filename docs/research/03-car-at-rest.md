@@ -24,6 +24,48 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Thirteenth pass (2026-10-21): acs.exe's own components as the oracle
+
+`tools/ode_oracle` one level up (ops 4–6, oracle_case.h): Kunos's objects
+built in acs.pdb's layout with acs.exe's vtables (`RigidBodyODE` around each
+ODE body, `Suspension`, `AntirollBar`, a `PhysicsCore`, a `Car` buffer) and
+acs.exe's own functions run on them. On the respawn's first step, every one
+**identical bit for bit** to ours:
+
+| what | acs.exe's code run | case |
+|---|---|---|
+| the four suspensions' forces | `Suspension::step` 0x1402c3390 (it really ran: the body's 8820 N, the hubs' −2310/−2100 N) | `respawn_step0_suspensions` |
+| the anti-roll bars | `AntirollBar::step` 0x1402bb640 | `respawn_step0_antirollBars` |
+| a suspension's construction (hub placed, the five links' anchors, lengths, erp, cfm) | `Suspension::attach` 0x1402c0fb0, `setSteerLengthOffset` 0x1402c3290, `BallJointODE::setERPCFM` | `build_s0`, `build_s2` (front, rear) |
+| the body's and tank's masses | `Car::updateBodyMass` 0x140276c70 (from zeroed masses back to exactly ours) | `respawn_mass` |
+
+Read and equal, with no oracle needed: the tyres add nothing in the air
+(`Tyre::step`'s hub torque is `reactionTorques` only); `forcePosition`'s
+stop of the hubs (`SuspensionStrut::stop`, shared by `Suspension`: a tail
+jump to `hub->stop`); the creation order (body, tank, the tank's fixed joint
+in `initCarData` as (tank, body); then each suspension's hub and links);
+the tank's placement (`[FUELTANK] POSITION` as read); the fuel (exactly 30
+the whole session: no consumption without gas); the wind (`setWind` never
+called: no `Setting wind` in log.txt).
+
+Traps found on the way (written into the code and the notes):
+`PhysicsCore::createBumpJoint` (0x14039a0b0) is `xor eax, eax; ret` —
+folded with the CRT's `_wsetargv`, it creates **no** joint, so
+`Suspension::bumpStopJoint` is null and the car has 21 joints, as ours;
+`DistanceJointODE`, `FixedJointODE` and `BallJointODE` share one
+`setERPCFM` (0x1402cd5a0: `dJointSetBallParam` 13 / 8, each when > 0);
+`Suspension::Suspension` calls `rand()` for the damage direction (±1),
+which consumes the CRT's sequence — no effect until damage is ported.
+
+Sensitivity: one ulp of the spawn's height (±1, +2), like one ulp sideways
+(eleventh pass), leaves our step 0 identical. The remaining step-0
+difference (~1e-5 relative in the body's lengthwise velocity and its yaw
+rate) is therefore not a rounding of the placement, and every input above is
+exact. Left to check: the respawn's own functions (`Car::forceRotation`
+0x140270040, `Car::forcePosition` 0x14026fe10) through the oracle, and the
+assumption that the page's first all-zero-load packet is the first step after
+the respawn.
+
 ## Twelfth pass (2026-10-21): acs.exe's own ODE as the oracle
 
 The instrument: `tools/ode_oracle` (CLAUDE.md, "Tools") — acs.exe mapped in

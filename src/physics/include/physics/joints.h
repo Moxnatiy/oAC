@@ -25,6 +25,7 @@ public:
     // keeps its length while its ends move.
     void reseatLocal(const core::vec3f& localA, const core::vec3f& localB);
     float distance() const { return distance_; }
+    dJointID id() const { return id_; }
 
 private:
     dJointID id_ = nullptr;

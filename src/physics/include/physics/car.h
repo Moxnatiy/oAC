@@ -26,6 +26,7 @@
 #include "physics/suspension.h"
 #include "physics/tyre.h"
 
+#include <functional>
 #include <memory>
 
 namespace oac::physics {
@@ -80,7 +81,16 @@ public:
     RigidBody& body() { return *body_; }
     Suspension& suspension(int i) { return *suspensions_[i]; }
     Tyre& tyre(int i) { return *tyres_[i]; }
+    const AntirollBar& antirollBar(int i) const { return antirollBars_[i]; }
+    RigidBody& fuelTankBody() { return *fuelTankBody_; }
+
+    // An instrument, not behaviour: called before (after == false) and after
+    // each component group of stepComponents — "suspensions", "tyres",
+    // "steering", "drivetrain", "antirollBars" — for tools/ode_oracle.
+    std::function<void(const char* group, bool after)> stageHook;
     double fuel() const { return fuel_; }
+    const CarBodyMass& bodyMass() const { return mass_; }
+    float fuelKG() const { return fuelKG_; }
     PhysicsCore& core() { return core_; }
 
 private:

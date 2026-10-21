@@ -803,6 +803,28 @@ So the original's car starts at the ground under the pit node, its body
 origin `max(radius − baseY) + 0.01` m above it, level (`up = (0, 1, 0)`),
 every velocity zero, in neutral — not dropped.
 
+## Joints and the core: folded code
+
+* `PhysicsCore::createBumpJoint` (IPhysicsCore +0x30, 0x14039a0b0) is
+  `33 c0 c3` — `xor eax, eax; ret`, identical-code-folded with the CRT's
+  `_wsetargv`. `Suspension::attach` stores its null in `bumpStopJoint`
+  (0x90): no bump-stop joint exists. The bump stops are the forces of
+  `Suspension::step`.
+* `PhysicsCore::createDistanceJoint` (0x1402cc190): `dJointCreateDBall`,
+  `dJointAttach(body1, body2)`, anchors 1 and 2, `dJointGetDBallDistance`
+  kept in a `DistanceJointODE` (0x18: vtable, dJointID +0x8, distance +0x10).
+* `PhysicsCore::createFixedJoint` (0x1402cc2a0): `dJointCreateFixed`,
+  `dJointAttach(a, b)`, `dJointSetFixed`; a `FixedJointODE` (0x10). The fuel
+  tank's: `createFixedJoint(fuelTankBody, body)` (`initCarData`,
+  0x140273962).
+* `setERPCFM` of `DistanceJointODE`, `FixedJointODE` and `BallJointODE` is
+  one function (0x1402cd5a0): `dJointSetBallParam(j, 13 (ERP), erp)` when
+  erp > 0, `dJointSetBallParam(j, 8 (CFM), cfm)` when cfm > 0 — the Ball
+  setter on every joint type (the erp/cfm fields sit at the same offsets in
+  dxJointBall, DBall and Fixed).
+* `Suspension::stop` is `SuspensionStrut::stop` (0x1402c6b20, folded):
+  `hub->stop(…)` by a tail jump.
+
 ## `SteeringSystem` (0x40)
 
 Layout (acs.pdb): `linearRatio` 0x0 (float), `car` 0x8, `has4ws` 0x10,

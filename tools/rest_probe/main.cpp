@@ -29,6 +29,7 @@
 
 #include "../ode_oracle/oracle_case.h"
 #include "../ode_oracle/world_snapshot.h"
+#include "../ode_oracle/component_snapshot.h"
 
 #include <ode/openasetto.h>
 
@@ -60,6 +61,10 @@ std::optional<model::Kn5File> kn5(const fs::path& p) {
 
 std::string lcpCasePath;      // --lcp-case
 std::string worldCasePrefix;  // --world-case
+std::string componentCasePrefix, componentGroup = "suspensions"; // --component-case, --component-group
+std::string buildCasePrefix; // --build-case
+int buildIndex = 0;          // --build-index: which suspension (0..3)
+std::string massCasePath;    // --mass-case
 
 // The ODE LCP hook: writes the first LCP it sees as an oracle case (op 2,
 // dSolveLCP whole — tools/ode_oracle/oracle_case.h), then unhooks itself.
@@ -88,6 +93,7 @@ int main(int argc, char** argv) {
     // which makes the last of the settling slow — compare from 90 s on.
     double seconds = 120.0;
     float shift = 0.0f; // a world x and z offset of the start, m (to test how the rest depends on placement)
+    int ulpY = 0;       // --ulp-y n: the respawn's spawn height moved by n float steps (a sensitivity test)
     long between = 0;   // physics steps between the two spawns
     double respawn = 0.0; // seconds before a respawn; the log starts at the respawn (0: no respawn)
     for (int i = 1; i + 1 < argc; i += 2) {
@@ -99,10 +105,16 @@ int main(int argc, char** argv) {
         else if (a == "--out") out = argv[i + 1];
         else if (a == "--trace") trace = argv[i + 1];
         else if (a == "--shift") shift = static_cast<float>(std::atof(argv[i + 1]));
+        else if (a == "--ulp-y") ulpY = std::atoi(argv[i + 1]);
         else if (a == "--between") between = std::atol(argv[i + 1]);
         else if (a == "--respawn") respawn = std::atof(argv[i + 1]);
         else if (a == "--lcp-case") lcpCasePath = argv[i + 1];
         else if (a == "--world-case") worldCasePrefix = argv[i + 1];
+        else if (a == "--component-case") componentCasePrefix = argv[i + 1];
+        else if (a == "--component-group") componentGroup = argv[i + 1];
+        else if (a == "--build-case") buildCasePrefix = argv[i + 1];
+        else if (a == "--build-index") buildIndex = std::atoi(argv[i + 1]);
+        else if (a == "--mass-case") massCasePath = argv[i + 1];
     }
 
     physics::PhysicsCore core;
@@ -157,6 +169,20 @@ int main(int argc, char** argv) {
     // The session's air temperature: race.ini [TEMPERATURE] AMBIENT=26 of the
     // measured runs (log.txt prints it).
     engine.ambientTemperature = 26.0f;
+    // --build-case: one suspension's construction from attach on as an op-5
+    // case (<prefix>.case) and ours (<prefix>.ours).
+    if (!buildCasePrefix.empty()) {
+        physics::Suspension::constructionHook = [&core](physics::Suspension& s, bool after) {
+            if (s.index() != buildIndex) return;
+            if (!after) {
+                if (oracle::writeBlob(buildCasePrefix + ".case", oracle::suspensionBuildCase(core.world(), s)))
+                    std::printf("--build-case: suspension %d -> %s.case\n", buildIndex, buildCasePrefix.c_str());
+            } else {
+                oracle::writeBlob(buildCasePrefix + ".ours", oracle::suspensionBuildOurs(s));
+                physics::Suspension::constructionHook = nullptr;
+            }
+        };
+    }
     physics::Car c(core, engine, trackSurfaces,
                    {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves});
     c.setupManager().carName = car;
@@ -200,16 +226,39 @@ int main(int argc, char** argv) {
         }
         std::printf("goToSpawnPosition PIT\n");
         c.forceRotation({-pit.M31, -pit.M32, -pit.M33});
-        c.forcePosition({pit.M41 + shift, pit.M42, pit.M43 + shift}, true);
+        float y = pit.M42;
+        for (int u = 0; u < std::abs(ulpY); ++u) y = std::nextafter(y, ulpY > 0 ? 1e9f : -1e9f);
+        c.forcePosition({pit.M41 + shift, y, pit.M43 + shift}, true);
     }
 
     // --lcp-case: the first LCP of the logged steps (step 0: after the respawn
     // with --respawn) as a case for tools/ode_oracle — acs.exe's own solver on
     // our A and b.
     if (!lcpCasePath.empty()) dOpenAsettoSetLcpHook(captureLcp);
+    // --mass-case: the bodies' masses right before the logged steps against
+    // acs.exe's Car::updateBodyMass on the same car fields (op 6).
+    if (!massCasePath.empty() && oracle::writeBlob(massCasePath, oracle::bodyMassCase(core.world(), c)))
+        std::printf("--mass-case -> %s\n", massCasePath.c_str());
     // --world-case: the ODE world right before the first logged step's
     // dWorldStep as an op-3 case (<prefix>.case) and our result of that
     // step (<prefix>.ours) — acs.exe's own dWorldStep on our world.
+    // --component-case: one component group of the first logged step as an
+    // op-4 case (<prefix>.case) and our result of it (<prefix>.ours) —
+    // acs.exe's own Suspension::step / AntirollBar::step on our objects.
+    if (!componentCasePrefix.empty()) {
+        c.stageHook = [&c, &core](const char* group, bool after) {
+            if (componentGroup != group) return;
+            if (!after) {
+                oracle::Blob blob;
+                if (oracle::snapshotComponents(core.world(), 0.003f, c, componentGroup, blob) &&
+                    oracle::writeBlob(componentCasePrefix + ".case", blob))
+                    std::printf("--component-case: %s -> %s.case\n", group, componentCasePrefix.c_str());
+            } else {
+                oracle::writeBlob(componentCasePrefix + ".ours", oracle::componentsAfter(core.world(), c));
+                c.stageHook = nullptr;
+            }
+        };
+    }
     if (!worldCasePrefix.empty()) {
         core.beforeWorldStep = [](dWorldID w, float dt) {
             oracle::Blob c;

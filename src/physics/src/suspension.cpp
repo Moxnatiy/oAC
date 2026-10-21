@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace oac::physics {
 namespace {
@@ -135,10 +136,12 @@ Suspension::Suspension(PhysicsCore& core, RigidBody& carBody, const config::Ini&
     if (box.x * box.x + box.y * box.y + box.z * box.z == 0.0f) box = {0.2f, 0.6f, 0.6f};
     hub_->setMassBox(mass, box.x, box.y, box.z);
     basePosition_ = d.refPoint;
+    if (constructionHook) constructionHook(*this, false);
     attach(core);
     baseCarSteerPosition_ = dataRelToBody_.carSteer;
     setSteerLengthOffset(0.0f);
-    setERPCFM(0.3f, baseCFM_);
+    setERPCFM(0.3f, baseCFM_); // 0.3f at 0x1404ada54, every link (0x1402c0af0)
+    if (constructionHook) constructionHook(*this, true);
 }
 
 void Suspension::setSteerLengthOffset(float offset) {
@@ -191,6 +194,37 @@ void Suspension::setERPCFM(float erp, float cfm) {
 }
 
 void Suspension::addForceAtPos(const core::vec3f& f, const core::vec3f& p) { hub_->addForceAtPos(f, p); }
+
+std::vector<std::uint8_t> Suspension::acsImage() const {
+    // acs.pdb: ISuspension (vfptr 0x0, k 0x8, progressiveK 0xc, bumpStopRate
+    // 0x10, bumpStopProgressive 0x14, staticCamber 0x18, bumpStopUp 0x1c,
+    // bumpStopDn 0x20, rodLength 0x24, toeOUT_Linear 0x28, packerRange 0x2c,
+    // baseCFM 0x30); Suspension: carBody 0x38, hub 0x40 (pointers: left 0),
+    // basePosition 0x48, car 0x58, useActiveActuator 0x60 (false: not
+    // ported), joints 0x68, bumpStopJoint 0x90, dataRelToWheel 0x98,
+    // dataRelToBody 0x114 (SDWSuspensionData 0x7c, the same field order as
+    // ours), damper 0x190 (Damper 0x18, the same order), activeActuator
+    // 0x1a8, status 0x1c0, index 0x1c8, casterOffset 0x1cc, physicsEngine
+    // 0x1d0, steerLinkBaseLength 0x1d8, steerTorque 0x1dc,
+    // baseCarSteerPosition 0x1e0, steerAngle 0x1ec, damageData 0x1f0
+    // (damageAmount 0 — damage not ported), casterOffsetCache 0x20c.
+    static_assert(sizeof(SDWSuspensionData) == 0x7c && sizeof(Damper) == 0x18 && sizeof(core::vec3f) == 12);
+    std::vector<std::uint8_t> img(kAcsSize, 0);
+    auto put = [&img](std::size_t off, const void* p, std::size_t n) { std::memcpy(img.data() + off, p, n); };
+    const float isusp[] = {k_, progressiveK_, bumpStopRate_, bumpStopProgressive_, staticCamber_, bumpStopUp_,
+                           bumpStopDn_, rodLength_, toeOutLinear_, packerRange_, baseCFM_};
+    put(0x8, isusp, sizeof isusp);
+    put(0x48, &basePosition_, 12);
+    put(0x98, &dataRelToWheel_, 0x7c);
+    put(0x114, &dataRelToBody_, 0x7c);
+    put(0x190, &damper_, 0x18);
+    put(0x1c0, &status_, 8);
+    const std::int32_t idx = index_;
+    put(0x1c8, &idx, 4);
+    put(0x1d8, &steerLinkBaseLength_, 4);
+    put(0x1e0, &baseCarSteerPosition_, 12);
+    return img;
+}
 
 core::mat44f Suspension::getHubWorldMatrix() const {
     // createFromAxisAngle((0,0,1), staticCamber) * hub world (0x1402c4c50).

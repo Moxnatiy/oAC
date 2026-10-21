@@ -199,14 +199,27 @@ void Car::step(float dt) {
     // reversed parts in their order.
     Tyre* t[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
     brakeSystem_->step(dt, {controls.brake, controls.handBrake, speed_}, t);
+    auto stage = [this](const char* group, bool after) {
+        if (stageHook) stageHook(group, after);
+    };
+    stage("suspensions", false);
     for (auto& s : suspensions_) s->step(dt);
-    for (auto& t : tyres_) t->step(dt);
+    stage("suspensions", true);
+    stage("tyres", false);
+    for (auto& ty : tyres_) ty->step(dt);
+    stage("tyres", true);
     // HeaveSpring, DRS, AeroMap, Kers, ERS (not ported), then
     // SteeringSystem::step — the front steer links reseated every step.
+    stage("steering", false);
     steering_.step(finalSteerAngleSignal_, *suspensions_[0], *suspensions_[1]);
+    stage("steering", true);
     // AutoBlip, AutoShifter, GearChanger (not ported), then:
+    stage("drivetrain", false);
     drivetrain_->step(dt, {controls.gas, controls.clutch, speed_});
+    stage("drivetrain", true);
+    stage("antirollBars", false);
     for (auto& arb : antirollBars_) arb.step(dt);
+    stage("antirollBars", true);
     // ABS, TC, … (not ported), CarColliderManager, then:
     setupManager_->step();
 }

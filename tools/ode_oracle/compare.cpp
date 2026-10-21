@@ -137,6 +137,72 @@ int main(int argc, char** argv) {
             }
         }
         std::printf("world step: %zu bodies, %s\n", ours.arrays.size(), diff ? "differs" : "identical bit for bit");
+    } else if (in.op == kOpBodyMass) {
+        // Ours: the case's own body patches (arrays 2, 3); acs.exe's: its
+        // result's 0, 1. Word 0..2 of a patch: offset, count, flags.
+        const char* names[] = {"car body", "fuel tank"};
+        for (int a = 0; a < 2; ++a) {
+            const auto& x = in.arrays.at(2 + a).raw;
+            const auto& y = theirs.arrays.at(a).raw;
+            for (std::size_t w = 0; w < x.size() && w < y.size(); ++w) {
+                if (x[w] == y[w]) continue;
+                ++diff;
+                float fx, fy;
+                std::memcpy(&fx, &x[w], 4);
+                std::memcpy(&fy, &y[w], 4);
+                std::printf("  %s word %zu: ours %.9g (0x%08x)  acs.exe %.9g (0x%08x)\n", names[a], w, fx, x[w], fy, y[w]);
+            }
+        }
+        std::printf("body mass: %s\n", diff ? "differs" : "identical bit for bit");
+    } else if (in.op == kOpSuspensionBuild) {
+        Blob ours;
+        if (argc < 4 || !readBlob(argv[3], ours) || ours.arrays.size() != theirs.arrays.size()) {
+            std::fprintf(stderr, "op 5 needs our result: ode_oracle_cmp <case> <oracle result> <ours>\n");
+            return 1;
+        }
+        const char* names[] = {"car body", "hub", "suspension", "joint 0", "joint 1", "joint 2", "joint 3", "joint 4"};
+        for (std::size_t a = 0; a < ours.arrays.size(); ++a) {
+            const auto& x = ours.arrays[a].raw;
+            const auto& y = theirs.arrays[a].raw;
+            for (std::size_t w = 0; w < x.size() && w < y.size(); ++w) {
+                if (x[w] == y[w]) continue;
+                ++diff;
+                float fx, fy;
+                std::memcpy(&fx, &x[w], 4);
+                std::memcpy(&fy, &y[w], 4);
+                // Patches: word index within the patch (offset words included);
+                // the image: byte offset in acs.pdb's Suspension.
+                std::printf("  %s word %zu%s: ours %.9g (0x%08x)  acs.exe %.9g (0x%08x)\n", names[a], w,
+                            a == 2 ? (" (+0x" + std::to_string(w * 4) + " dec)").c_str() : "", fx, x[w], fy, y[w]);
+            }
+        }
+        std::printf("suspension build: %s\n", diff ? "differs" : "identical bit for bit");
+    } else if (in.op == kOpComponents) {
+        Blob ours;
+        if (argc < 4 || !readBlob(argv[3], ours) || ours.arrays.size() != theirs.arrays.size()) {
+            std::fprintf(stderr, "op 4 needs our result: ode_oracle_cmp <case> <oracle result> <ours>\n");
+            return 1;
+        }
+        const int nb = in.arrays.at(1).i()[0];
+        for (std::size_t a = 0; a < ours.arrays.size(); ++a) {
+            const auto& x = ours.arrays[a].raw;
+            const auto& y = theirs.arrays[a].raw;
+            if (x == y) continue;
+            const bool body = static_cast<int>(a) < nb;
+            const char* const forceNames[] = {"facc.x", "facc.y", "facc.z", "facc.w", "tacc.x", "tacc.y", "tacc.z", "tacc.w"};
+            for (std::size_t w = body ? 2 : 0; w < x.size() && w < y.size(); ++w) {
+                if (x[w] == y[w]) continue;
+                ++diff;
+                float fx, fy;
+                std::memcpy(&fx, &x[w], 4);
+                std::memcpy(&fy, &y[w], 4);
+                if (body)
+                    std::printf("  body %zu %s: ours %.9g  acs.exe %.9g  (%lld ulp)\n", a, forceNames[w - 2], fx, fy, ulps(x[w], y[w]));
+                else
+                    std::printf("  component %zu +0x%zx: ours %.9g (0x%08x)  acs.exe %.9g (0x%08x)\n", a - nb, w * 4, fx, x[w], fy, y[w]);
+            }
+        }
+        std::printf("components: %s\n", diff ? "differ" : "identical bit for bit");
     } else {
         std::fprintf(stderr, "unknown op %u\n", in.op);
         return 1;

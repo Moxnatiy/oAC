@@ -9,7 +9,10 @@
 #include "core/math.h"
 #include "physics/joints.h"
 
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <vector>
 
 namespace oac::physics {
 
@@ -54,6 +57,7 @@ public:
 
     const SuspensionStatus& status() const { return status_; }
     RigidBody& hub() { return *hub_; }
+    RigidBody& carBody() { return carBody_; }
     // ISuspension +0x98 stop (0x1402c6b20): hub->stop.
     void stop() { hub_->stop(); }
     // ISuspension +0x40 attach (0x1402c0fb0) again: the hub to the body's
@@ -77,6 +81,21 @@ public:
     SetupTargets setupTargets() {
         return {&bumpStopRate_, &k_, &progressiveK_, &rodLength_, &staticCamber_, &toeOutLinear_, &packerRange_, &damper_};
     }
+
+    // This object as acs.exe lays it out (acs.pdb `Suspension`, 0x210 bytes)
+    // with every pointer zero — for tools/ode_oracle, which runs acs.exe's
+    // own Suspension::step on it. Also the field-by-field map of ours onto
+    // the original's.
+    static constexpr std::size_t kAcsSize = 0x210;
+    std::vector<std::uint8_t> acsImage() const;
+    // The five links' ODE joints (joints[0..4]) — for the oracle.
+    dJointID jointId(int i) const { return joints_[i] ? joints_[i]->id() : nullptr; }
+
+    // An instrument, not behaviour: called in the constructor right before
+    // attach (after == false; basePosition set, no joints yet) and at its
+    // end (after == true) — tools/ode_oracle runs acs.exe's own attach and
+    // setSteerLengthOffset on the first and compares with the second.
+    static inline std::function<void(Suspension&, bool after)> constructionHook;
 
 private:
     void loadINI(const config::Ini& ini, int index); // 0x1402c1d90

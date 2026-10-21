@@ -39,6 +39,45 @@
 //   out: per body a patch of [0xc0, 0x150) (pos, R, q, lvel, avel, facc,
 //        tacc after the step)
 //   A patch is a u32 array: repeated [byte offset, word count, words…].
+//
+// op 4, COMPONENTS — acs.exe's own component steps on Kunos objects built
+//   in acs.pdb's layout. The world is rebuilt as in op 3 (arrays 0.. as op
+//   3's in), every body wrapped in a RigidBodyODE (acs.exe's vtable
+//   0x1405009c0, dxBody* at +8), then the components:
+//   in:  op 3's in, then i32[component count], then per component
+//        i32[kind, call, a, b, c] and its image (u32 words of the object's
+//        bytes, pointers zero). kind 1 Suspension (vtable 0x1404ff870;
+//        a = car body, b = hub: their wrappers go to +0x38, +0x40); kind 2
+//        AntirollBar (a = car body → +0x0; b, c = the components whose
+//        objects go to hubs +0x8, +0x10). Components with call != 0 are
+//        stepped in the listed order: Suspension::step 0x1402c3390,
+//        AntirollBar::step 0x1402bb640, each (this, dt).
+//   out: per body a patch of [0x130, 0x150) (facc, tacc), then per component
+//        its image after (pointers zeroed)
+//
+// op 5, SUSPENSION BUILD — what Suspension::Suspension does from `attach`
+//   on (0x1402c0ab8..0x1402c0b0b), with acs.exe's own code: attach
+//   (0x1402c0fb0: the hub placed, the five links created through a
+//   PhysicsCore — vtable 0x140500600, world at +0x8 — reached through a
+//   PhysicsEngine whose core is at +0x190), then baseCarSteerPosition (0x1e0)
+//   = dataRelToBody.carSteer (0x15c), setSteerLengthOffset(0.0f)
+//   (0x1402c3290), then every link's setERPCFM(0.3f, baseCFM) (IJoint +0x8).
+//   in:  world f32[6] as op 3; i32[2, 0]; the car body's patch, the hub's
+//        patch (as op 3); the suspension image right before attach
+//   out: car body and hub as kBodyOut patches; the suspension image after
+//        (pointers zeroed); joints[0..4] as kDBallIn patches
+//
+// op 6, BODY MASS — acs.exe's Car::updateBodyMass (0x140276c70) on a Car
+//   buffer laid out per acs.pdb: body 0x118, fuelTankBody 0x120, ksPhysics
+//   0x138 (a PhysicsEngine with physicsTime at +0x20), mass 0x1e0,
+//   suspensions 0x2c88 (a vector of 4 Suspension objects whose hub is the
+//   body given), bodyInertia 0x3d9c, explicitInertia 0x3da8, fuel 0x3db8
+//   (double), lastBodyMassUpdateTime 0x3dd8 (−1e8, so it runs), ballastKG
+//   0x3e30 (0), fuelKG 0x3e94.
+//   in:  op 3's world with the bodies [car body, fuel tank, hub 0..3] and no
+//        joints; f32[mass, bodyInertia xyz, explicitInertia xyz, fuelKG];
+//        f32[fuel as a double's two words]
+//   out: the car body's and the tank's kBodyIn patches after
 
 #include <cstdint>
 #include <cstdio>
@@ -52,6 +91,10 @@ constexpr char kMagic[9] = "OACORCL2";
 constexpr std::uint32_t kOpLdlt = 1;
 constexpr std::uint32_t kOpLcp = 2;
 constexpr std::uint32_t kOpWorldStep = 3;
+constexpr std::uint32_t kOpComponents = 4;
+constexpr std::uint32_t kOpSuspensionBuild = 5;
+constexpr std::uint32_t kOpBodyMass = 6;
+constexpr std::int32_t kCompSuspension = 1, kCompAntirollBar = 2;
 
 // The ranges copied per object for op 3 (byte offsets in ODE 0.13.1's
 // structs; pointers are never copied).
@@ -62,6 +105,8 @@ struct Range {
 constexpr Range kBodyIn[] = {{0x38, 0x3c}, {0x48, 0x160}, {0x1a0, 0x1b4}};
 // dxBody after the step: pos, R, q, lvel, avel, facc, tacc.
 constexpr Range kBodyOut[] = {{0xc0, 0x150}};
+// dxBody's accumulated force and torque (op 4's output).
+constexpr Range kBodyForces[] = {{0x130, 0x150}};
 // dxJoint flags; dxJointDBall anchor1, anchor2, erp, cfm, targetDistance.
 constexpr Range kDBallIn[] = {{0x30, 0x34}, {0x88, 0xb4}};
 // dxJoint flags; dxJointFixed qrel, offset, erp, cfm.
@@ -98,6 +143,13 @@ struct Blob {
     std::uint32_t op = 0;
     std::vector<Array> arrays;
 };
+
+inline Array bytesArray(const std::vector<std::uint8_t>& bytes) {
+    Array a;
+    a.raw.resize((bytes.size() + 3) / 4, 0);
+    if (!bytes.empty()) std::memcpy(a.raw.data(), bytes.data(), bytes.size());
+    return a;
+}
 
 template <std::size_t N>
 Array makePatch(const void* object, const Range (&ranges)[N]) {

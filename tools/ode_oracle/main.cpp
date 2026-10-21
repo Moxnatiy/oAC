@@ -128,33 +128,238 @@ constexpr std::uintptr_t kInitODE2 = 0x140340bc0, kWorldCreate = 0x1403401f0, kW
                          kJointAttach = 0x14033fe20;
 constexpr int kTypeFixed = 7, kTypeDBall = 15; // dJointType (common.h): dJointTypeFixed, dJointTypeDBall
 
-Blob runWorldStep(Blob& in) {
+// Op 3's world rebuilt with acs.exe's own ODE; `k` returns the index of the
+// first array after the world's.
+struct World {
+    void* world = nullptr;
+    std::vector<void*> bodies;
+    float dt = 0;
+};
+
+World buildWorld(Blob& in, std::size_t& k) {
     reinterpret_cast<int (*)(unsigned)>(at(kInitODE2))(0);
     const float* wp = in.arrays.at(0).f();
-    void* world = reinterpret_cast<void* (*)()>(at(kWorldCreate))();
-    reinterpret_cast<void (*)(void*, float, float, float)>(at(kWorldSetGravity))(world, wp[0], wp[1], wp[2]);
-    reinterpret_cast<void (*)(void*, float)>(at(kWorldSetERP))(world, wp[3]);
-    reinterpret_cast<void (*)(void*, float)>(at(kWorldSetCFM))(world, wp[4]);
+    World w;
+    w.dt = wp[5];
+    w.world = reinterpret_cast<void* (*)()>(at(kWorldCreate))();
+    reinterpret_cast<void (*)(void*, float, float, float)>(at(kWorldSetGravity))(w.world, wp[0], wp[1], wp[2]);
+    reinterpret_cast<void (*)(void*, float)>(at(kWorldSetERP))(w.world, wp[3]);
+    reinterpret_cast<void (*)(void*, float)>(at(kWorldSetCFM))(w.world, wp[4]);
     const int nb = in.arrays.at(1).i()[0], nj = in.arrays.at(1).i()[1];
-    std::vector<void*> bodies;
-    std::size_t k = 2;
+    k = 2;
     for (int i = 0; i < nb; ++i) {
-        void* b = reinterpret_cast<void* (*)(void*)>(at(kBodyCreate))(world);
+        void* b = reinterpret_cast<void* (*)(void*)>(at(kBodyCreate))(w.world);
         applyPatch(b, in.arrays.at(k++));
-        bodies.push_back(b);
+        w.bodies.push_back(b);
     }
     for (int i = 0; i < nj; ++i) {
         const std::int32_t* head = in.arrays.at(k++).i();
         const std::uintptr_t create = head[0] == kTypeDBall ? kJointCreateDBall : kJointCreateFixed;
-        void* j = reinterpret_cast<void* (*)(void*, void*)>(at(create))(world, nullptr);
-        reinterpret_cast<void (*)(void*, void*, void*)>(at(kJointAttach))(j, head[1] < 0 ? nullptr : bodies[head[1]],
-                                                                         head[2] < 0 ? nullptr : bodies[head[2]]);
+        void* j = reinterpret_cast<void* (*)(void*, void*)>(at(create))(w.world, nullptr);
+        reinterpret_cast<void (*)(void*, void*, void*)>(at(kJointAttach))(j, head[1] < 0 ? nullptr : w.bodies[head[1]],
+                                                                         head[2] < 0 ? nullptr : w.bodies[head[2]]);
         applyPatch(j, in.arrays.at(k++));
     }
-    reinterpret_cast<int (*)(void*, float)>(at(kWorldStep))(world, wp[5]);
+    return w;
+}
+
+Blob runWorldStep(Blob& in) {
+    std::size_t k = 0;
+    World w = buildWorld(in, k);
+    void* world = w.world;
+    std::vector<void*>& bodies = w.bodies;
+    reinterpret_cast<int (*)(void*, float)>(at(kWorldStep))(world, w.dt);
     Blob out;
     out.op = kOpWorldStep;
     for (void* b : bodies) out.arrays.push_back(makePatch(b, kBodyOut));
+    return out;
+}
+
+// Kunos's objects (acs.pdb layouts and acs.exe's vtables).
+constexpr std::uintptr_t kVtableRigidBodyODE = 0x1405009c0, kVtableSuspension = 0x1404ff870;
+constexpr std::size_t kRigidBodyODESize = 0x48; // vfptr, id 0x8, geoms 0x10, core 0x28, collisionMeshes 0x30
+constexpr std::uintptr_t kSuspensionStep = 0x1402c3390, kAntirollBarStep = 0x1402bb640;
+
+Blob runComponents(Blob& in) {
+    std::size_t k = 0;
+    World w = buildWorld(in, k);
+    // A RigidBodyODE per body: its vtable and the dxBody; vectors and core
+    // stay zero (empty, unused by the methods the steps call).
+    std::vector<std::vector<std::uint64_t>> wrappers;
+    for (void* b : w.bodies) {
+        std::vector<std::uint64_t> obj(kRigidBodyODESize / 8, 0);
+        obj[0] = at(kVtableRigidBodyODE);
+        obj[1] = reinterpret_cast<std::uint64_t>(b);
+        wrappers.push_back(std::move(obj));
+    }
+    auto wrapper = [&wrappers](std::int32_t i) { return reinterpret_cast<std::uint64_t>(wrappers.at(i).data()); };
+    const int nc = in.arrays.at(k++).value();
+    struct Comp {
+        std::int32_t kind, call, a, b, c;
+        std::vector<std::uint64_t> obj; // 8-aligned storage
+        std::size_t bytes;
+    };
+    std::vector<Comp> comps;
+    for (int i = 0; i < nc; ++i) {
+        const std::int32_t* h = in.arrays.at(k++).i();
+        const Array& img = in.arrays.at(k++);
+        Comp c{h[0], h[1], h[2], h[3], h[4], {}, img.raw.size() * 4};
+        c.obj.assign((c.bytes + 7) / 8, 0);
+        std::memcpy(c.obj.data(), img.raw.data(), c.bytes);
+        comps.push_back(std::move(c));
+    }
+    auto bytes = [](Comp& c) { return reinterpret_cast<unsigned char*>(c.obj.data()); };
+    auto put64 = [](unsigned char* p, std::size_t off, std::uint64_t v) { std::memcpy(p + off, &v, 8); };
+    for (auto& c : comps) {
+        if (c.kind == kCompSuspension) {
+            put64(bytes(c), 0x0, at(kVtableSuspension));
+            put64(bytes(c), 0x38, wrapper(c.a));
+            put64(bytes(c), 0x40, wrapper(c.b));
+        }
+    }
+    for (auto& c : comps) {
+        if (c.kind == kCompAntirollBar) {
+            put64(bytes(c), 0x0, wrapper(c.a));
+            put64(bytes(c), 0x8, reinterpret_cast<std::uint64_t>(bytes(comps.at(c.b))));
+            put64(bytes(c), 0x10, reinterpret_cast<std::uint64_t>(bytes(comps.at(c.c))));
+        }
+    }
+    for (auto& c : comps) {
+        if (!c.call) continue;
+        const std::uintptr_t fn = c.kind == kCompSuspension ? kSuspensionStep : kAntirollBarStep;
+        reinterpret_cast<void (*)(void*, float)>(at(fn))(bytes(c), w.dt);
+    }
+    Blob out;
+    out.op = kOpComponents;
+    for (void* b : w.bodies) out.arrays.push_back(makePatch(b, kBodyForces));
+    for (auto& c : comps) {
+        // Pointers back to zero, as our images have them.
+        if (c.kind == kCompSuspension) {
+            put64(bytes(c), 0x0, 0);
+            put64(bytes(c), 0x38, 0);
+            put64(bytes(c), 0x40, 0);
+        } else {
+            put64(bytes(c), 0x0, 0);
+            put64(bytes(c), 0x8, 0);
+            put64(bytes(c), 0x10, 0);
+        }
+        std::vector<std::uint8_t> v(bytes(c), bytes(c) + c.bytes);
+        out.arrays.push_back(bytesArray(v));
+    }
+    return out;
+}
+
+constexpr std::uintptr_t kVtablePhysicsCore = 0x140500600;
+constexpr std::size_t kPhysicsCoreSize = 0xa8, kPhysicsEngineCoreOffset = 0x190;
+constexpr std::uintptr_t kSuspensionAttach = 0x1402c0fb0, kSuspensionSetSteerLengthOffset = 0x1402c3290;
+
+Blob runSuspensionBuild(Blob& in) {
+    std::size_t k = 0;
+    World w = buildWorld(in, k);
+    std::vector<std::vector<std::uint64_t>> wrappers;
+    for (void* b : w.bodies) {
+        std::vector<std::uint64_t> obj(kRigidBodyODESize / 8, 0);
+        obj[0] = at(kVtableRigidBodyODE);
+        obj[1] = reinterpret_cast<std::uint64_t>(b);
+        wrappers.push_back(std::move(obj));
+    }
+    // A PhysicsCore with acs.exe's vtable and the world; a PhysicsEngine
+    // that only needs its `core`.
+    std::vector<std::uint64_t> core(kPhysicsCoreSize / 8, 0);
+    core[0] = at(kVtablePhysicsCore);
+    core[1] = reinterpret_cast<std::uint64_t>(w.world);
+    std::vector<std::uint64_t> engine(0x400 / 8, 0);
+    engine[kPhysicsEngineCoreOffset / 8] = reinterpret_cast<std::uint64_t>(core.data());
+
+    const Array& img = in.arrays.at(k++);
+    std::vector<std::uint64_t> obj(0x210 / 8, 0);
+    std::memcpy(obj.data(), img.raw.data(), 0x210);
+    auto* s = reinterpret_cast<unsigned char*>(obj.data());
+    auto put64 = [s](std::size_t off, std::uint64_t v) { std::memcpy(s + off, &v, 8); };
+    put64(0x0, at(kVtableSuspension));
+    put64(0x38, reinterpret_cast<std::uint64_t>(wrappers.at(0).data()));
+    put64(0x40, reinterpret_cast<std::uint64_t>(wrappers.at(1).data()));
+    put64(0x1d0, reinterpret_cast<std::uint64_t>(engine.data()));
+
+    reinterpret_cast<void (*)(void*)>(at(kSuspensionAttach))(s);
+    std::memcpy(s + 0x1e0, s + 0x15c, 12); // baseCarSteerPosition = dataRelToBody.carSteer
+    reinterpret_cast<void (*)(void*, float)>(at(kSuspensionSetSteerLengthOffset))(s, 0.0f);
+    float baseCFM;
+    std::memcpy(&baseCFM, s + 0x30, 4);
+    for (int j = 0; j < 5; ++j) {
+        std::uint64_t joint;
+        std::memcpy(&joint, s + 0x68 + 8 * j, 8);
+        auto vt = *reinterpret_cast<std::uint64_t*>(joint);
+        reinterpret_cast<void (*)(void*, float, float)>(*reinterpret_cast<std::uint64_t*>(vt + 0x8))(
+            reinterpret_cast<void*>(joint), 0.3f, baseCFM);
+    }
+
+    Blob out;
+    out.op = kOpSuspensionBuild;
+    for (void* b : w.bodies) out.arrays.push_back(makePatch(b, kBodyOut));
+    std::vector<void*> jointIds;
+    for (int j = 0; j < 5; ++j) {
+        std::uint64_t joint;
+        std::memcpy(&joint, s + 0x68 + 8 * j, 8);
+        jointIds.push_back(*reinterpret_cast<void**>(joint + 8)); // DistanceJointODE: dxJoint* at +8
+    }
+    for (std::size_t off : {std::size_t{0x0}, std::size_t{0x38}, std::size_t{0x40}, std::size_t{0x58}, std::size_t{0x68},
+                            std::size_t{0x70}, std::size_t{0x78}, std::size_t{0x80}, std::size_t{0x88}, std::size_t{0x90},
+                            std::size_t{0x1d0}})
+        put64(off, 0);
+    out.arrays.push_back(bytesArray(std::vector<std::uint8_t>(s, s + 0x210)));
+    for (void* j : jointIds) out.arrays.push_back(makePatch(j, kDBallIn));
+    return out;
+}
+
+constexpr std::uintptr_t kCarUpdateBodyMass = 0x140276c70;
+constexpr std::size_t kCarSize = 0x3ea0;
+
+Blob runBodyMass(Blob& in) {
+    std::size_t k = 0;
+    World w = buildWorld(in, k);
+    std::vector<std::vector<std::uint64_t>> wrappers;
+    for (void* b : w.bodies) {
+        std::vector<std::uint64_t> obj(kRigidBodyODESize / 8, 0);
+        obj[0] = at(kVtableRigidBodyODE);
+        obj[1] = reinterpret_cast<std::uint64_t>(b);
+        wrappers.push_back(std::move(obj));
+    }
+    const float* f = in.arrays.at(k++).f();    // mass, bodyInertia, explicitInertia, fuelKG
+    const Array& fuelWords = in.arrays.at(k++); // fuel as a double
+    // Four Suspension objects: vtable and hub, for ISuspension::getMass.
+    std::vector<std::vector<std::uint64_t>> susp;
+    std::vector<std::uint64_t> suspPtrs;
+    for (int i = 0; i < 4; ++i) {
+        std::vector<std::uint64_t> obj(0x210 / 8, 0);
+        obj[0] = at(kVtableSuspension);
+        obj[0x40 / 8] = reinterpret_cast<std::uint64_t>(wrappers.at(2 + i).data());
+        susp.push_back(std::move(obj));
+        suspPtrs.push_back(reinterpret_cast<std::uint64_t>(susp.back().data()));
+    }
+    std::vector<std::uint64_t> engine(0x400 / 8, 0); // physicsTime (0x20) = 0
+    std::vector<std::uint64_t> carObj(kCarSize / 8, 0);
+    auto* car = reinterpret_cast<unsigned char*>(carObj.data());
+    auto put64 = [car](std::size_t off, std::uint64_t v) { std::memcpy(car + off, &v, 8); };
+    put64(0x118, reinterpret_cast<std::uint64_t>(wrappers.at(0).data()));
+    put64(0x120, reinterpret_cast<std::uint64_t>(wrappers.at(1).data()));
+    put64(0x138, reinterpret_cast<std::uint64_t>(engine.data()));
+    std::memcpy(car + 0x1e0, &f[0], 4);
+    const auto begin = reinterpret_cast<std::uint64_t>(suspPtrs.data());
+    put64(0x2c88, begin);
+    put64(0x2c90, begin + 4 * 8);
+    put64(0x2c98, begin + 4 * 8);
+    std::memcpy(car + 0x3d9c, &f[1], 12);
+    std::memcpy(car + 0x3da8, &f[4], 12);
+    std::memcpy(car + 0x3db8, fuelWords.raw.data(), 8);
+    const double never = -100000000.0;
+    std::memcpy(car + 0x3dd8, &never, 8);
+    std::memcpy(car + 0x3e94, &f[7], 4);
+    reinterpret_cast<void (*)(void*)>(at(kCarUpdateBodyMass))(car);
+    Blob out;
+    out.op = kOpBodyMass;
+    out.arrays.push_back(makePatch(w.bodies.at(0), kBodyIn));
+    out.arrays.push_back(makePatch(w.bodies.at(1), kBodyIn));
     return out;
 }
 
@@ -194,6 +399,9 @@ int main(int argc, char** argv) {
     if (in.op == kOpLdlt) out = runLdlt(in);
     else if (in.op == kOpLcp) out = runLcp(in);
     else if (in.op == kOpWorldStep) out = runWorldStep(in);
+    else if (in.op == kOpComponents) out = runComponents(in);
+    else if (in.op == kOpSuspensionBuild) out = runSuspensionBuild(in);
+    else if (in.op == kOpBodyMass) out = runBodyMass(in);
     else {
         std::fprintf(stderr, "unknown op %u\n", in.op);
         return 1;
