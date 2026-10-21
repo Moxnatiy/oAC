@@ -24,6 +24,47 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Fifteenth pass (2026-10-22): what force would explain step 0
+
+**The wrench.** `tools/ode_oracle/inverse.cpp` (`ode_inverse`): the step is
+linear in the applied forces, and our ODE computes acs.exe's bits, so the
+response of the car body's velocity and angular velocity after step 0 to a
+unit force and torque on it can be measured on our captured world and
+inverted for the original's difference (page packet 10758 against our step
+0). Answer, in the body's frame: a force of (0.0007, −0.0005, **0.0224**) N
+and a torque of (0.0017, **−0.0400**, 0.00003) N·m — a small lengthwise push
+and a yaw torque.
+
+**Every source of force in the physics code, against it.** All 3416
+functions of the physics classes decompiled
+(`ghidra_projects/decomp/physics_all.c`) and every call through
+IRigidBody's force slots (+0xd8 … +0x118) listed. Callers: the suspensions
+and the bars (bit-exact, steps 0–2, including the dampers);
+`Tyre::addTyreForcesV10` and `Tyre::addGroundContact` (with the wheel above
+the ground the load is 0, and `SCTM::solve` 0x14044bc20 returns all zeros for
+`load <= 0`); `Tyre::step`'s surface damping (`DAMPING > 0` only — 0 on every
+magione surface; written down, not ported); `AeroMap`/`Wing` (zero at zero
+airspeed); `HeaveSpring` (skipped at k = 0); `StabilityControl` (above 5
+km/h, gain from the assists); `Drivetrain::step2WD` (axle and
+`reactionTorques` only); the AI. None adds anything at step 0.
+
+**Ruled out as well:** the colliders, properly this time — the even/odd test
+of the fourteenth pass was wrong (the contact group of one parity is only
+emptied on the next pass of that parity, so contacts would be present every
+step), but a box spanning `collider.kn5`'s hull (`kn5_info --bounds`) and the
+`colliders.ini` box, tested against every static geom at the pit spot, touch
+nothing (`rest_probe --bbox-contacts 1`). The setup (log.txt's `Setup change`
+lines are ours, line for line); `Track::step` (grip level and the AI
+recorder only); `evOnForcedPositionCompleted` (only `AIDriver`/`AIDriverDrag`
+subscribe); the world's contents (body, tank, rigid axle only for AXLE cars,
+hubs; the tank's fixed joint, the 20 links; the bump joint is null).
+
+So by reading, every force and every placement matches, yet the original's
+step 0 is the response to a slightly different pre-step world. Running
+acs.exe's whole `Car::step` on our state would not settle it: it would
+compute what the verified pieces compute, from the same state. What would:
+the original's own pre-step world.
+
 ## Fourteenth pass (2026-10-21): the page's alignment and the placement
 
 1. **The alignment holds.** Packet 10757 is the resting car (loads 2115 /

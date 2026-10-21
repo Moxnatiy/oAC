@@ -4,11 +4,15 @@
 //   kn5_info <file.kn5>              one file: header, textures, materials, node tree
 //   kn5_info --all <directory>       every *.kn5 below it: counts, and every file
 //                                    that fails or does not end where the file does
+//   kn5_info --bounds <file.kn5>     every mesh's vertex bounds, as stored and
+//                                    after its nodes' matrices (row vectors, the
+//                                    translation in M41..M43), parents applied after
 //
 // The file is read into memory and parsed there; nothing is written.
 
 #include "model/kn5.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -129,10 +133,48 @@ int all(const fs::path& dir) {
     return failures.empty() ? 0 : 1;
 }
 
+// p · M for a row vector p (the kn5's matrices: translation in M41..M43).
+oac::core::vec3f apply(const oac::core::mat44f& m, const oac::core::vec3f& p) {
+    return {p.x * m.M11 + p.y * m.M21 + p.z * m.M31 + m.M41, p.x * m.M12 + p.y * m.M22 + p.z * m.M32 + m.M42,
+            p.x * m.M13 + p.y * m.M23 + p.z * m.M33 + m.M43};
+}
+
+void bounds(const Kn5Node& n, std::vector<const oac::core::mat44f*>& chain) {
+    if (n.nodeClass == Kn5NodeClass::eTransform) chain.push_back(&n.matrix);
+    if (n.nodeClass == Kn5NodeClass::eMesh && !n.vertices.empty()) {
+        oac::core::vec3f lo = n.vertices[0].pos, hi = lo, wlo{1e30f, 1e30f, 1e30f}, whi{-1e30f, -1e30f, -1e30f};
+        for (const auto& v : n.vertices) {
+            lo = {std::min(lo.x, v.pos.x), std::min(lo.y, v.pos.y), std::min(lo.z, v.pos.z)};
+            hi = {std::max(hi.x, v.pos.x), std::max(hi.y, v.pos.y), std::max(hi.z, v.pos.z)};
+            oac::core::vec3f w = v.pos;
+            for (auto it = chain.rbegin(); it != chain.rend(); ++it) w = apply(**it, w); // innermost first
+            wlo = {std::min(wlo.x, w.x), std::min(wlo.y, w.y), std::min(wlo.z, w.z)};
+            whi = {std::max(whi.x, w.x), std::max(whi.y, w.y), std::max(whi.z, w.z)};
+        }
+        std::printf("'%s' %zu verts\n  stored  x [%g, %g] y [%g, %g] z [%g, %g]\n  placed  x [%g, %g] y [%g, %g] z [%g, %g]\n",
+                    n.name.c_str(), n.vertices.size(), lo.x, hi.x, lo.y, hi.y, lo.z, hi.z, wlo.x, whi.x, wlo.y, whi.y, wlo.z, whi.z);
+    }
+    for (const auto& c : n.children) bounds(c, chain);
+    if (n.nodeClass == Kn5NodeClass::eTransform) chain.pop_back();
+}
+
+int boundsOf(const fs::path& path) {
+    const auto bytes = readFile(path);
+    const auto r = parseKn5(bytes);
+    if (!r.file) {
+        std::printf("%s: ERROR %s\n", path.string().c_str(), r.error.c_str());
+        return 1;
+    }
+    std::vector<const oac::core::mat44f*> chain;
+    bounds(r.file->root, chain);
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--all") return all(argv[2]);
+    if (argc == 3 && std::string(argv[1]) == "--bounds") return boundsOf(argv[2]);
     if (argc == 2) return one(argv[1]);
     std::fprintf(stderr, "usage: kn5_info <file.kn5> | kn5_info --all <directory>\n");
     return 2;

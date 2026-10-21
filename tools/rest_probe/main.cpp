@@ -66,6 +66,7 @@ int componentStep = 0; // --component-step: which logged step (0 = the first)
 std::string buildCasePrefix; // --build-case
 int buildIndex = 0;          // --build-index: which suspension (0..3)
 std::string massCasePath;    // --mass-case
+bool bboxContacts = false;   // --bbox-contacts 1
 
 // The ODE LCP hook: writes the first LCP it sees as an oracle case (op 2,
 // dSolveLCP whole — tools/ode_oracle/oracle_case.h), then unhooks itself.
@@ -121,6 +122,7 @@ int main(int argc, char** argv) {
         else if (a == "--build-case") buildCasePrefix = argv[i + 1];
         else if (a == "--build-index") buildIndex = std::atoi(argv[i + 1]);
         else if (a == "--mass-case") massCasePath = argv[i + 1];
+        else if (a == "--bbox-contacts") bboxContacts = std::atoi(argv[i + 1]) != 0;
     }
 
     physics::PhysicsCore core;
@@ -245,6 +247,56 @@ int main(int argc, char** argv) {
     // with --respawn) as a case for tools/ode_oracle — acs.exe's own solver on
     // our A and b.
     if (!lcpCasePath.empty()) dOpenAsettoSetLcpHook(captureLcp);
+    // --bbox-contacts: could the car's colliders touch the track where it
+    // stands? A box spanning collider.kn5's hull (kn5_info --bounds: x ±0.874,
+    // y 0.138..1.169, z −1.899..1.885 in the model's frame, placed at
+    // car.ini GRAPHICS_OFFSET 0, −0.42, 0.255 from the body) and the
+    // colliders.ini box, each tested once against every static geom with
+    // dCollide (no category filter: the widest test). A diagnostic; the
+    // colliders themselves are not ported yet.
+    if (bboxContacts) {
+        struct Box {
+            const char* name;
+            core::vec3f centre, size;
+        };
+        const Box boxes[] = {{"collider.kn5 bounds", {0.0f, (0.137673f + 1.16935f) * 0.5f - 0.42f, (-1.89921f + 1.88549f) * 0.5f + 0.255f},
+                              {2.0f * 0.873784f, 1.16935f - 0.137673f, 1.88549f + 1.89921f}},
+                             {"colliders.ini COLLIDER_0", {0.0f, -0.215f, 0.3f}, {1.35f, 0.1f, 3.0f}}};
+        for (const auto& b : boxes) {
+            dGeomID g = dCreateBox(nullptr, b.size.x, b.size.y, b.size.z);
+            dGeomSetBody(g, c.body().id());
+            dGeomSetOffsetPosition(g, b.centre.x, b.centre.y, b.centre.z);
+            int contacts = 0;
+            float deepest = 0.0f;
+            struct Ctx {
+                dGeomID box;
+                int* n;
+                float* d;
+            } ctx{g, &contacts, &deepest};
+            dSpaceCollide2(g, reinterpret_cast<dGeomID>(core.staticSpace()), &ctx, [](void* data, dGeomID o1, dGeomID o2) {
+                auto* x = static_cast<Ctx*>(data);
+                auto check = [x](dGeomID a, dGeomID bb) {
+                    dContactGeom cg[8];
+                    const int n = dCollide(a, bb, 8, cg, sizeof(dContactGeom));
+                    for (int i = 0; i < n; ++i) *x->d = std::max(*x->d, static_cast<float>(cg[i].depth));
+                    *x->n += n;
+                };
+                if (dGeomIsSpace(o2)) {
+                    dSpaceCollide2(x->box, o2, data, [](void* d2, dGeomID a, dGeomID bb) {
+                        auto* y = static_cast<Ctx*>(d2);
+                        dContactGeom cg[8];
+                        const int n = dCollide(a, bb, 8, cg, sizeof(dContactGeom));
+                        for (int i = 0; i < n; ++i) *y->d = std::max(*y->d, static_cast<float>(cg[i].depth));
+                        *y->n += n;
+                    });
+                } else {
+                    check(o1, o2);
+                }
+            });
+            std::printf("--bbox-contacts: %s: %d contact(s), deepest %g m\n", b.name, contacts, deepest);
+            dGeomDestroy(g);
+        }
+    }
     // --mass-case: the bodies' masses right before the logged steps against
     // acs.exe's Car::updateBodyMass on the same car fields (op 6).
     if (!massCasePath.empty() && oracle::writeBlob(massCasePath, oracle::bodyMassCase(core.world(), c)))
