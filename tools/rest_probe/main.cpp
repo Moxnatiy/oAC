@@ -63,6 +63,7 @@ int main(int argc, char** argv) {
     double seconds = 120.0;
     float shift = 0.0f; // a world x and z offset of the start, m (to test how the rest depends on placement)
     long between = 0;   // physics steps between the two spawns
+    double respawn = 0.0; // seconds before a respawn; the log starts at the respawn (0: no respawn)
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--root") root = argv[i + 1];
@@ -73,6 +74,7 @@ int main(int argc, char** argv) {
         else if (a == "--trace") trace = argv[i + 1];
         else if (a == "--shift") shift = static_cast<float>(std::atof(argv[i + 1]));
         else if (a == "--between") between = std::atol(argv[i + 1]);
+        else if (a == "--respawn") respawn = std::atof(argv[i + 1]);
     }
 
     physics::PhysicsCore core;
@@ -159,6 +161,19 @@ int main(int argc, char** argv) {
     // The setup screen as the session loads (the original's player car in
     // the pits): only when the car has a setup.ini.
     if (setupIni) c.applySetupScreen(*setupIni, *ti);
+    // --respawn S: the original's respawn experiment (tools/ac_command.py pit,
+    // UDP 0x4b → goToSpawnPosition("PIT")): S seconds of the session unlogged,
+    // then car 0 back on its spot, and the log starts there.
+    if (respawn > 0.0) {
+        const long pre = static_cast<long>(respawn * 1000.0 / 3.0);
+        for (long s = 0; s < pre; ++s) {
+            t += 3.0;
+            engine.step(0.003f, t, t);
+        }
+        std::printf("goToSpawnPosition PIT\n");
+        c.forceRotation({-pit.M31, -pit.M32, -pit.M33});
+        c.forcePosition({pit.M41 + shift, pit.M42, pit.M43 + shift}, true);
+    }
 
     // The log.
     std::FILE* f = std::fopen(out.c_str(), "wb");
@@ -231,6 +246,19 @@ int main(int argc, char** argv) {
             for (int k = 0; k < 3; ++k) {
                 p.localAngularVel[k] = static_cast<float>(lw[k]);
                 p.localVelocity[k] = static_cast<float>(lv[k]);
+            }
+        }
+        {
+            // heading, pitch, roll from body->getWorldMatrix() (updatePhysics;
+            // docs/functions/acs.md, the physics page).
+            const auto m = c.body().getWorldMatrix();
+            p.pitch = std::asin(std::fmin(std::fmax(m.M32, -1.0f), 1.0f));
+            if (m.M12 == 0.0f && m.M22 == 0.0f) {
+                p.heading = 0.0f;
+                p.roll = std::atan2(m.M21, m.M11);
+            } else {
+                p.heading = std::atan2(-m.M31, m.M33);
+                p.roll = std::atan2(-m.M12, m.M22);
             }
         }
         p.brake = c.controls.brake;

@@ -254,5 +254,7 @@ inside the bottle a datagram `0x44` restarts the session, `0x4b` puts the car
 back on its pit spot through the very path a session start uses — many
 placements of the original without relaunching it (02-measuring-the-original.md).
 
-The UDP remote telemetry (the documented one, said to be on 9996) is
-elsewhere; not found yet.
+The UDP remote telemetry is `RemoteTelemetryUDP` (log.txt: `RemoteTelemetryUDP
+:: creating socket on port 9996`; acs.pdb: ctor 0x1401468e0, `listen`
+0x140146cc0, `onLapUpdateEvent` 0x1401473a0, `update` 0x140147660,
+`updateListeners` 0x140147680, `updateRTCarInfo` 0x1401477c0) — not read yet.

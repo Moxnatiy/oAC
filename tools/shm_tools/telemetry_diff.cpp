@@ -2,6 +2,7 @@
 // of either) → the first step and channel where they part.
 //
 //   telemetry_diff <a.oacshm> <b.oacshm> [--tolerance 0] [--skip field,field]
+//                  [--by-order] [--offset N] [--steps M] [--summary]
 //
 // Physics pages are aligned by order from each log's first packet (step k of
 // A against step k of B); a log with missed packets is reported, not
@@ -57,20 +58,31 @@ int main(int argc, char** argv) {
     // packetId counts physics steps since the page was first published (300
     // steps into the session — acs.md), so equal packetIds are the same step
     // of two sessions. Pairs are made by packetId where the logs overlap;
-    // with --by-order, by position from each log's start instead.
+    // with --by-order, by position from each log's start instead. --offset N
+    // pairs A's packetId p with B's p − N (a respawn at A's packet N against
+    // B's step 0); --steps M stops after M pairs.
     bool byOrder = false;
-    for (int i = 3; i < argc; ++i) byOrder |= std::string(argv[i]) == "--by-order";
+    long long offset = 0, maxSteps = -1;
+    for (int i = 3; i < argc; ++i) {
+        const std::string opt = argv[i];
+        byOrder |= opt == "--by-order";
+        if (opt == "--offset" && i + 1 < argc) offset = std::atoll(argv[i + 1]);
+        if (opt == "--steps" && i + 1 < argc) maxSteps = std::atoll(argv[i + 1]);
+    }
     std::vector<std::pair<const ShmRecord*, const ShmRecord*>> pairs;
     if (byOrder) {
         for (std::size_t k = 0; k < pa.size() && k < pb.size(); ++k) pairs.emplace_back(pa[k], pb[k]);
     } else {
         std::size_t i = 0, j = 0;
         while (i < pa.size() && j < pb.size()) {
-            if (pa[i]->packetId() < pb[j]->packetId()) ++i;
-            else if (pb[j]->packetId() < pa[i]->packetId()) ++j;
+            const long long ia = static_cast<long long>(pa[i]->packetId()) - offset;
+            const long long jb = pb[j]->packetId();
+            if (ia < jb) ++i;
+            else if (jb < ia) ++j;
             else pairs.emplace_back(pa[i++], pb[j++]);
         }
     }
+    if (maxSteps >= 0 && pairs.size() > static_cast<std::size_t>(maxSteps)) pairs.resize(static_cast<std::size_t>(maxSteps));
     std::printf("compared steps: %zu (%s)\n", pairs.size(), byOrder ? "by order" : "by packetId");
     const std::size_t n = pairs.size();
     std::size_t diverged = 0;

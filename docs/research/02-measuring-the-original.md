@@ -30,6 +30,7 @@ SteamAppId=244210 SteamGameId=244210 $C/wine --bottle assettocorsa --workdir "$G
 | graphics page, both | ~120–131 records/s while `packetId` advances **2 per frame** (241/s, 262/s) |
 | `orig_start3`, `orig_start4` (logger before the game) | packetId from 0; 12700 / 12570 records |
 | `orig_start5` … `orig_start8` (the same, 2026-10-21, for the spread of the rest state; logs `captures/orig_start*.logger.txt`, `.log.txt`) | 12940 / 12978 / 12885 / 12923 records; 1 packet gap in `orig_start7` |
+| `orig_respawn8x` (one session, `tools/ac_command.py pit` eight times, 40 s apart from 45 s on) | 122 617 records over 375 s, 7 gaps; **every respawn the same trajectory bit for bit** (03-car-at-rest.md, tenth pass) — a deterministic case of the original |
 
 These confirm, on the running original, what was read in the binary:
 

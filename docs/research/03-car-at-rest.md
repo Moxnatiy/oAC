@@ -24,6 +24,57 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Tenth pass (2026-10-21): the lean's sign — the original's respawn is deterministic
+
+**The measurement.** One session of the original with eight respawns 40 s
+apart (`tools/ac_command.py pit`, from 45 s on): `captures/orig_respawn8x.oacshm`
+(375 s, 7 packets missed). The respawns are found in the page as the first
+all-zero-load packet: 10758, 24119, 37646, 50853, 64217, 77586, 90946, 104313.
+log.txt shows only five of the eight `goToSpawnPosition` (its tail was lost
+when the game was killed); the page shows all eight.
+
+**Every respawn is the same trajectory, bit for bit** — over 13 000 steps after
+each, the eight differ on 9–16 pages, and on each such page one respawn
+repeats its previous page while the others agree: stale reads of the logger,
+not the physics. The respawn of `orig_respawn1` (another session, packet
+17495) is the same trajectory too. So the original **is** deterministic from a
+respawn, within a session and across sessions; only session starts differ
+(02-measuring-the-original.md, limit 3).
+
+The rest state after a respawn (21–39 s after it):
+
+| | front L − R, N | rear L − R, N | `roll`, rad | `suspensionTravel` sd |
+|---|---|---|---|---|
+| the original, every respawn | **+3.46** | **+2.48** | +4.0e-5 | 3.2e-5 / 2.5e-5 / 3.7e-5 / 4.3e-5 |
+| the original, this session's start (18–31 s) | +5.58 | +3.70 | +6.6e-5 | 2.8e-5 … 4.3e-5 |
+| the original, eight earlier session starts | −2.3 … +1.6 | −1.6 … +1.0 | | 3.6e-5 … 7.8e-5 |
+| ours, start at the measured spot | +2.05 | +1.49 | | 3.7e-5 … 6.3e-5 |
+
+The respawn leans the same way as ours: left-heavy. The seventh pass's
+"opposite sign" compared ours with session starts, which scatter.
+
+**Ours against it step by step.** `rest_probe --respawn 45` repeats the
+experiment (45 s of session unlogged, then car 0 back on its spot, the log
+from there), and `telemetry_diff orig_respawn8x ours --offset 10758` pairs
+the original's respawn packet with our step 0. Our start differs from the
+respawn already in the camber at step 0 (the setup is applied after our
+start's spawns); the respawn removes that: at step 0 the camber is identical,
+the suspension travel identical to 1e-7, `heading` identical, `pitch` and
+`roll` within 2.4e-11 and 1.8e-11 (a few ulps), the contact normals within one
+ulp (5.8e-11), the body's vertical velocity within 1.4e-9 — but its x and z
+velocity by 3.5e-8 and 5.5e-8 (~1e-5 relative), the yaw rate by 1.3e-7
+(0.1 %). From step 1 on the small channels part (yaw rate, lateral velocity),
+the loads follow 1–3 % apart through the landing (the eighth pass's table),
+and the rest state ends +2.05 / +1.49 against +3.46 / +2.48.
+
+So the first difference is inside the first `dWorldStep` after the respawn,
+from inputs that agree to a few ulps — and the rest state is that sensitive:
+0.1 mm of placement flips our lean (seventh pass). The lean's exact value is a
+bit-exactness question of the ODE step, not a missing component. What ODE
+computes there differently is not established: the next look is each ODE
+function on `dWorldStep`'s path against the binary (rule 14, rule 15;
+`third_party/ode/OPENASETTO_CHANGES.md` has one so far).
+
 ## Ninth pass (2026-10-21): the open question of the eighth pass — the body mass
 
 The eighth pass left a contradiction: by the code nothing runs between the two

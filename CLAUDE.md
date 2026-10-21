@@ -91,9 +91,10 @@ None of these is used in `src/` until it has a source. Each row is a first task.
 | ~~`data.acd`'s layout and its protection~~ — **established**: FolderEncrypter + ksSecurity::keyFromString, all 178 archives decode (docs/functions/ksCommon.md, ksSecurity.md) | — |
 | ~~which wins when a car has both `data/` and `data.acd`~~ — **established**: `data.acd` (INIReader ctor, Curve::load) | — |
 | ~~the shared-memory pages and their layouts~~ — **established**: `Local\acpmf_*`, layouts generated from acs.pdb, physics page once per 3 ms step (measured 333.3/s on the original), every physics field's source (docs/functions/acs.md, docs/research/02-measuring-the-original.md) | — |
-| what makes two runs of the original differ at rest (not bit-reproducible from packet 1; 02-measuring-the-original.md) | the spawn sequence: `Car::forcePosition`, session start, `OnNewCarLoadedEvent` |
+| what makes two session starts of the original differ at rest (not bit-reproducible from packet 1; 02-measuring-the-original.md) — a **respawn** (`tools/ac_command.py pit`) is bit-reproducible, within a session and across sessions (03-car-at-rest.md, tenth pass) | what runs from `STARTING PHYSICS ENGINE` to the start's landing that a respawn does not repeat |
+| which steps of ODE's `dWorldStep` give different bits from acs.exe: after a respawn the inputs match to a few ulps, the body's x/z velocity after the first step by ~1e-5 relative (03-car-at-rest.md, tenth pass) | each ODE function on the step's path against the binary (`third_party/ode/OPENASETTO_CHANGES.md`) |
 | the graphics and static pages' field sources | `SharedMemoryWriter::update`, `writeStatic` |
-| the UDP remote telemetry (its port is said to be 9996) | not `UDPCommandListener` — that one is a remote control on port 9666 (docs/functions/acs.md); look for the telemetry elsewhere |
+| the UDP remote telemetry (port 9996: log.txt prints `RemoteTelemetryUDP :: creating socket on port 9996`) | `RemoteTelemetryUDP` (ctor 0x1401468e0, `listen` 0x140146cc0, `updateRTCarInfo` 0x1401477c0); not `UDPCommandListener`, the remote control on 9666 |
 | what `.fxo` is: bare DXBC or an effect container | the file's header; `KGLShader` |
 | what `_RDATA` (entropy 7.25) holds | not established |
 
@@ -402,7 +403,7 @@ never for control flow.
 | `tools/ac_probe/` (Python 3.3 app for the original) | per-frame log of the car-state channels with the step counter | to make |
 | `tools/ac_shm_log` (Windows, `build.sh` with mingw-w64) | per-step log of the original's shared-memory pages, run in the bottle | **works**: 0 of 10001 packets missed at high priority |
 | `tools/ac_command.py` | the original's own remote control (UDP 9666, `UDPCommandListener`): `pit` puts car 0 back on its spot, `restart` restarts the session — repeated starts and landings without relaunching | **works**: a respawn lands inside the page (03-car-at-rest.md, eighth pass) |
-| `shm_log_info`, `telemetry_diff` (C++) | a log's rate and gaps; two logs → the first diverging channel and step, `--summary` per channel | works |
+| `shm_log_info`, `telemetry_diff` (C++) | a log's rate and gaps; two logs → the first diverging channel and step, `--summary` per channel, `--offset N` (A's packet N against B's step 0: the original's respawn against `rest_probe --respawn`), `--steps M` | works |
 | `tools/pdb_struct.py <pdb> <Type>...` | a C++ struct from a PDB type with every offset `static_assert`ed, plus a field table | works (generates `src/telemetry/include/telemetry/pages.h`) |
 | live rig: the original Linux `acServer` in Docker (it is i386: a `linux/386` image) + a packet capture | the multiplayer from both ends | when the network starts |
 
