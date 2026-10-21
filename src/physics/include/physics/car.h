@@ -2,16 +2,18 @@
 
 // The car as far as it is reversed (Car, ksPhysicsAC, acs.exe 1.16.4;
 // docs/functions/ksPhysicsAC.md): the body and its mass, the fuel tank on a
-// fixed joint, four DWB suspensions, four V10 tyres, and Car::step's
-// speed-dependent joint stiffness, updateBodyMass, and the suspension and
-// tyre steps of stepComponents in their order.
+// fixed joint, four DWB suspensions, four V10 tyres, the brakes, the setup,
+// and Car::step's speed-dependent joint stiffness, updateBodyMass, and the
+// brake, suspension, tyre and setup steps of stepComponents in their order.
 //
 // Not reversed yet, so absent: the drivetrain (a driven wheel's speed is not
-// integrated), anti-roll bars, heave springs, brakes, aero, steering and
-// controls, electronics, the thermal model, Car::forcePosition (placing the
-// car: done here by moving every body rigidly), the fuel consumption.
+// integrated), anti-roll bars, heave springs, aero, steering, the controls
+// provider (CarControls is set by the caller), electronics, the thermal
+// model, Car::forcePosition (placing the car: done here by moving every body
+// rigidly), the fuel consumption.
 
 #include "config/ini.h"
+#include "physics/brakes.h"
 #include "physics/car_body.h"
 #include "physics/engine.h"
 #include "physics/setup.h"
@@ -28,6 +30,15 @@ struct CarFiles {
     const config::Ini* suspensions;  // suspensions.ini
     const config::Ini* tyres;        // tyres.ini
     const config::Ini* drivetrain;   // drivetrain.ini
+    const config::Ini* brakes;       // brakes.ini
+    const config::Ini* setup;        // setup.ini, or null when the car has none
+};
+
+// The driver's inputs the ported components read (Car::controls; acs.pdb
+// names). Who fills them is the controls provider — not ported: the caller
+// sets them.
+struct CarControls {
+    float gas = 0, brake = 0, clutch = 0, steer = 0, handBrake = 0;
 };
 
 class Car : public ICarStep {
@@ -47,6 +58,10 @@ public:
     // through its spinner. Applied by the next step's SetupManager::step.
     void applySetupScreen(const config::Ini& setupIni, const config::Ini& tyresIni);
     SetupManager& setupManager() { return *setupManager_; }
+    BrakeSystem& brakeSystem() { return *brakeSystem_; }
+    CarControls controls;
+    // Car::getSpeed (0x140272160): valueCache.speed, set by stepPreCacheValues.
+    float getSpeed() const { return speed_; }
 
     RigidBody& body() { return *body_; }
     Suspension& suspension(int i) { return *suspensions_[i]; }
@@ -68,6 +83,8 @@ private:
     std::unique_ptr<Suspension> suspensions_[4];
     std::unique_ptr<Tyre> tyres_[4];
     std::unique_ptr<SetupManager> setupManager_;
+    std::unique_ptr<BrakeSystem> brakeSystem_;
+    float speed_ = 0.0f;
 };
 
 } // namespace oac::physics

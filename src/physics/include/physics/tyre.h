@@ -83,6 +83,9 @@ public:
     const std::vector<TyreCompound>& compounds() const { return compounds_; }
     // The field the PRESSURE_x setup item is connected to.
     float& pressureStaticRef() { return status_.pressureStatic; }
+    // TyreInputs (acs.pdb): what BrakeSystem::step writes.
+    float& brakeTorque() { return brakeTorque_; }
+    float& handBrakeTorque() { return handBrakeTorque_; }
 
     const TyreStatus& status() const { return status_; }
     const core::vec3f& contactPoint() const { return contactPoint_; }

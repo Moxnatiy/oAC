@@ -21,6 +21,9 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     dJointAttach(fuelTankJoint_, fuelTankBody_->id(), body_->id());
     dJointSetFixed(fuelTankJoint_);
 
+    // BrakeSystem::init, after initCarData.
+    brakeSystem_ = std::make_unique<BrakeSystem>(*files.brakes, files.setup);
+
     // Car::Car: suspensions by [FRONT]/[REAR] TYPE, then Tyre::init.
     const std::string traction = files.drivetrain->getString("TRACTION", "TYPE");
     for (int i = 0; i < 4; ++i) {
@@ -34,7 +37,7 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     Suspension* s[4] = {suspensions_[0].get(), suspensions_[1].get(), suspensions_[2].get(), suspensions_[3].get()};
     Tyre* t[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
     setupManager_ = std::make_unique<SetupManager>();
-    setupManager_->initItems(s, t);
+    setupManager_->initItems(s, t, brakeSystem_.get());
 }
 
 void Car::applySetupScreen(const config::Ini& setupIni, const config::Ini& tyresIni) {
@@ -72,7 +75,14 @@ void Car::place(const core::mat44f& pose) {
     for (auto& s : suspensions_) move(s->hub());
 }
 
-void Car::stepPreCacheValues(float) {}
+void Car::stepPreCacheValues(float) {
+    // Car::stepPreCacheValues (0x1402768c0): valueCache.speed = |body velocity|,
+    // (x² + y²) + z², SQRTSS only when non-zero. powerClassIndex: not ported
+    // (the engine is not).
+    const core::vec3f v = body_->getVelocity();
+    const float sq = v.x * v.x + v.y * v.y + v.z * v.z;
+    speed_ = sq != 0.0f ? std::sqrt(sq) : 0.0f;
+}
 
 void Car::updateBodyMass() {
     // Car::updateBodyMass (0x140276c70).
@@ -100,6 +110,8 @@ void Car::step(float dt) {
     if (0.0f < erp) dJointSetFixedParam(fuelTankJoint_, dParamERP, erp);
     updateBodyMass();
     // stepComponents (0x1402764d0), the reversed parts in their order.
+    Tyre* t[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
+    brakeSystem_->step(dt, {controls.brake, controls.handBrake, speed_}, t);
     for (auto& s : suspensions_) s->step(dt);
     for (auto& t : tyres_) t->step(dt);
     setupManager_->step();

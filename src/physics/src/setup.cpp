@@ -1,5 +1,6 @@
 #include "physics/setup.h"
 
+#include "physics/brakes.h"
 #include "physics/suspension.h"
 #include "physics/tyre.h"
 
@@ -14,13 +15,16 @@ SetupItem::SetupItem(std::string n, float* target, std::string u, bool att, floa
     newValue = *connectedFloat / multiplier; // DIVSS, 0x1402cb23e
 }
 
-void SetupManager::initItems(Suspension* const suspensions[4], Tyre* const tyres[4]) {
+void SetupManager::initItems(Suspension* const suspensions[4], Tyre* const tyres[4], BrakeSystem* brakes) {
     // initItems(false): every item starts detached (`XOR EDX,EDX`, 0x1402892c9).
     const bool attached = false;
     static const char* const kWheel[4] = {"LF", "RF", "LR", "RR"};
     for (int i = 0; i < 4; ++i) {
         items_.emplace_back(std::string("PRESSURE_") + kWheel[i], &tyres[i]->pressureStaticRef(), "psi", attached, 1.0f, 1.0f);
     }
+    // 0.01f (0x3c23d70a).
+    items_.emplace_back("BRAKE_POWER_MULT", &brakes->brakePowerMultiplier, "%", attached, 0.01f, 1.0f);
+    items_.emplace_back("FRONT_BIAS", &brakes->frontBias, "%", attached, 0.01f, 1.0f);
     for (int i = 0; i < 4; ++i) {
         const std::string w = kWheel[i];
         const Suspension::SetupTargets t = suspensions[i]->setupTargets();

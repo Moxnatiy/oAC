@@ -10,6 +10,7 @@
 
 namespace oac::physics {
 
+class BrakeSystem;
 class Suspension;
 class Tyre;
 
@@ -31,14 +32,14 @@ class SetupManager {
 public:
     // SetupManager::init (0x140289290) calls initItems(false) (0x140289570): the
     // items whose targets this port has, in initItems' order — PRESSURE_x,
-    // then per wheel LF RF LR RR the dampers, BUMP_STOP_RATE, SPRING_RATE,
-    // PROGRESSIVE_SPRING_RATE, ROD_LENGTH, CAMBER, TOE_OUT, PACKER_RANGE.
-    // Not created yet (their components are not ported): ARB_*, the
-    // differentials, BRAKE_POWER_MULT, FRONT_BIAS, the heave springs,
+    // BRAKE_POWER_MULT, FRONT_BIAS, then per wheel LF RF LR RR the dampers,
+    // BUMP_STOP_RATE, SPRING_RATE, PROGRESSIVE_SPRING_RATE, ROD_LENGTH, CAMBER,
+    // TOE_OUT, PACKER_RANGE. Not created yet (their components are not
+    // ported): ARB_*, WING_n, the differentials, the heave springs,
     // INTERNAL_GEAR_n, FINAL_RATIO, ENGINE_LIMITER, COAST_TORQUE_MULT,
     // FF_GAIN, STEER_ASSIST — an item of the car's setup.ini that is not here
-    // is not applied.
-    void initItems(Suspension* const suspensions[4], Tyre* const tyres[4]);
+    // is not applied (applySetupScreenAtSessionStart says which).
+    void initItems(Suspension* const suspensions[4], Tyre* const tyres[4], BrakeSystem* brakes);
 
     // SetupManager::step (0x14028d090), from Car::stepComponents. The rules
     // check (checkRules, waitTime, minimumHeight_m) is not ported yet.

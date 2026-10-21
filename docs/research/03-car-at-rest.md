@@ -41,10 +41,11 @@ After the steer link's toe and the setup at session start (below):
 | `tyreContactHeading` x, RL − FL | | −0.002208 | −0.002221 | the rear toe | |
 | `tyreContactPoint` y, m | | 5.06027 / 5.06026 / 5.05833 / 5.05833 | 5.06026 / 5.06025 / 5.05833 / 5.05832 | ≤ 1e-5 | |
 | `tyreContactPoint` x, z | | | | +0.003 / +0.006 on every wheel | |
-| `wheelSlip` front | | 0.00388 / 0.00371 | 0.00386 / 0.00394 | | |
-| `wheelSlip` rear | | 0.0343 / 0.0346 | 0.0327 / 0.0327 | | |
-| `wheelAngularSpeed` front | | 0 (locked) | sd 0.009 | | |
-| `wheelAngularSpeed` rear | | sd 0.0023 | 0 | | |
+| `wheelSlip` front | | 0.00388 / 0.00371 | 0.00397 / 0.00399 | | |
+| `wheelSlip` rear | | 0.0343 / 0.0346 | 0.0319 / 0.0320 | | |
+| `wheelAngularSpeed` front | | 0 (locked, sd 0) | **0 (locked, sd 0)** — with the brakes; before them sd 0.009 | | |
+| `wheelAngularSpeed` rear | | sd 0.0023 | 0 — the drivetrain | | |
+| `brake`, `gas`, `clutch`, `gear` (inputs) | 1, 0, 0, 1 on every step | 1, 0, 0, 1 | 1, 0 (ours: inputs set by the probe) | | |
 | `wheelsPressure` | | 26.0014 / 26.0014 / 26.005 / 26.005 | 25 / 25 / 26 / 26 | the thermal model | |
 
 `suspensionTravel` is the page's: the suspension's `travel` minus
@@ -58,7 +59,8 @@ front and 0.0033 at the rear, and the rear toe ±0.00006 rad against the
 original's ±0.0022.
 
 Our own engine is bit-reproducible: two runs of `rest_probe` give identical
-logs (sha256 `b8b57712a23c30d6…`).
+logs (sha256 `fe3fe82f97ce48c0…`, with the brakes; the table's other rows are
+from this run too, unchanged by the brakes within the spread).
 
 ## What it says
 
@@ -70,14 +72,17 @@ logs (sha256 `b8b57712a23c30d6…`).
 * **The contact height matches** to 1e-5 m; x and z are offset by the same
   amount on every wheel: the car is placed differently (our stand-in for
   `forcePosition`), not shaped differently.
-* **The jitter is half the original's** (sd 1.9–2.5 N against 2.9–4.3 N). What
-  ours lacks at rest: brakes holding the front wheels, the drivetrain on the
-  rear ones, the thermal model. Not established which of them is the source.
-* **Front wheels spin, rear ones do not — the original is the other way
-  round**: in the original the front wheels are locked (the brake is on in its
-  log) and the rear, driven, ones move with the drivetrain. Ours has no brakes,
-  and a driven wheel's speed is not integrated until `Drivetrain::step` is
-  reversed. Expected; it also explains the rear `wheelSlip`.
+* **The jitter is half the original's** (sd 1.9–2.5 N against 2.9–4.3 N), and
+  the brakes did not change that. What ours still lacks at rest: the
+  drivetrain on the rear wheels (the engine idles at ~850 rpm in the
+  original), the thermal model. Not established which is the source.
+* **The brakes**: with `BrakeSystem` ported and the measured input `brake = 1`,
+  the front wheels lock exactly as in the original (ω = 0 on every step):
+  `brakePower · 1 · 1 · 0.72` = 1728 N·m on each front wheel (each gets the
+  whole front share) holds them through `updateLockedState`. The rear, driven, wheels are never
+  locked (`updateLockedState` unlocks a driven wheel); their speed comes from
+  `Drivetrain::step`, not ported, so ours stay at 0 while the original's move
+  (sd 0.0023 rad/s). That also leaves the rear `wheelSlip` 7 % low.
 * **Pressure**: the setup writes the front `pressureStatic` back to 26 over
   the compound's 25 (as the original logs), but the page shows
   `pressureDynamic = (coreTemp − 26) · pressureTemperatureGain +

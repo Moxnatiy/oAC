@@ -565,6 +565,74 @@ smallest depth (the first found when best < 0). Hit → `hasContact`, position,
 normal, the geom's user data (the `CollisionMeshODE`, whose surface the tyre
 gets through vtable +0x10).
 
+## `BrakeSystem` (0x3f0)
+
+Layout (acs.pdb): `frontBias` 0x0, `brakePowerMultiplier` 0x4,
+`electronicOverride` 0x8, `handBrakeTorque` 0xc, `ebbInstant` 0x10, `discs`
+0x18 (`BrakeDisc[4]`, 0x90 each: `t`, `coolTransfer`, `torqueK`,
+`coolSpeedFactor`, `perfCurve`), `limitDown` 0x258, `limitUp` 0x25c,
+`rearCorrectionTorque` 0x260, `car` 0x268, `brakePower` 0x270, `biasOverride`
+0x274, `hasCockpitBias` 0x278, `biasStep` 0x27c, `ebbMode` 0x280,
+`ebbFrontMultiplier` 0x284, `steerBrake` 0x288 (`isActive`, a
+`DynamicController`), `hasBrakeTempsData` 0x2b8, `tempRunFile` 0x2c0,
+`ebbController` 0x3c8.
+
+**Constructor** (0x14026be20): `frontBias 0.7`, `brakePowerMultiplier 1.0`,
+`electronicOverride 1.0`, `handBrakeTorque 0`, `ebbInstant 0.5`, `limitDown 0`,
+`limitUp 1.0`, `rearCorrectionTorque 0`, `biasOverride −1.0`, `hasCockpitBias
+true`, `biasStep 0.005`, `ebbMode Disabled`, `ebbFrontMultiplier 1.1`,
+`steerBrake.isActive false`, `hasBrakeTempsData false`.
+
+**`init(car)`** (0x14028d690): `brakePower = 2000`, `frontBias = 0.7`,
+`brakePowerMultiplier = 1.0`, **`electronicOverride = 0`**, `loadINI(
+"content/cars/<car>/data/")`; if `ctrl_ebb.ini` exists, `ebbController` from it
+and `ebbMode = DynamicController`.
+
+**`loadINI(dir)`** (0x14028d870), `brakes.ini` (through the car's config path):
+
+| key | field |
+|---|---|
+| `[DATA] MAX_TORQUE` | `brakePower` |
+| `[DATA] FRONT_SHARE` | `frontBias` |
+| `[DATA] HANDBRAKE_TORQUE` | `handBrakeTorque` |
+| `[DATA] COCKPIT_ADJUSTABLE` | `hasCockpitBias = (int != 0)` |
+| `[DATA] ADJUST_STEP` | `biasStep = v · 0.01` (0x3c23d70a) |
+| `[EBB]` present | `ebbMode = Internal`; `FRONT_SHARE_MULTIPLIER` → `ebbFrontMultiplier` when ≥ 1.1 (0x3f8ccccd), else 1.1 |
+| `steer_brake_controller.ini` exists | prints `INITIALIZING STEER BRAKE`, `steerBrake.isActive`, its controller |
+| `[TEMPS_FRONT]` → discs 0, 1; `[TEMPS_REAR]` → discs 2, 3: `TORQUE_K`, `PERF_CURVE` (curve), `COOL_TRANSFER`, `COOL_SPEED_FACTOR` | `hasBrakeTempsData` = whether the section exists (the rear's result is the one left) |
+| `setup.ini [FRONT_BIAS] MIN`, `MAX` (if the section exists) | `limitDown = MIN · 0.01`, `limitUp = MAX · 0.01`; prints `Brake bias limits set to (%f , %f)` |
+
+**`reset`** (0x14028e490): `biasOverride = −1`, every disc's `t = ambientTemperature`.
+
+**`step(dt)`** (0x14028e640), first in `Car::stepComponents`:
+
+```
+bias = biasOverride != -1 ? biasOverride : frontBias
+ebbMode Internal: front = load0 + load1, all = front + load2 + load3;
+    if all != 0 and speed · 3.6 (0x1404acd78) > 10 (0x41200000):
+        ebbInstant = clamp(front / all · ebbFrontMultiplier, 0, 1)
+    else ebbInstant = frontBias
+    bias = ebbInstant
+ebbMode DynamicController: bias = ebbController.eval()
+bias = clamp(bias, limitDown, limitUp)
+t = (brakePower · brakePowerMultiplier) · max(controls.brake, electronicOverride)
+tyres[0,1].inputs.brakeTorque = t · bias
+tyres[2,3].inputs.brakeTorque = max(0, (1 − bias) · t − rearCorrectionTorque)
+tyres[2,3].inputs.handBrakeTorque = controls.handBrake · handBrakeTorque
+steerBrake.isActive: v = controller.eval(); v ≥ 0 → tyres[3].brakeTorque += v, else tyres[2].brakeTorque −= v
+hasBrakeTempsData and tyres[0].aiMult <= 1 → stepTemps(dt)
+tempRunFile open → saveTempsRunFame
+electronicOverride = 0
+```
+
+`stepTemps(dt)` (0x14028e920), per disc: `brakeTorque *= perfCurve(t)`; `t +=
+(ambient − t) · (speed · 3.6 · coolSpeedFactor + 1) · coolTransfer · dt`; `t +=
+|angularVelocity| · brakeTorque · torqueK · 0.001 · dt`.
+
+Measured input at rest: the original's page has `brake = 1`, `gas = 0`,
+`clutch = 0`, `gear = 1` (neutral), `steerAngle = 0` on every step of both rest
+runs — who sets `controls.brake` in the pits is not read yet.
+
 ## The steer link's toe: `Suspension::setSteerLengthOffset(offset)` (0x1402c3290)
 
 Called by the constructor after `attach()` (with `baseCarSteerPosition =
@@ -613,28 +681,25 @@ decoded from their bit patterns):
 
 | item | target | multiplier | labelMult |
 |---|---|---|---|
-| `ARB_FRONT`, `ARB_REAR` | `antirollBars[0/1].k` | 1.0 | 1.0 |
-| `ARB_FRONT_NMM`, `ARB_REAR_NMM` (names as the strings before them; not checked against the asm) | `antirollBars[0/1].k` | 1000.0 (0x447a0000) | 1.0 |
-| two items on a component's +0x25c, +0x260, only when its +0x240 is 0 | not read | 1.0 | 1.0 |
-| `DIFF_POWER`, `DIFF_COAST` (under a condition not read) | `drivetrain.diffPowerRamp`, `diffCoastRamp` | 0.01 (0x3c23d70a) | 1.0 |
-| `DIFF_PRELOAD` | `drivetrain.diffPreLoad` | 1.0 | 1.0 |
-| `FRONT_/REAR_/CENTER_DIFF_POWER/COAST/PRELOAD`, `AWD_FRONT_TORQUE_DISTRIBUTION` | `drivetrain.awd*Diff.*`, `awdFrontShare` | power/coast/share 0.01; preload not read | 1.0 |
+| `ARB_FRONT`, `ARB_REAR` (`N/m`) | `antirollBars[0/1].k` | 1.0 | 1.0 |
+| `ARB_FRONT_NMM`, `ARB_REAR_NMM` (`N/mm`) | `antirollBars[0/1].k` | 1000.0 (0x447a0000) | 1.0 |
+| `WING_n` (`deg`), one per `aeroMap.wings[n]` (`Wing`, 0x310) | `status.angle` (+0x25c), or `status.inputAngle` (+0x260) when `data.hasController` (+0x240) | 1.0 | 1.0 |
+| `DIFF_POWER`, `DIFF_COAST` (`%`), `DIFF_PRELOAD` (`Nm`) — only when `!Drivetrain::hasDynamicControllers` | `drivetrain.diffPowerRamp`, `diffCoastRamp`, `diffPreLoad` | 0.01 (0x3c23d70a), 0.01, 1.0 | 1.0 |
+| `FRONT_/REAR_/CENTER_DIFF_POWER`, `_COAST` (`%`), `_PRELOAD` (`Nm`) | `drivetrain.awd{Front,Rear,Center}Diff.{power,coast,preload}` | 0.01, 0.01, 1.0 | 1.0 |
+| `AWD_FRONT_TORQUE_DISTRIBUTION` (`%`) | `drivetrain.awdFrontShare` | 0.01 | 1.0 |
 | `PRESSURE_LF/RF/LR/RR` (`psi`) | `tyres[i].status.pressureStatic` | 1.0 | 1.0 |
-| `BRAKE_POWER_MULT`, `FRONT_BIAS` | `brakeSystem.brakePowerMultiplier`, `frontBias` | not read; 0.01 | 1.0 |
+| `BRAKE_POWER_MULT`, `FRONT_BIAS` (`%`) | `brakeSystem.brakePowerMultiplier`, `frontBias` | 0.01, 0.01 | 1.0 |
 | per wheel, LF RF LR RR: `DAMP_FAST_BUMP_x`, `DAMP_BUMP_x`, `DAMP_FAST_REBOUND_x`, `DAMP_REBOUND_x` | the suspension's `getDamper()` (+0x60) +0xc, +0x8, +0x4, +0x0 | 1.0 | 1.0 |
-| `BUMP_STOP_RATE_x`, `SPRING_RATE_x`, `PROGRESSIVE_SPRING_RATE_x` | ISuspension `bumpStopRate` 0x10, `k` 0x8, `progressiveK` 0xc | 1000.0 | 1.0 |
+| `BUMP_STOP_RATE_x`, `SPRING_RATE_x` (`N/mm`), `PROGRESSIVE_SPRING_RATE_x` | ISuspension `bumpStopRate` 0x10, `k` 0x8, `progressiveK` 0xc | 1000.0 | 1.0 |
 | `ROD_LENGTH_x` | `rodLength` 0x24 | 1e-4 (0x38d1b717) | 1.0 |
 | **`CAMBER_x`** (`deg`) | `staticCamber` 0x18 | **−0.0017453292 (0xbae4c388) for LF, LR; +0.0017453292 (0x3ae4c388) for RF, RR** | **0.1 (0x3dcccccd)** |
 | `TOE_OUT_x` | `toeOUT_Linear` 0x28 | 1e-5 (0x3727c5ac) | 1.0 |
 | `PACKER_RANGE_x` (`mm`) | `packerRange` 0x2c | 0.001 (0x3a83126f) | 1.0 |
-| `*_HF`, `*_HR`: the same damper/spring/rod/packer set | `heaveSprings[0/1].*` | as the wheels' | 1.0 |
-| `INTERNAL_GEAR_n` (per gear; **attached = true**) | `gearSettings[n]` | 1.0 | 1.0 |
+| `*_HF` / `*_HR`: the damper, spring, rod and packer set — only when `heaveSprings[0/1].isPresent` | `heaveSprings[0/1].*` | as the wheels' | 1.0 |
+| `INTERNAL_GEAR_n` per gear (only when the drivetrain has gears; `gearSettings` resized to the count, each set to the gear's ratio as float; an `onValueChanged` lambda; **attached = true**) | `gearSettings[n]` | 1.0 | 1.0 |
 | `FINAL_RATIO` (**attached = true**) | `drivetrain.finalRatio` | 1.0 | 1.0 |
-| `ENGINE_LIMITER`, `COAST_TORQUE_MULT` | the engine's +0x14c, +0x148 | 0.01 | 1.0 |
-| `FF_GAIN`, `STEER_ASSIST` | `car.userFFGain`, `steerAssist` | 1.0; 0.01 | 1.0 |
-
-The rows marked "not read" and the item conditions are still to be taken from
-the asm (rule 3).
+| `ENGINE_LIMITER`, `COAST_TORQUE_MULT` | `Engine::limiterMultiplier` (+0x14c), `coastTorqueMultiplier` (+0x148) | 0.01 | 1.0 |
+| `FF_GAIN` (`%`), `STEER_ASSIST` | `car.userFFGain`, `car.steerAssist` | 1.0, 0.01 | 1.0 |
 
 ### `SetupManager::step(dt)` (0x14028d090) — every physics step
 
@@ -701,10 +766,28 @@ The next `SetupManager::step` applies them. Worked through for lotus_elise_sc
 | CAMBER_LR | −2.0° → 0.034906 | −19.999664 | −19, clamped to `(int)(−1.8/0.1)` = −18 | **0.031415924** | 0.031416 |
 | PRESSURE_LF | 26 (compound 0 at `initItems`) | 26 | 26 | 26 — after the compound 1 (`FRONT_1 PRESSURE_STATIC=25`) was set | 25 → 26 |
 
+**The fuel tab** (`SetupFuelManager::SetupFuelManager`, 0x14016d880): its
+own spinner, not a SetupManager item (the `[FUEL]` section of setup.ini names
+the tab's control): `min 0`, `max (int)physicsInfo.maxFuel`, `step 1`; when the
+car has a race engineer, `defaultValue = (int)car.requestedFuel` (Car
++0x3dd0) and `setValue` with it — before its handler is added. The handler
+(0x14016e510 → physics thread 0x14016e450): if the spinner's value differs
+from `requestedFuel`, a field at engineer-car +0x6c3·8 is copied from +0x6c2·8+4
+(purpose not established); then `Car::setRequestedFuel((float)value, true)` and
+`fuelLapEvaluator.setIgnoreLap(true)`. Whether anything fires the handler at
+session start is not established (the tab has no `resetToDefaultValues` of its
+own). Measured: lotus_elise_sc's `fuel` on the page is 30 in both rest runs,
+the `[FUEL] FUEL=30` of car.ini.
+
+**The electronics tab** (`SetupElectronics`, 0x14016a020): spinners for ABS,
+TC, engine brake, ERS power/recovery, heat charging, turbo (`add*`,
+0x14016b900…0x14016c890); `resetToDefaultValues` (0x14016d350) sets each
+non-read-only spinner to `(int)` of its data's +0x28 float, then the tab's own
+items. The components are not ported, so neither is the tab.
+
 Not read yet: the exact physics step at which these land (they are queued
-from the UI thread while the session loads), `SetupElectronics`,
-`SetupFuelManager`, the read-only ("fixed setup") path,
-`SetupScreen::loadSetupAbsolutePath`.
+from the UI thread while the session loads), the read-only ("fixed setup")
+path, `SetupScreen::loadSetupAbsolutePath`.
 
 ## Not read yet (block D continues)
 
@@ -714,15 +797,18 @@ ray caster, `SurfacesManager` whole. The car at rest is compared in
 docs/research/03-car-at-rest.md.
 
 Still open, in the order the comparison asks for them:
-* the setup at session start, the rest of it: the `initItems` rows marked "not
-  read", the items of components not ported (ARB, differentials, brakes,
-  heave springs, gears, engine), `SetupElectronics`, `SetupFuelManager`, the
-  fixed-setup path, and on which physics step the queued writes land; who
+* the setup at session start, the rest of it: the items of components not
+  ported (ARB, wings, differentials, heave springs, gears, engine, FF, steer
+  assist) — read whole in the table above, created when their components
+  are; the electronics tab; whether the fuel tab's handler fires at start;
+  the fixed-setup path; on which physics step the queued writes land; who
   calls `setSteerLengthOffset` after construction (the steering — so a
   `TOE_OUT` change from the setup reaches the steer link; ours only at
   construction);
-* `BrakeSystem::step` (the original's front wheels are locked at rest) and
-  `Drivetrain::step` (a driven wheel's speed);
+* `BrakeSystem`'s remaining paths: the DynamicController EBB and steer brake,
+  `stepTemps` with `PERF_CURVE`; who sets `controls.brake = 1` in the pits;
+* `Drivetrain::step` (a driven wheel's speed: the original's rear wheels move,
+  sd 0.0023 rad/s, ours stay at 0);
 * the thermal model (`stepThermalModel`, `pressureDynamic`, grain, blister,
   flat spots) — the original's dynamic pressure rises 0.001–0.005 psi at rest,
   and only through it does the setup's `pressureStatic` reach the tyre's

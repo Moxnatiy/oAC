@@ -3,6 +3,7 @@
 #include "physics/tyre.h"
 
 #include <cmath>
+#include <cstdio>
 
 namespace oac::physics {
 
@@ -76,6 +77,14 @@ void applySetupScreenAtSessionStart(SetupManager& setup, const config::Ini& setu
                                            : ShowClicks::None;
         def.defaultValue = makeSpinner(def).value;
         defs.push_back(def);
+    }
+
+    // What this port cannot apply yet: a section with no SetupManager item
+    // here. In the original some are items of components not ported, others
+    // belong to other tabs (FUEL — SetupFuelManager; the electronics).
+    for (const auto& name : setupIni.sections()) {
+        if (name == "DISPLAY_METHOD" || setup.find(name)) continue;
+        std::printf("WARNING: setup.ini [%s] is not applied (no ported setup item)\n", name.c_str());
     }
 
     // resetTabsValueToDefault (0x14017f950). SetupTyresManager's reset

@@ -94,16 +94,22 @@ int main(int argc, char** argv) {
     const auto keys = vfs::installedDlcKeys(vfs::appManifestFor(root));
     const auto data = vfs::CarData::open(root / "content" / "cars" / car, keys);
     const auto ci = carIni(data, "car.ini"), si = carIni(data, "suspensions.ini"), ti = carIni(data, "tyres.ini"),
-               di = carIni(data, "drivetrain.ini");
-    if (!ci || !si || !ti || !di) {
+               di = carIni(data, "drivetrain.ini"), bi = carIni(data, "brakes.ini");
+    const auto setupIni = carIni(data, "setup.ini");
+    if (!ci || !si || !ti || !di || !bi) {
         std::fprintf(stderr, "car data missing\n");
         return 1;
     }
-    physics::Car c(core, engine, trackSurfaces, {&*ci, &*si, &*ti, &*di});
+    physics::Car c(core, engine, trackSurfaces, {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr});
     c.setupManager().carName = car;
     // The setup screen as the session loads (the original's player car in
     // the pits): only when the car has a setup.ini.
-    if (const auto setupIni = carIni(data, "setup.ini")) c.applySetupScreen(*setupIni, *ti);
+    if (setupIni) c.applySetupScreen(*setupIni, *ti);
+    // The inputs, measured on the original at rest in the pits: brake = 1,
+    // gas = clutch = steer = 0 on every step of both rest runs (the physics
+    // page; docs/research/03-car-at-rest.md). The handbrake is not on the
+    // page: 0, not measured.
+    c.controls.brake = 1.0f;
     engine.addCar(&c);
     pit.M42 += 0.40f;
     c.place(pit);
@@ -157,6 +163,9 @@ int main(int argc, char** argv) {
         p.velocity[1] = v.y;
         p.velocity[2] = v.z;
         p.fuel = static_cast<float>(c.fuel());
+        p.brake = c.controls.brake;
+        p.gas = c.controls.gas;
+        p.speedKmh = c.getSpeed() * 3.6f; // SharedMemoryWriter: Car::getSpeed() * 3.6f (__real@40666666)
         telemetry::ShmLogRecordHeader r{static_cast<std::int64_t>(t), static_cast<std::uint32_t>(sizeof p),
                                         static_cast<std::uint8_t>(telemetry::PageKind::Physics), {0, 0, 0}};
         std::fwrite(&r, sizeof r, 1, f);
