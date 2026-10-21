@@ -11,13 +11,86 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   car is already settled when the log starts, gear neutral, brake on.
 * **Ours**: `tools/rest_probe` — the track's physics meshes from its kn5
   files (both surface files, see below), the car from its data, placed at
-  the pit's matrix raised 0.40 m (a probe initial condition: `Car::forcePosition`
-  is not reversed), 10 000 steps of `PhysicsEngine::step(0.003f)`, written as
-  the same log format → `captures/ours_rest.oacshm`.
-* **The comparison**: `shm_log_info <log> --stats <field> --from 10` — mean,
-  standard deviation, min and max over the records from 10 s on. A step-by-step
-  `telemetry_diff` is meaningless here: the two runs start in different
-  states, and the original is not bit-reproducible from run to run anyway.
+  the pit's matrix raised 0.40 m (a probe initial condition: our
+  stand-in for `Car::forcePosition`), 40 000 steps (120 s) of
+  `PhysicsEngine::step(0.003f)`, written as the same log format →
+  `captures/ours_rest.oacshm`.
+* **The comparison**: `shm_log_info <log> --stats <field> --from <s>` — mean,
+  standard deviation, min, max and the count of exact zeros; the original's
+  logs from 10 s, **ours from 90 s** (from the fifth pass on: once the car
+  sleeps, the last millimetre of settling takes about a minute — see below).
+  `--dump n` prints a field step by step. A step-by-step `telemetry_diff` is
+  meaningless here: the two runs start in different states, and the original
+  is not bit-reproducible from run to run anyway.
+
+## Fifth pass (2026-10-21): the wheel spread, the creep, the car asleep
+
+| channel | orig 1 | orig 2 | ours, 90–120 s |
+|---|---|---|---|
+| `wheelLoad`, N | 2111.3 / 2109.8 / 2921.2 / 2920.1 | 2110.4 / 2111.4 / 2920.2 / 2921.0 | 2111.0 / 2110.8 / 2920.9 / 2920.5 |
+| `wheelLoad` sd, N | 3.2 / 3.0 / 4.1 / 3.8 | 3.6 / 2.9 / 4.3 / 3.9 | 3.5 / 3.0 / 4.4 / 4.3 |
+| `suspensionTravel`, m | 0.13616 / 0.13614 / 0.14164 / 0.14161 | 0.13611 / 0.13612 / 0.14163 / 0.14165 | 0.13609 / 0.13607 / 0.14165 / 0.14163 |
+| `suspensionTravel` sd | | 4.4e-5 / 3.6e-5 / 3.1e-5 / 6.1e-5 | 1.1e-4 / 6.6e-5 / 8.0e-5 / 8.4e-5 |
+| `camberRAD` | | −0.000161 / +0.000139 / −0.032653 / +0.032638 | −0.000133 / +0.000146 / −0.032641 / +0.032651 |
+| `wheelAngularSpeed` rear sd, rad/s; zeros | 0.0022 / 0.0023; 2/3 | 0.00224 / 0.00240; 4443 of 6666 | **0.00222 / 0.00231; 6667 of 10000** |
+| `wheelSlip` front / rear | | 0.0039 / 0.0037 / 0.0343 / 0.0346 | 0.0042 / 0.0039 / 0.0346 / 0.0346 |
+| `velocity` sd x / y / z, m/s | | 2.2e-4 / 4.8e-5 / 2.3e-4 | 2.3e-4 / 4.5e-5 / 2.3e-4 |
+| `localAngularVel` sd | | 1.4e-4 / 2.7e-4 / 2.0e-4 | 1.5e-4 / 2.6e-4 / 2.3e-4 (30-s run) |
+| `rpms` | 849–852 | mean 850.10, sd 0.34 | mean 850.09, sd 0.36 |
+| `wheelsPressure` | | 26.0014 / 26.0014 / 26.005 / 26.005 | 26 / 26 / 26 / 26 |
+
+Bit-reproducible run to run (sha256 `da748e280e760bf5…`, 120 s).
+
+How the 15 % wider rear wheel spread was taken apart:
+
+1. **The tyre's torque at rest is right.** `Tyre::step`'s balance for VERSION ≥ 10
+   (0x1402840b1): `rollingResistence − (sign(ω) · max(absOverride · brake,
+   handBrake) + localMX) + electricTorque`, as ours; rolling resistance only
+   above |ω| > 1. A driven wheel's ω on its non-zero steps is ≈ `dt ·
+   loadedRadius · Fx / angularInertia` — the 3-step cycle (non-zero, 0, 0)
+   is the same in the original (`--dump`).
+2. **The grip: the thermal factor.** `getCorrectedD` multiplies by
+   `TyreThermalModel::thermalMultD = performanceCurve(practicalTemp)`; with
+   the tyres at the ambient 26 °C, `tcurve_semis.lut` gives 0.929. Ported (the
+   heat flows are not: the temperatures stay at ambient — the original's
+   `pressureDynamic` shows its core only 0.01–0.03 °C above). The rear
+   `wheelSlip` went from 0.0325 to the original's 0.0343 — SCTM's `cf` scales
+   with `1 / ((u − 1) · 0.75 + 1)`. Through Fx it moves ω by only 2 %.
+3. **The body was creeping.** The page's `velocity` had a steady 0.5 mm/s
+   along the car's heading in ours, 0.05 in the original, the same for every
+   placement tried (`--shift`, `--drop`). The pit slopes 0.00084 rad along the
+   heading (the contact normal); at rest only the tyres' slip holds the car,
+   and slip answers velocity, not position, so a constant force makes a
+   constant creep. A trace of our tyres (`--trace`) showed the hold itself as
+   the formulas predict.
+4. **Float32 at x ≈ −71 m.** On most steps the body's position does not change
+   at all: one float step there is 7.6e-6 m, and `pos += v · dt` (~1e-6 m)
+   rounds back. The positions are frozen; the motion lives in the velocities
+   and the joints' error correction. Same in the original (single-precision
+   ODE at the same spot) — it explains why the page's mean velocity does not
+   integrate to the displacement, not the difference.
+5. **The cause: the car sleeps.** `Car::step` (0x140275da0), never ported:
+   below 0.5 m/s, with |angular velocity|² < 1, every tyre loaded and no
+   gas-and-clutch in gear, a counter runs; past `framesToSleep` (50 steps)
+   the body and the fuel tank are `stop()`ped — velocities, force and torque
+   zeroed — **every step**, before the components. Nothing slow survives:
+   the creep, the mean wheel bias and the slow body motion are gone, and the
+   load jitter I had put down to missing components (it was half the
+   original's) now matches too — it was the creep's slow motion standing in
+   for it. The rear wheel spread is the original's.
+6. **The settling is slow once asleep**: with the body's velocity cleared every
+   step, the last millimetre of travel takes about a minute; ours drops at
+   0.4 m and the original's log starts long after its car was placed. Hence
+   the 90–120 s window. Travel and camber sd are still about 2× the
+   original's in it — possibly the tail of that settling; not established.
+
+Still open at rest: the front `wheelSlip` 7 % above the original's; the
+pressure's 0.001–0.005 psi (the heat flows); `Car::forcePosition` itself
+(read: `y + baseCarHeight + 0.01f`, `Car::reset`, the body's `stop` and
+position, the fuel tank, each suspension's `stop` and `attach`, the
+drivetrain, brakes and tyres reset, **`setCurrentGear(1, true)`** — neutral,
+`framesToSleep = 50`; not ported yet, and `RaceEngineer::getBaseCarHeight`
+not read).
 
 The measure's limits (rule 13): a settled mean says the equilibrium matches,
 not that the dynamics do; the original's spread between its own runs (column

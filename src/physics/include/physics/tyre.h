@@ -12,6 +12,8 @@
 #include "config/curve.h"
 #include "config/ini.h"
 #include "core/math.h"
+#include "physics/curve_reader.h"
+#include "physics/engine.h"
 #include "physics/suspension.h"
 #include "physics/track_surfaces.h"
 
@@ -66,13 +68,30 @@ struct TyreCompound {
     float pressureSpringGain = 0, pressureRRGain = 0, pressureGainD = 0, idealPressure = 0;
     float pressureStatic = 0; // PRESSURE_STATIC; also the pressure reference
     SCTM scTM;
+    // [THERMAL_FRONT] / [THERMAL_FRONT_n] (or REAR) PERFORMANCE_CURVE: core
+    // temperature → grip (TyreThermalModel::performanceCurve).
+    config::Curve performanceCurve;
+};
+
+// TyreThermalModel (acs.pdb, 0xe0): the parts this port has. The heat flows
+// (addThermalInput, addThermalCoreInput, step's patch transfers, the
+// rotation phase) are not ported: the temperatures stay where reset put
+// them — the ambient temperature. What is ported is the grip factor
+// thermalMultD = performanceCurve(practicalTemp) that step computes last.
+struct TyreThermal {
+    config::Curve performanceCurve;
+    bool isActive = true;          // ctor (0x14026df80)
+    float thermalMultD = 1.0f;     // ctor
+    float coreTemp = 0.0f, patchTemp = 0.0f, practicalTemp = 0.0f;
+    float camberSpreadK = 1.4f;    // ctor; [ADDITIONAL1] CAMBER_TEMP_SPREAD_K
 };
 
 class Tyre {
 public:
     // Tyre::init (0x140280650): initCompounds — every compound of the wheel's
     // section — then setCompound(0) and reset.
-    Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& tyresIni, int index, bool driven);
+    Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& tyresIni, int index, bool driven,
+         const PhysicsEngine& physics, const CurveReader& curves);
 
     void step(float dt);   // 0x140283800
 
@@ -84,6 +103,10 @@ public:
     // The field the PRESSURE_x setup item is connected to.
     float& pressureStaticRef() { return status_.pressureStatic; }
     // TyreInputs (acs.pdb): what BrakeSystem::step writes.
+    // For traces: the road-frame velocities of the last step.
+    float roadVelocityX() const { return roadVelocityX_; }
+    float slidingVelocityX() const { return slidingVelocityX_; }
+    float slidingVelocityY() const { return slidingVelocityY_; }
     float& brakeTorque() { return brakeTorque_; }
     float& handBrakeTorque() { return handBrakeTorque_; }
     // What Drivetrain::step reads and writes on a driven tyre.
@@ -102,7 +125,14 @@ private:
     void updateAngularSpeed(float dt);  // 0x140284fa0
     void updateLockedState(float dt);   // 0x140285070
     float getDynamicK() const;          // 0x140280560
+    float getCorrectedD(float d) const; // 0x140280190
+    void stepThermalModel(float dt);    // 0x140284ca0, the ported part
+    void resetThermal();                // TyreThermalModel::reset (0x1402ae1c0)
 
+    const PhysicsEngine& physics_;
+    TyreThermal thermal_;
+    float pressureTemperatureGain_ = 0.16f; // Tyre ctor; [ADDITIONAL1] PRESSURE_TEMPERATURE_GAIN
+    float blanketTemperature_ = 80.0f;      // Tyre ctor; [ADDITIONAL1] BLANKETS_TEMP (blankets not ported)
     Suspension& hub_;
     const TrackSurfaces& track_;
     int index_;

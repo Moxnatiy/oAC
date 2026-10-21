@@ -231,17 +231,37 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
 
 } // namespace
 
-Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, int index, bool driven)
-    : hub_(hub), track_(track), index_(index), driven_(driven) {
-    // initCompounds: the wheel's section, then <section>_1, _2, … while the
-    // section exists (the name built with a stringstream, "_" and the index
-    // only for n > 0).
+Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, int index, bool driven,
+           const PhysicsEngine& physics, const CurveReader& curves)
+    : physics_(physics), hub_(hub), track_(track), index_(index), driven_(driven) {
+    // TyreThermalModel::init (0x1402ae170): coreTemp = the ambient temperature.
+    thermal_.coreTemp = physics_.ambientTemperature;
+    // initCompounds: [ADDITIONAL1] (when present), then the wheel's section,
+    // then <section>_1, _2, … while the section exists (the name built with a
+    // stringstream, "_" and the index only for n > 0); the thermal section
+    // THERMAL_FRONT / THERMAL_REAR the same way.
     version_ = ini.getInt("HEADER", "VERSION").value_or(0);
+    if (ini.hasSection("ADDITIONAL1")) {
+        blanketTemperature_ = getF(ini, "ADDITIONAL1", "BLANKETS_TEMP");
+        pressureTemperatureGain_ = getF(ini, "ADDITIONAL1", "PRESSURE_TEMPERATURE_GAIN");
+        if (ini.hasKey("ADDITIONAL1", "CAMBER_TEMP_SPREAD_K")) thermal_.camberSpreadK = getF(ini, "ADDITIONAL1", "CAMBER_TEMP_SPREAD_K");
+    }
     const std::string base = index < 2 ? "FRONT" : "REAR";
+    const std::string thermalBase = index < 2 ? "THERMAL_FRONT" : "THERMAL_REAR";
     for (int n = 0;; ++n) {
-        const std::string s = n == 0 ? base : base + "_" + std::to_string(n);
+        const std::string suffix = n == 0 ? "" : "_" + std::to_string(n);
+        const std::string s = base + suffix;
         if (!ini.hasSection(s)) break;
-        compounds_.push_back(readCompound(ini, s, version_));
+        TyreCompound c = readCompound(ini, s, version_);
+        const std::string ts = thermalBase + suffix;
+        if (ini.hasSection(ts)) {
+            const std::string file = ini.getString(ts, "PERFORMANCE_CURVE");
+            if (!file.empty()) {
+                if (auto curve = curves(file)) c.performanceCurve = *curve;
+                else std::printf("WARNING: tyre performance curve %s not found\n", file.c_str());
+            }
+        }
+        compounds_.push_back(std::move(c));
     }
     setCompound(0);
 
@@ -249,6 +269,41 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
     status_.isLocked = true;
     status_.inflation = 1.0f;
     worldRotation_ = hub_.getHubWorldMatrix();
+    resetThermal();
+}
+
+void Tyre::resetThermal() {
+    // TyreThermalModel::reset (0x1402ae1c0): coreTemp = ambient (26 without a
+    // car), every patch's T = coreTemp, phase 0.
+    thermal_.coreTemp = physics_.ambientTemperature;
+    thermal_.patchTemp = thermal_.coreTemp;
+}
+
+float Tyre::getCorrectedD(float d) const {
+    // Tyre::getCorrectedD (0x140280190): the thermal factor
+    // (TyreThermalModel::getCorrectedD, 0x1402adbc0: · thermalMultD when
+    // active), the pressure term; the wear curve (virtualKM) is not ported.
+    float v = thermal_.isActive ? d * thermal_.thermalMultD : d;
+    v = v / (std::fabs(status_.pressureDynamic - idealPressure_) * pressureGainD_ + 1.0f);
+    return v;
+}
+
+void Tyre::stepThermalModel(float) {
+    // Tyre::stepThermalModel (0x140284ca0): the thermal inputs and
+    // TyreThermalModel::step's heat flows are not ported (the temperatures
+    // keep their reset value). The end of TyreThermalModel::step
+    // (0x1402ae340) is: when active and the curve has points,
+    // practicalTemp = (getCurrentCPTemp − coreTemp) · 0.25 + coreTemp and
+    // thermalMultD = performanceCurve(practicalTemp). getCurrentCPTemp
+    // (0x1402adbe0) weighs three patches by the camber; with every patch at
+    // one temperature it is that temperature. Tyre blankets: not ported
+    // (allowTyreBlankets is off in the measured runs, assists.ini
+    // TYRE_BLANKETS=0).
+    if (thermal_.isActive && thermal_.performanceCurve.getCount() > 0) {
+        const float cp = thermal_.patchTemp;
+        thermal_.practicalTemp = (cp - thermal_.coreTemp) * 0.25f + thermal_.coreTemp; // 0x3e800000
+        thermal_.thermalMultD = thermal_.performanceCurve.getValue(thermal_.practicalTemp);
+    }
 }
 
 void Tyre::setCompound(int index) {
@@ -277,6 +332,10 @@ void Tyre::setCompound(int index) {
     scTM_ = c.scTM;
     status_.pressureStatic = c.pressureStatic;
     status_.pressureDynamic = c.pressureStatic;
+    // The thermal patch data and the performance curve, then
+    // TyreThermalModel::reset.
+    thermal_.performanceCurve = c.performanceCurve;
+    resetThermal();
 }
 
 float Tyre::getDynamicK() const {
@@ -358,9 +417,8 @@ void Tyre::addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, co
         status_.slipAngleRAD = 0.0f;
         status_.slipRatio = 0.0f;
     }
-    // getCorrectedD (0x140280190): TyreThermalModel::getCorrectedD is not
-    // reversed (taken as 1); the pressure term is; no wear curve yet.
-    const float pressureCorr = 1.0f / (std::fabs(status_.pressureDynamic - idealPressure_) * pressureGainD_ + 1.0f);
+    // grip = getCorrectedD(1) · surface.gripMod · dynamicGripLevel.
+    const float pressureCorr = getCorrectedD(1.0f);
     const float dynamicGrip = 1.0f; // track->dynamicGripLevel: SESSION_START=100 in race.ini → 1 (Track not reversed)
     SCTM::Input in{load, status_.slipAngleRAD, status_.slipRatio, status_.camberRAD, totalHubVelocity_,
                    pressureCorr * (surface ? surface->gripMod : 1.0f) * dynamicGrip,
@@ -476,7 +534,10 @@ void Tyre::step(float dt) {
         oldAngularVelocity_ = status_.angularVelocity;
     }
     if (totalHubVelocity_ < 10.0f) status_.slipFactor = std::fabs(totalHubVelocity_ * 0.1f) * status_.slipFactor;
-    // stepThermalModel, pressureDynamic, grain/blister, flat spot: not reversed yet.
+    stepThermalModel(dt);
+    // (coreTemp − 26.0f (0x41d00000)) · pressureTemperatureGain + pressureStatic.
+    status_.pressureDynamic = (thermal_.coreTemp - 26.0f) * pressureTemperatureGain_ + status_.pressureStatic;
+    // stepGrainBlister, stepFlatSpot, onStepCompleted: not ported.
 }
 
 } // namespace oac::physics

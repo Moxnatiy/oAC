@@ -1,7 +1,11 @@
 // rest_probe: our engine's car standing in the pit, logged like the original.
 //
 //   rest_probe [--root <install>] [--car lotus_elise_sc] [--track magione]
-//              [--seconds 30] [--out captures/ours_rest.oacshm]
+//              [--seconds 120] [--out captures/ours_rest.oacshm] [--trace <file.tsv>] [--drop 0.40] [--shift 0]
+//
+// --trace: per step and per tyre, what the page does not carry (slip ratio
+// and angle, Fx, Fy, the road-frame velocities, the feedback torque) — ours
+// only, for finding which internal quantity differs.
 //
 // Builds the track's physics surfaces from its kn5 files, the car from its
 // data.acd, places the car at AC_PIT_0 and runs PhysicsEngine steps of
@@ -55,8 +59,12 @@ std::optional<model::Kn5File> kn5(const fs::path& p) {
 
 int main(int argc, char** argv) {
     fs::path root = "Game Files";
-    std::string car = "lotus_elise_sc", track = "magione", out = "captures/ours_rest.oacshm";
-    double seconds = 30.0;
+    std::string car = "lotus_elise_sc", track = "magione", out = "captures/ours_rest.oacshm", trace;
+    // 120 s: at rest the car sleeps (Car::step stops the body every step),
+    // which makes the last of the settling slow — compare from 90 s on.
+    double seconds = 120.0;
+    float drop = 0.40f; // the height above AC_PIT_0 the body starts at (a probe initial condition)
+    float shift = 0.0f; // a world x and z offset of the start, m (to test how the rest depends on placement)
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--root") root = argv[i + 1];
@@ -64,6 +72,9 @@ int main(int argc, char** argv) {
         else if (a == "--track") track = argv[i + 1];
         else if (a == "--seconds") seconds = std::atof(argv[i + 1]);
         else if (a == "--out") out = argv[i + 1];
+        else if (a == "--trace") trace = argv[i + 1];
+        else if (a == "--drop") drop = static_cast<float>(std::atof(argv[i + 1]));
+        else if (a == "--shift") shift = static_cast<float>(std::atof(argv[i + 1]));
     }
 
     physics::PhysicsCore core;
@@ -125,7 +136,9 @@ int main(int argc, char** argv) {
     // session start is not read (Drivetrain::init leaves 0, reverse).
     c.drivetrain().currentGear = 1;
     engine.addCar(&c);
-    pit.M42 += 0.40f;
+    pit.M42 += drop;
+    pit.M41 += shift;
+    pit.M43 += shift;
     c.place(pit);
 
     // The log.
@@ -139,11 +152,23 @@ int main(int argc, char** argv) {
     h.qpcFrequency = 1000; // timestamps: physics time in ms
     std::fwrite(&h, sizeof h, 1, f);
 
+    std::FILE* tr = trace.empty() ? nullptr : std::fopen(trace.c_str(), "w");
+    if (tr) std::fprintf(tr, "step\ttyre\tslipRatio\tslipAngle\tFx\tFy\troadVx\tslideVx\tslideVy\tfeedback\tomega\tload\tbodyX\tbodyY\tbodyZ\n");
     const long steps = static_cast<long>(seconds * 1000.0 / 3.0);
     double t = 0.0;
     for (long s = 0; s < steps; ++s) {
         t += 3.0;
         engine.step(0.003f, t, t);
+        if (tr) {
+            for (int i = 0; i < 4; ++i) {
+                const auto& ty = c.tyre(i);
+                const auto& st = ty.status();
+                const auto bp = c.body().getPosition();
+                std::fprintf(tr, "%ld\t%d\t%.9g\t%.9g\t%.9g\t%.9g\t%.9g\t%.9g\t%.9g\t%.9g\t%.9g\t%.9g\t%.9g\t%.9g\t%.9g\n", s, i,
+                             st.slipRatio, st.slipAngleRAD, st.Fx, st.Fy, ty.roadVelocityX(), ty.slidingVelocityX(),
+                             ty.slidingVelocityY(), st.feedbackTorque, st.angularVelocity, st.load, bp.x, bp.y, bp.z);
+            }
+        }
         telemetry::SPageFilePhysics p{};
         p.packetId = static_cast<std::int32_t>(s);
         // The fields SharedMemoryWriter takes from TyreStatus and the tyre
@@ -177,6 +202,19 @@ int main(int argc, char** argv) {
         p.velocity[1] = v.y;
         p.velocity[2] = v.z;
         p.fuel = static_cast<float>(c.fuel());
+        {
+            // Car::getLocalAngularVelocity / getLocalVelocity: the body's
+            // angular / linear velocity through worldToLocalNormal (vtable
+            // +0x68; dBodyVectorFromWorld).
+            const auto w = c.body().getAngularVelocity();
+            dVector3 lw, lv;
+            dBodyVectorFromWorld(c.body().id(), w.x, w.y, w.z, lw);
+            dBodyVectorFromWorld(c.body().id(), v.x, v.y, v.z, lv);
+            for (int k = 0; k < 3; ++k) {
+                p.localAngularVel[k] = static_cast<float>(lw[k]);
+                p.localVelocity[k] = static_cast<float>(lv[k]);
+            }
+        }
         p.brake = c.controls.brake;
         p.gear = c.drivetrain().currentGear;                         // drivetrain.currentGear
         p.rpms = static_cast<std::int32_t>(c.drivetrain().getEngineRPM()); // (int)getEngineRPM()
@@ -192,6 +230,7 @@ int main(int argc, char** argv) {
         }
     }
     std::fclose(f);
+    if (tr) std::fclose(tr);
     std::printf("wrote %s (%ld steps)\n", out.c_str(), steps);
     return 0;
 }

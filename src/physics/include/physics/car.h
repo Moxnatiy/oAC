@@ -92,6 +92,8 @@ private:
     std::unique_ptr<BrakeSystem> brakeSystem_;
     std::unique_ptr<Drivetrain> drivetrain_;
     float speed_ = 0.0f;
+    int framesToSleep_ = 50; // 0x32 (Car::Car, Car::forcePosition)
+    int sleepingFrames_ = 0;
 };
 
 } // namespace oac::physics

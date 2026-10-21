@@ -30,7 +30,7 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
         suspensions_[i] = std::make_unique<Suspension>(core, *body_, *files.suspensions, i);
         const bool rear = i >= 2;
         const bool driven = (traction == "RWD" && rear) || (traction == "FWD" && !rear) || traction == "AWD";
-        tyres_[i] = std::make_unique<Tyre>(*suspensions_[i], track, *files.tyres, i, driven);
+        tyres_[i] = std::make_unique<Tyre>(*suspensions_[i], track, *files.tyres, i, driven, engine, files.curves);
     }
     // Drivetrain::init (Engine::init inside), after Tyre::init and the
     // steering (Car::Car's order, docs/functions/ksPhysicsAC.md).
@@ -115,7 +115,33 @@ void Car::step(float dt) {
     // fuelTankJoint->setERPCFM(erp, -1): only the ERP (cfm <= 0 is skipped).
     if (0.0f < erp) dJointSetFixedParam(fuelTankJoint_, dParamERP, erp);
     updateBodyMass();
-    // stepComponents (0x1402764d0), the reversed parts in their order.
+    // Autoclutch::step: not ported. Sleeping (docs/functions/ksPhysicsAC.md,
+    // Car::step 8): at rest the body and the fuel tank are stopped every step.
+    {
+        bool allLoaded = true;
+        for (auto& t : tyres_) {
+            if (t->status().load <= 0.0f) {
+                allLoaded = false;
+                break;
+            }
+        }
+        const core::vec3f w = body_->getAngularVelocity();
+        if (0.5f <= speed_ || 1.0f <= w.x * w.x + w.y * w.y + w.z * w.z) {
+            sleepingFrames_ = 0;
+        } else {
+            if ((0.01f < controls.gas && 0.01f < controls.clutch && drivetrain_->currentGear != 1) || !allLoaded) {
+                sleepingFrames_ = 0;
+            } else {
+                sleepingFrames_ = sleepingFrames_ + 1;
+            }
+            if (framesToSleep_ < sleepingFrames_) {
+                body_->stop();
+                fuelTankBody_->stop();
+            }
+        }
+    }
+    // stepThermalObjects: not ported. stepComponents (0x1402764d0), the
+    // reversed parts in their order.
     Tyre* t[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
     brakeSystem_->step(dt, {controls.brake, controls.handBrake, speed_}, t);
     for (auto& s : suspensions_) s->step(dt);

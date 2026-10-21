@@ -64,8 +64,31 @@ Decompilation: `ghidra_projects/decomp/car_core.c`; the order of calls from
    `fuelConsumptionK` (formula not taken down yet), clamped at 0.
 6. **`updateBodyMass`** (below).
 7. Penalties (`CutGas`, `RecoverTime`; `PerformanceMeter::getCurrentSplit`).
-8. `Autoclutch::step(dt)`; sleeping: counters on gas/clutch/gear and angular
-   velocity; past `framesToSleep` the body and the fuel tank get `stop()`.
+7a. `finalSteerAngleSignal = steerLock · controls.steer / steerRatio` (0 when
+   not finite).
+8. `Autoclutch::step(dt)`; then **sleeping**, from the decompilation:
+
+   ```
+   allLoaded = every tyre's status.load > 0
+   if getSpeed() >= 0.5f (0x3f000000) or |body angular velocity|² >= 1.0f:
+       sleepingFrames = 0
+   else:
+       if (controls.gas > 0.01f and controls.clutch > 0.01f and gear != 1) or !allLoaded:
+           sleepingFrames = 0
+       else sleepingFrames += 1
+       if framesToSleep < sleepingFrames:
+           body.stop(0.99f); fuelTankBody.stop(0.99f)      (vtable +0x70; 0x3f7d70a4, unused)
+   ```
+
+   `stop` zeros the linear and angular velocity, the force and the torque
+   (ksPhysicsCoreODE.md). `framesToSleep` is 50 (`Car::Car`, `forcePosition`);
+   `sleepingFrames` counts physics steps. So a car at rest has its body's
+   velocity and accumulated forces cleared every step **before**
+   `stepComponents` — the suspensions and tyres push it from rest each step,
+   and nothing slow (a creep down a slope, a slow bounce) can build up. The
+   hubs are not stopped.
+8a. `accG = worldToLocalNormal((v − lastVelocity) · (1 / dt) · 0.10197f)`
+   (0x3dd0da0b, 1/g), `lastVelocity = v`.
 9. `stepThermalObjects`, **`stepComponents(dt)`**, `updateColliderStatus`,
    `stepJumpStart`.
 
@@ -500,6 +523,62 @@ Dy = dy; Dx = dx; Mz = −(trail · Fy); asy = asySaved
 falloffSpeed + 1) · (1 − asy) + asy`. `getStaticDY/DX(load)`: the load curve
 (cubic spline) if it has points, else `load != 0 ? powf(load, lsExp) · lsMult /
 load : 0`.
+
+### The torque balance and the end of `Tyre::step`
+
+From the disassembly (0x1402840a1–0x140284133): `brake = max(absOverride ·
+brakeTorque, handBrakeTorque)`; VERSION ≥ 10: `feedbackTorque =
+rollingResistence − (sign(ω) · brake + localMX) + electricTorque`; older:
+`(Fx_something(+0x338) · loadedRadius(+0x304) − sign(ω) · brake) +
+rollingResistence + electricTorque` (not read further). Not driven:
+`updateAngularSpeed`, `stepRotationMatrix`. Driven: `updateLockedState`;
+`sign(oldAngularVelocity) != sign(ω)` and `totalHubVelocity < 1` →
+`isLocked = true`; `oldAngularVelocity = ω`. Then the slip-factor fade below
+10 m/s, **`stepThermalModel`**, **`pressureDynamic = (thermalModel.coreTemp −
+26.0f) · pressureTemperatureGain + pressureStatic`** (0x41d00000),
+`stepGrainBlister`, `stepFlatSpot`, `onStepCompleted`.
+
+### The tyre's temperature and grip (`TyreThermalModel`, 0xe0)
+
+`elements`, `stripes`, `patches` (0x28 each, `T` at +0x18), `phase`
+(double), `patchData` (`internalCoreTransfer 0.004`, `coolFactorGain 0`,
+`surfaceTransfer 0.3`, `patchTransfer 0.2`, `patchCoreTransfer 0.2` in the
+ctor), `coreTemp`, `performanceCurve`, `isActive` (true), `thermalMultD`
+(1.0), `practicalTemp`, `camberSpreadK` (1.4), `car`, `coreTInput`
+(constructor 0x14026df80).
+
+* `init(elements, stripes, car)` (0x1402ae170): `Tyre::init` passes 12, 3;
+  `coreTemp = car.physics.ambientTemperature` (26 without a car), active,
+  `buildTyre`.
+* `reset` (0x1402ae1c0): `coreTemp` = ambient, every patch's `T = coreTemp`,
+  `phase 0`. Called by `Tyre::setCompound` (after installing the compound's
+  thermal patch data and **`performanceCurve`** — `[THERMAL_FRONT(_n)]
+  PERFORMANCE_CURVE`, a lut) and by `Tyre::reset`.
+* `getCorrectedD(d, camber)` (0x1402adbc0): `isActive ? d · thermalMultD : d`.
+  `Tyre::getCorrectedD(d, &wear)` (0x140280190) then divides by
+  `|pressureDynamic − idealPressure| · pressureGainD + 1` and multiplies by
+  `wearCurve(virtualKM)` when there is one.
+* the end of `step(dt, ω, camber)` (0x1402ae340): when active and the curve has
+  points, `practicalTemp = (getCurrentCPTemp(camber) − coreTemp) · 0.25f +
+  coreTemp`, `thermalMultD = performanceCurve(practicalTemp)`.
+  `getCurrentCPTemp` (0x1402adbe0): `c = clamp(camber · camberSpreadK, −1,
+  1)`; three patches at the rotation phase, `((c + 1) · T0 + T1 + (1 − c) ·
+  T2) · 0.33333334f` — with every patch at one temperature, that temperature.
+* `Tyre::stepThermalModel` (0x140284ca0): `thermalInput = |sliding| · D ·
+  load · thermalFrictionK · dynamicGripLevel` (· surface grip), the rolling
+  terms by version, `addThermalInput`, `addThermalCoreInput` (VERSION > 4),
+  `TyreThermalModel::step`; then, when `PhysicsEngine::allowTyreBlankets`,
+  `stepTyreBlankets` (0x140284f10: while `tyreBlanketsOn` (true after
+  `Tyre::reset`) and under 10 km/h, `setTemperature(min(optimumTemp,
+  blanketTemperature))`; above, blankets off).
+* `[ADDITIONAL1]` (`initCompounds`): `BLANKETS_TEMP` (Tyre ctor 80),
+  `PRESSURE_TEMPERATURE_GAIN` (Tyre ctor 0.16), `CAMBER_TEMP_SPREAD_K`.
+
+Measured: the original's `pressureDynamic` at rest is 26.0014 (front) /
+26.005 (rear) with gain 0.16 — the core 0.009 / 0.031 °C above the ambient
+26; `assists.ini TYRE_BLANKETS=0`. Ported: the curve, the reset, the grip
+factor, `pressureDynamic`; the heat flows are not, so the temperatures stay
+at ambient (thermalMultD = tcurve_semis(26) = 0.929 for lotus_elise_sc).
 
 ### Wheel spin: `updateAngularSpeed` (0x140284fa0), `updateLockedState` (0x140285070)
 
@@ -1023,12 +1102,15 @@ Still open, in the order the comparison asks for them:
   selects neutral at session start; the engine's turbos, coast curve paths,
   `[THROTTLE_RESPONSE]`, overlap noise (its `sin` constant), damage, stall,
   `precalculatePowerAndTorque`;
-* the thermal model (`stepThermalModel`, `pressureDynamic`, grain, blister,
-  flat spots) — the original's dynamic pressure rises 0.001–0.005 psi at rest,
-  and only through it does the setup's `pressureStatic` reach the tyre's
-  spring rate;
+* the thermal model's heat flows (`addThermalInput`, `addThermalCoreInput`,
+  `TyreThermalModel::step`'s patch transfers and rotation phase, `buildTyre`),
+  grain, blister, flat spots, the tyre blankets — the grip factor, the
+  performance curve, the reset to ambient and `pressureDynamic` are ported
+  (`Tyre::stepThermalModel` below);
 * `Track::step`, `stepWind`, `dynamicGripLevel` (taken as 1 in `tyre.cpp`);
-* `Car::forcePosition` (placing the car on the pit);
+* `Car::forcePosition` (0x14026fe10, read in docs/research/03-car-at-rest.md;
+  not ported — `RaceEngineer::getBaseCarHeight` not read) and who calls it
+  with which rotation;
 * `AntirollBar`, heave springs; the tyre's normal rotation when `cosA <= 0.96`;
   the wear curve; the surface's damping force on the body.
 

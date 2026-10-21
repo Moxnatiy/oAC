@@ -4,7 +4,8 @@
 //
 //   shm_log_info <log.oacshm> [--channels] [--stats <field> [--from <s>]]
 //     --channels  first/last value of every physics field
-//     --stats     mean, standard deviation, min and max of each element of a
+//     --dump n    with --stats: the field's values record by record instead
+//     --stats     mean, standard deviation, min, max and exact zeros of each element of a
 //                 physics field over the records from <s> seconds after the
 //                 first one (default 0): a settled value and its spread
 
@@ -63,6 +64,38 @@ int stats(const ShmLog& log, const char* field, double from) {
     return 0;
 }
 
+// --dump n: the field's values record by record (packetId first), n records
+// from <s> seconds on — for patterns a mean cannot show.
+int dump(const ShmLog& log, const char* field, double from, int count) {
+    const FieldInfo* info = nullptr;
+    PageKind kind = PageKind::Physics;
+    for (auto k : {PageKind::Physics, PageKind::Graphics, PageKind::Static}) {
+        for (const auto& f : fieldsOf(k)) {
+            if (!info && std::strcmp(f.name, field) == 0) {
+                info = &f;
+                kind = k;
+            }
+        }
+    }
+    if (!info) {
+        std::fprintf(stderr, "no field '%s' in any page\n", field);
+        return 1;
+    }
+    const auto pages = log.pages(kind);
+    if (pages.empty()) return 0;
+    const double freq = static_cast<double>(log.header.qpcFrequency);
+    const auto start = pages.front()->qpc;
+    int shown = 0;
+    for (const auto* p : pages) {
+        if (static_cast<double>(p->qpc - start) / freq < from) continue;
+        if (shown++ == count) break;
+        std::printf("%d", p->packetId());
+        for (int i = 0; i < info->count; ++i) std::printf(" %.7g", fieldValue(p->bytes, *info, i));
+        std::printf("\n");
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -72,12 +105,14 @@ int main(int argc, char** argv) {
     }
     bool channels = false;
     const char* statsField = nullptr;
+    int dumpCount = 0;
     double from = 0.0;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--channels") channels = true;
         else if (a == "--stats" && i + 1 < argc) statsField = argv[++i];
         else if (a == "--from" && i + 1 < argc) from = std::atof(argv[++i]);
+        else if (a == "--dump" && i + 1 < argc) dumpCount = std::atoi(argv[++i]);
         else {
             std::fprintf(stderr, "unknown argument %s\n", a.c_str());
             return 2;
@@ -126,6 +161,7 @@ int main(int argc, char** argv) {
             }
         }
     }
+    if (statsField && dumpCount > 0) return dump(*log, statsField, from, dumpCount);
     if (statsField) return stats(*log, statsField, from);
     return 0;
 }

@@ -14,6 +14,7 @@
 
 #include "config/curve.h"
 #include "config/ini.h"
+#include "physics/curve_reader.h"
 
 #include <functional>
 #include <optional>
@@ -43,9 +44,6 @@ struct EngineStatus {
 struct EngineInput {
     float gasInput = 0, carSpeed = 0, altitude = 0, rpm = 0;
 };
-
-// Reads a car data file as a curve (a .lut), from data.acd or the folder.
-using CurveReader = std::function<std::optional<config::Curve>(const std::string& name)>;
 
 class Engine {
 public:
