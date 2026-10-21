@@ -1,0 +1,146 @@
+// ode_oracle_cmp — our ODE against acs.exe's on the same case.
+//
+//   ode_oracle_cmp <case> <oracle result>
+//
+// Runs our vendored ODE on the case as the op says (oracle_case.h), then
+// compares each output with what ode_oracle.exe got from acs.exe's own
+// functions, bit for bit: per output, the number of differing elements, the
+// worst distance in ulps and the first few.
+
+#include "oracle_case.h"
+
+#include <ode/ode.h>
+
+// ODE's internals: dSolveLCP and the stepper's memory arena.
+#include "lcp.h"
+#include "util.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+using namespace oac::oracle;
+
+namespace {
+
+long long ulps(std::uint32_t a, std::uint32_t b) {
+    auto key = [](std::uint32_t u) {
+        const std::int32_t i = static_cast<std::int32_t>(u);
+        return static_cast<long long>(i < 0 ? INT32_MIN - i : i);
+    };
+    return std::llabs(key(a) - key(b));
+}
+
+// `rowStride` > 0: a matrix compared on its strict lower triangle only (the
+// factor L; the rest is scratch).
+int compare(const char* what, const Array& ours, const Array& theirs, int rowStride = 0, int rows = 0) {
+    if (ours.raw.size() != theirs.raw.size()) {
+        std::printf("%s: sizes differ (%zu, %zu)\n", what, ours.raw.size(), theirs.raw.size());
+        return 1;
+    }
+    int diff = 0, shown = 0;
+    long long worst = 0;
+    for (std::size_t k = 0; k < ours.raw.size(); ++k) {
+        if (rowStride > 0) {
+            const int r = static_cast<int>(k) / rowStride, c = static_cast<int>(k) % rowStride;
+            if (r >= rows || c >= r) continue;
+        }
+        if (ours.raw[k] == theirs.raw[k]) continue;
+        ++diff;
+        const long long u = ulps(ours.raw[k], theirs.raw[k]);
+        if (u > worst) worst = u;
+        if (shown++ < 6) {
+            float a, b;
+            std::memcpy(&a, &ours.raw[k], 4);
+            std::memcpy(&b, &theirs.raw[k], 4);
+            std::printf("  %s[%zu]: ours %.9g  acs.exe %.9g  (%lld ulp)\n", what, k, a, b, u);
+        }
+    }
+    std::printf("%s: %d differing element(s), worst %lld ulp\n", what, diff, worst);
+    return diff;
+}
+
+Blob runLdlt(const Blob& in) {
+    const int n = in.arrays.at(0).value(), nskip = in.arrays.at(1).value();
+    Array L = in.arrays.at(2), x = in.arrays.at(3);
+    std::vector<float> d(static_cast<std::size_t>(n), 0.0f);
+    dFactorLDLT(L.f(), d.data(), n, nskip);
+    dSolveLDLT(L.f(), d.data(), x.f(), n, nskip);
+    Blob out;
+    out.op = kOpLdlt;
+    out.arrays = {L, Array::f32(d.data(), d.size()), x};
+    return out;
+}
+
+Blob runLcp(const Blob& in) {
+    const int n = in.arrays.at(0).value(), nub = in.arrays.at(1).value();
+    Array A = in.arrays.at(2), b = in.arrays.at(3), lo = in.arrays.at(4), hi = in.arrays.at(5), findex = in.arrays.at(6);
+    std::vector<float> x(static_cast<std::size_t>(n), 0.0f);
+    dxWorldProcessMemArena* arena = dxAllocateTemporaryWorldProcessMemArena(64u << 20, nullptr, nullptr);
+    arena->ResetState(); // the allocation pointer starts unset (ODE's callers reset it too)
+    dSolveLCP(arena, n, A.f(), x.data(), b.f(), nullptr, nub, lo.f(), hi.f(), findex.raw.empty() ? nullptr : findex.i());
+    dxFreeTemporaryWorldProcessMemArena(arena);
+    Blob out;
+    out.op = kOpLcp;
+    out.arrays = {Array::f32(x.data(), x.size()), A, b, lo, hi};
+    return out;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 3 && argc != 4) {
+        std::fprintf(stderr, "usage: ode_oracle_cmp <case> <oracle result> [<ours> for op 3]\n");
+        return 2;
+    }
+    Blob in, theirs;
+    if (!readBlob(argv[1], in) || !readBlob(argv[2], theirs) || in.op != theirs.op) {
+        std::fprintf(stderr, "cannot read %s / %s, or their ops differ\n", argv[1], argv[2]);
+        return 1;
+    }
+    dInitODE2(0);
+    int diff = 0;
+    if (in.op == kOpLdlt) {
+        const Blob ours = runLdlt(in);
+        const int n = in.arrays[0].value(), nskip = in.arrays[1].value();
+        std::printf("LDLT n %d nskip %d\n", n, nskip);
+        diff += compare("L", ours.arrays[0], theirs.arrays.at(0), nskip, n);
+        diff += compare("d", ours.arrays[1], theirs.arrays.at(1));
+        diff += compare("x", ours.arrays[2], theirs.arrays.at(2));
+    } else if (in.op == kOpLcp) {
+        const Blob ours = runLcp(in);
+        std::printf("LCP n %d nub %d\n", in.arrays[0].value(), in.arrays[1].value());
+        const char* names[] = {"x", "A after", "b after", "lo after", "hi after"};
+        for (int k = 0; k < 5; ++k) diff += compare(names[k], ours.arrays[k], theirs.arrays.at(k));
+    } else if (in.op == kOpWorldStep) {
+        // Ours is not recomputed here: rest_probe --world-case wrote our real
+        // step's result next to the case (<prefix>.ours), given as argv[3].
+        Blob ours;
+        if (argc < 4 || !readBlob(argv[3], ours) || ours.arrays.size() != theirs.arrays.size()) {
+            std::fprintf(stderr, "op 3 needs our result: ode_oracle_cmp <case> <oracle result> <ours>\n");
+            return 1;
+        }
+        // Each body's patch is [0xc0, 0x150): words 2.. are pos(4) R(12) q(4)
+        // lvel(4) avel(4) facc(4) tacc(4).
+        const char* names[] = {"pos", "R", "q", "lvel", "avel", "facc", "tacc"};
+        const int sizes[] = {4, 12, 4, 4, 4, 4, 4};
+        for (std::size_t b = 0; b < ours.arrays.size(); ++b) {
+            int at = 2;
+            for (int f = 0; f < 7; ++f) {
+                Array x, y;
+                x.raw.assign(ours.arrays[b].raw.begin() + at, ours.arrays[b].raw.begin() + at + sizes[f]);
+                y.raw.assign(theirs.arrays[b].raw.begin() + at, theirs.arrays[b].raw.begin() + at + sizes[f]);
+                at += sizes[f];
+                if (x.raw == y.raw) continue;
+                const std::string label = "body " + std::to_string(b) + " " + names[f];
+                diff += compare(label.c_str(), x, y);
+            }
+        }
+        std::printf("world step: %zu bodies, %s\n", ours.arrays.size(), diff ? "differs" : "identical bit for bit");
+    } else {
+        std::fprintf(stderr, "unknown op %u\n", in.op);
+        return 1;
+    }
+    dCloseODE();
+    return diff == 0 ? 0 : 1;
+}

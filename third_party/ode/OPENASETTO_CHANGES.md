@@ -62,6 +62,35 @@ The first step after a respawn still differs (03-car-at-rest.md, eleventh
 pass) after all of the above: what is left is either in this list or on
 Kunos's side (the joints' anchors and target lengths).
 
+## Confirmed against acs.exe's own code (tools/ode_oracle)
+
+`ode_oracle.exe` runs acs.exe's functions in the CrossOver bottle on cases
+captured from our run (CLAUDE.md, "Tools"). On the first step after a respawn
+of lotus_elise_sc at magione (`captures/oracle/respawn_step0*`):
+
+* `dSolveLCP` (op 2: n 26, nub 21) — x and every array it leaves behind are
+  **identical bit for bit** to ours;
+* the whole `dWorldStep` (op 3: 6 bodies, 21 joints rebuilt in creation order
+  with acs.exe's own `dBodyCreate`/`dJointCreate*`) — every body's position,
+  rotation, quaternion and velocities after the step **identical bit for
+  bit**. A one-ulp change of one force in the case makes them differ (1–4
+  ulp), so the comparison sees single bits.
+
+So for joints-only islands (DBall + fixed, no contacts) our ODE computes what
+acs.exe's does. Contacts, `_dLDLTRemove`'s RCPPS path and the colliders are
+not covered by these cases yet.
+
+Upstream behaviour worth knowing (unchanged, the same in acs.exe): the
+stepper's `nub` counts fully unbounded **joints**, not rows (step.cpp stage 0,
+`mix_start − unb_start`), so with multi-row joints (the fixed joint's 6)
+`dSolveLCP` runs the general Dantzig path even when every row is unbounded.
+
+## Added: the instrument hook `dOpenAsettoSetLcpHook`
+
+`include/ode/openasetto.h`, `ode/src/lcp.cpp`: a callback at the entry of
+`dSolveLCP` with n, nskip, nub, A, b, lo, hi, findex — for capturing oracle
+cases. NULL by default; it computes nothing.
+
 ## Build: the trimesh switches on the command line
 
 `dTriIndex` (`include/ode/common.h`) is `duint16` only when

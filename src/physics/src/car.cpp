@@ -12,6 +12,8 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     fuel_ = files.car->getFloat("FUEL", "FUEL").value_or(0.0f);
     if (fuel_ == 0.0) fuel_ = 30.0;
     requestedFuel_ = static_cast<float>(fuel_);
+    steerLock_ = files.car->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
+    steerRatio_ = files.car->getFloat("CONTROLS", "STEER_RATIO").value_or(0.0f);
     // The fuel tank: a 1 kg box of 0.5 m at [FUELTANK] POSITION (given as a
     // world position while the car is still at the origin), on a fixed joint.
     const auto tank = files.car->getVector3("FUELTANK", "POSITION").value_or(core::vec3f{});
@@ -162,6 +164,12 @@ void Car::step(float dt) {
     // fuelTankJoint->setERPCFM(erp, -1): only the ERP (cfm <= 0 is skipped).
     if (0.0f < erp) dJointSetFixedParam(fuelTankJoint_, dParamERP, erp);
     updateBodyMass();
+    // Car::step 7a (0x140276250): (steerLock · controls.steer) / steerRatio,
+    // a DIVSS; _fdtest > 0 (infinite or NaN) gives 0.
+    {
+        const float s = steerLock_ * controls.steer / steerRatio_;
+        finalSteerAngleSignal_ = std::isfinite(s) ? s : 0.0f;
+    }
     // Autoclutch::step: not ported. Sleeping (docs/functions/ksPhysicsAC.md,
     // Car::step 8): at rest the body and the fuel tank are stopped every step.
     {
@@ -193,7 +201,10 @@ void Car::step(float dt) {
     brakeSystem_->step(dt, {controls.brake, controls.handBrake, speed_}, t);
     for (auto& s : suspensions_) s->step(dt);
     for (auto& t : tyres_) t->step(dt);
-    // … SteeringSystem, AutoBlip, AutoShifter, GearChanger (not ported), then:
+    // HeaveSpring, DRS, AeroMap, Kers, ERS (not ported), then
+    // SteeringSystem::step — the front steer links reseated every step.
+    steering_.step(finalSteerAngleSignal_, *suspensions_[0], *suspensions_[1]);
+    // AutoBlip, AutoShifter, GearChanger (not ported), then:
     drivetrain_->step(dt, {controls.gas, controls.clutch, speed_});
     for (auto& arb : antirollBars_) arb.step(dt);
     // ABS, TC, … (not ported), CarColliderManager, then:

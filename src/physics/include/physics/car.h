@@ -22,6 +22,7 @@
 #include "physics/engine.h"
 #include "physics/setup.h"
 #include "physics/setup_screen.h"
+#include "physics/steering.h"
 #include "physics/suspension.h"
 #include "physics/tyre.h"
 
@@ -101,6 +102,10 @@ private:
     std::unique_ptr<BrakeSystem> brakeSystem_;
     std::unique_ptr<Drivetrain> drivetrain_;
     AntirollBar antirollBars_[2]; // Car::antirollBars: front (hubs 0, 1), rear (2, 3)
+    SteeringSystem steering_;
+    // [CONTROLS] STEER_LOCK, STEER_RATIO (Car::initCarData; Car 0x174,
+    // 0x178) and Car::step's finalSteerAngleSignal (0x8).
+    float steerLock_ = 0.0f, steerRatio_ = 0.0f, finalSteerAngleSignal_ = 0.0f;
     float speed_ = 0.0f;
     int framesToSleep_ = 50; // 0x32 (Car::Car, Car::forcePosition)
     int sleepingFrames_ = 0;

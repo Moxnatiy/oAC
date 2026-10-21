@@ -110,6 +110,7 @@ rows/columns and manipulate C.
 
 #include <ode/common.h>
 #include <ode/misc.h>
+#include <ode/openasetto.h>
 #include <ode/timer.h>		// for testing
 #include "config.h"
 #include "matrix.h"
@@ -778,12 +779,22 @@ void dLCP::unpermute()
 #endif // dLCP_FAST
 
 
+// OpenAsetto: an instrument hook (ode/openasetto.h, OPENASETTO_CHANGES.md);
+// computes nothing.
+static dOpenAsettoLcpHook *g_openasettoLcpHook = NULL;
+
+void dOpenAsettoSetLcpHook(dOpenAsettoLcpHook *hook)
+{
+    g_openasettoLcpHook = hook;
+}
+
 //***************************************************************************
 // an optimized Dantzig LCP driver routine for the lo-hi LCP problem.
 
 void dSolveLCP (dxWorldProcessMemArena *memarena, int n, dReal *A, dReal *x, dReal *b,
                 dReal *outer_w/*=NULL*/, int nub, dReal *lo, dReal *hi, int *findex)
 {
+    if (g_openasettoLcpHook) g_openasettoLcpHook(n, dPAD(n), nub, A, b, lo, hi, findex);
     dAASSERT (n>0 && A && x && b && lo && hi && nub >= 0 && nub <= n);
 # ifndef dNODEBUG
     {

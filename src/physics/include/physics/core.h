@@ -7,6 +7,7 @@
 #include <ode/ode.h>
 
 #include <cstdint>
+#include <functional>
 
 namespace oac::physics {
 
@@ -42,6 +43,10 @@ public:
     // nearCallback (0x1402ccc70) and onCollision (0x1402ccda0); public for
     // the ODE callback trampoline.
     void nearCallback(dGeomID g1, dGeomID g2);
+
+    // Instruments, not behaviour: called right before and right after
+    // dWorldStep (tools/ode_oracle snapshots the world there). Empty: nothing.
+    std::function<void(dWorldID, float)> beforeWorldStep, afterWorldStep;
 
 private:
     void collisionStep(float dt); // 0x1402cbf90

@@ -27,6 +27,11 @@
 #include "vfs/car_data.h"
 #include "vfs/dlc.h"
 
+#include "../ode_oracle/oracle_case.h"
+#include "../ode_oracle/world_snapshot.h"
+
+#include <ode/openasetto.h>
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -53,6 +58,27 @@ std::optional<model::Kn5File> kn5(const fs::path& p) {
     return std::move(r.file);
 }
 
+std::string lcpCasePath;      // --lcp-case
+std::string worldCasePrefix;  // --world-case
+
+// The ODE LCP hook: writes the first LCP it sees as an oracle case (op 2,
+// dSolveLCP whole — tools/ode_oracle/oracle_case.h), then unhooks itself.
+// Note: ODE 0.13.1's stepper passes nub = the number of fully unbounded
+// *joints*, not rows (step.cpp stage 0: mix_start - unb_start), so with
+// joints of more than one row the general Dantzig path runs even when every
+// row is unbounded — acs.exe's stepper does the same.
+void captureLcp(int n, int nskip, int nub, const dReal* A, const dReal* b, const dReal* lo, const dReal* hi, const int* findex) {
+    dOpenAsettoSetLcpHook(nullptr);
+    oracle::Blob c;
+    c.op = oracle::kOpLcp;
+    c.arrays = {oracle::Array::scalar(n), oracle::Array::scalar(nub), oracle::Array::f32(A, static_cast<std::size_t>(n) * nskip),
+                oracle::Array::f32(b, static_cast<std::size_t>(n)), oracle::Array::f32(lo, static_cast<std::size_t>(n)),
+                oracle::Array::f32(hi, static_cast<std::size_t>(n)),
+                oracle::Array::i32(findex, findex ? static_cast<std::size_t>(n) : 0)};
+    if (!oracle::writeBlob(lcpCasePath, c)) std::fprintf(stderr, "--lcp-case: cannot write %s\n", lcpCasePath.c_str());
+    else std::printf("--lcp-case: LCP n %d nub %d -> %s\n", n, nub, lcpCasePath.c_str());
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -75,6 +101,8 @@ int main(int argc, char** argv) {
         else if (a == "--shift") shift = static_cast<float>(std::atof(argv[i + 1]));
         else if (a == "--between") between = std::atol(argv[i + 1]);
         else if (a == "--respawn") respawn = std::atof(argv[i + 1]);
+        else if (a == "--lcp-case") lcpCasePath = argv[i + 1];
+        else if (a == "--world-case") worldCasePrefix = argv[i + 1];
     }
 
     physics::PhysicsCore core;
@@ -173,6 +201,27 @@ int main(int argc, char** argv) {
         std::printf("goToSpawnPosition PIT\n");
         c.forceRotation({-pit.M31, -pit.M32, -pit.M33});
         c.forcePosition({pit.M41 + shift, pit.M42, pit.M43 + shift}, true);
+    }
+
+    // --lcp-case: the first LCP of the logged steps (step 0: after the respawn
+    // with --respawn) as a case for tools/ode_oracle — acs.exe's own solver on
+    // our A and b.
+    if (!lcpCasePath.empty()) dOpenAsettoSetLcpHook(captureLcp);
+    // --world-case: the ODE world right before the first logged step's
+    // dWorldStep as an op-3 case (<prefix>.case) and our result of that
+    // step (<prefix>.ours) — acs.exe's own dWorldStep on our world.
+    if (!worldCasePrefix.empty()) {
+        core.beforeWorldStep = [](dWorldID w, float dt) {
+            oracle::Blob c;
+            if (oracle::snapshotWorld(w, dt, c) && oracle::writeBlob(worldCasePrefix + ".case", c))
+                std::printf("--world-case: %d bodies, %d joints -> %s.case\n", c.arrays[1].i()[0], c.arrays[1].i()[1],
+                            worldCasePrefix.c_str());
+        };
+        core.afterWorldStep = [&core](dWorldID w, float) {
+            oracle::writeBlob(worldCasePrefix + ".ours", oracle::worldAfter(w));
+            core.beforeWorldStep = nullptr;
+            core.afterWorldStep = nullptr;
+        };
     }
 
     // The log.

@@ -52,7 +52,9 @@ void PhysicsCore::step(float dt) {
     } else {
         --noCollisionCounter_;
     }
+    if (beforeWorldStep) beforeWorldStep(world_, dt);
     dWorldStep(world_, dt);
+    if (afterWorldStep) afterWorldStep(world_, dt);
     geomCollideTestCount_ = 0;
 }
 

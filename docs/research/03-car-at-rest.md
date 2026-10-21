@@ -24,6 +24,42 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Twelfth pass (2026-10-21): acs.exe's own ODE as the oracle
+
+The instrument: `tools/ode_oracle` (CLAUDE.md, "Tools") — acs.exe mapped in
+the bottle without running its entry point, its functions called on cases
+captured from our run, compared bit for bit with ours.
+
+1. **`dSolveLCP` on the respawn's first step** (n 26, nub 21): identical bit
+   for bit — x and every array the solver leaves. (`nub` is 21, not 26:
+   ODE's stepper counts unbounded joints, not rows, so the general Dantzig
+   path runs — the same in acs.exe.)
+2. **The whole `dWorldStep`** on our world from right before that step,
+   rebuilt with acs.exe's own `dBodyCreate`/`dJointCreate*` in creation order
+   and stepped with its `dWorldStep`: all 6 bodies (body, tank, 4 hubs) after
+   the step identical bit for bit. Checked that it sees single bits: one
+   ulp of one 8820 N force in the case changes the result by 1–4 ulp.
+
+So ODE is not where step 0 parts: the difference is in what our Kunos-side
+code feeds it. The page agrees: its step-0 values computed **before** the
+step — `suspensionTravel`, `camberRAD`, `tyreContactPoint` — are identical to
+the original's; those computed after it — the body's velocity — are not. The
+gap in force terms: about 0.02 N lengthwise and 0.03 N·m of yaw.
+
+On the way, ported: **`SteeringSystem::step`** (0x1402b81b0) — every step it
+calls `setSteerLengthOffset(−(finalSteerAngleSignal · 0.003f))` on both front
+suspensions, which re-anchors the steer links at the current pose
+(`reseatDistanceJointLocal` rounds differently at every pose), and `Car::step`
+7a's `finalSteerAngleSignal = (steerLock · steer) / steerRatio`. Real
+behaviour, but not the cause: the step-0 difference moved by only a few
+percent. Ruled out: a drivetrain reaction torque (`torqueModeEx` is
+`original`), `RigidBodyODE`'s mapping onto ODE (the same calls as ours — its
+`stop` tail-calls `dBodySetTorque`).
+
+Next: the oracle one level up — acs.exe's `Suspension::step`, `Tyre::step`,
+`AntirollBar::step`… run on objects laid out from acs.pdb, the forces they
+add compared with ours.
+
 ## Eleventh pass (2026-10-21): the first step after a respawn, function by function
 
 The measure: `telemetry_diff captures/orig_respawn8x.oacshm <ours> --offset

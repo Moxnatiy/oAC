@@ -803,6 +803,34 @@ So the original's car starts at the ground under the pit node, its body
 origin `max(radius − baseY) + 0.01` m above it, level (`up = (0, 1, 0)`),
 every velocity zero, in neutral — not dropped.
 
+## `SteeringSystem` (0x40)
+
+Layout (acs.pdb): `linearRatio` 0x0 (float), `car` 0x8, `has4ws` 0x10,
+`ctrl4ws` 0x18 (`DynamicController`).
+
+**`init(car)`** (0x1402b80d0): `linearRatio = 0.003f` (immediate 0x3b449ba6
+at 0x1402b80ff — a constant; car.ini's `[CONTROLS] LINEAR_STEER_ROD_RATIO`
+goes to `Car::steerLinearRatio` 0x17c, not here); `car = car`; when the car's
+data has `ctrl_4ws.ini`: prints `Initializing 4ws`, builds `ctrl4ws` from it,
+`has4ws = true`.
+
+**`step(dt)`** (0x1402b81b0), in `stepComponents` after `ERS::step`, before
+`AutoBlip::step`:
+
+1. suspension 0 and 1 (front): `setSteerLengthOffset(−(car.finalSteerAngleSignal
+   · linearRatio))` (ISuspension +0x28; MULSS then XORPS with the sign mask) —
+   **every step**, so the steer links are reseated at the current pose each
+   step even with the wheel centred;
+2. `has4ws`: `v = DynamicController::eval(ctrl4ws)`; suspension 2 and 3:
+   `setSteerLengthOffset(v)`.
+
+`Car::step` 7a (0x140276250): `finalSteerAngleSignal (Car+0x8) = (steerLock
+(0x174) · controls.steer (0x16c)) / steerRatio (0x178)` — MULSS then DIVSS;
+`_fdtest > 0` (infinite or NaN) → 0. `steerLock`, `steerRatio` from
+`[CONTROLS] STEER_LOCK`, `STEER_RATIO` (`Car::initCarData`).
+
+Ported in `physics/steering.cpp` and `Car::step`; the 4WS controller is not.
+
 ## `AntirollBar` (0x48)
 
 Layout (acs.pdb): `carBody` 0x0 (`IRigidBody*`), `hubs[2]` 0x8
