@@ -74,9 +74,13 @@ int _dSafeNormalize3 (dVector3 a)
         }
     }
 
-    a[0] /= aa[idx];
-    a[1] /= aa[idx];
-    a[2] /= aa[idx];
+    // OpenAsetto: acs.exe (0x14034b410) multiplies by one reciprocal of the
+    // largest component instead of dividing three times (an /fp:fast rewrite;
+    // OPENASETTO_CHANGES.md).
+    const dReal r = REAL(1.0) / aa[idx];
+    a[0] *= r;
+    a[1] *= r;
+    a[2] *= r;
     l = dRecipSqrt (a[0]*a[0] + a[1]*a[1] + a[2]*a[2]);
     a[0] *= l;
     a[1] *= l;

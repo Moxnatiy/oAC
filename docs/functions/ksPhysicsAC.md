@@ -140,10 +140,13 @@ Only when `ksPhysics->physicsTime - lastBodyMassUpdateTime > 1000.0` (ms):
 * `bodyInertia == (0, 0, 0)` → `setMassExplicitInertia(mass, explicitInertia)`
   and prints `explicit`;
 * else `setMassBox(calcBodyMass(), bodyInertia)`;
-* the fuel tank body: `setMassBox(max(fuelKG * fuel, 0.1), 0.1, 0.5, 0.5)`
-  (the fuel mass as `(float)((double)fuelKG * fuel)`; 0.1 `__real@3dcccccd`;
-  the box sizes 0.1 and 0.5 as the decompiler shows them — the 0.1 comes from
-  the same local, to confirm in the disassembly);
+* the fuel tank body: `setMassBox(fuelMass > 0.1 ? fuelMass : 0.1, 0.5, 0.5,
+  0.5)` — from the disassembly (0x140276d79..0x140276dd2): the fuel mass as
+  `(float)((double)fuelKG * fuel)`, compared with 0.1f (0x1414196e0, `CMOVBE`
+  picks the 0.1 stored at `[RSP+0x48]`); **all three box sides are 0.5**
+  (0x1414196ec). The decompiler's "0.1" for the first side was the clamp's
+  local; ported wrongly as 0.1 until 2026-10-21 (03-car-at-rest.md, eleventh
+  pass);
 * `lastBodyMassUpdateTime = physicsTime`.
 
 `calcBodyMass` (0x14026fb70) = `(mass - Σ suspension[i]->getMass() for the

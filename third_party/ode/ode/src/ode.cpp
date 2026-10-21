@@ -355,6 +355,9 @@ void dBodySetPosition (dBodyID b, dReal x, dReal y, dReal z)
 }
 
 
+// OpenAsetto: audited against acs.exe (0x14033fc00): the same calls — note
+// the quaternion comes from the input R, not from the orthogonalised posr.R.
+// dOrthogonalizeR (0x14034b580) and dQfromR (0x140346400) compute as upstream.
 void dBodySetRotation (dBodyID b, const dMatrix3 R)
 {
     dAASSERT (b && R);

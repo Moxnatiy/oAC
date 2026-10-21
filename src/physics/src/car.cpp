@@ -141,8 +141,10 @@ void Car::updateBodyMass() {
     for (int i = 0; i < 4; ++i) hubMasses[i] = suspensions_[i]->getMass();
     if (physics::updateBodyMass(mass_, *body_, engine_.physicsTime(), hubMasses, 0.0f)) {
         float fuelMass = static_cast<float>(static_cast<double>(fuelKG_) * fuel_);
-        if (fuelMass <= 0.1f) fuelMass = 0.1f;
-        fuelTankBody_->setMassBox(fuelMass, 0.1f, 0.5f, 0.5f);
+        if (fuelMass <= 0.1f) fuelMass = 0.1f; // 0.1f at 0x1414196e0, CMOVBE
+        // The box: 0.5 on every side (0x1414196ec, 0x140276db9 — the
+        // decompiler's 0.1 was the clamp's local).
+        fuelTankBody_->setMassBox(fuelMass, 0.5f, 0.5f, 0.5f);
     }
 }
 

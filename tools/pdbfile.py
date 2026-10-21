@@ -165,6 +165,23 @@ class PDB:
                      "sym_stream": sym_stream, "dbg_streams": dbg}
         return self._dbi
 
+    def section_contributions(self):
+        """[(section, offset, size, module index)] — the DBI section contribution
+        substream (right after the module info): which module (object file)
+        each piece of each section came from. V60 entries are 28 bytes, V2 32."""
+        s = self.stream(3)
+        modi, secc = struct.unpack_from("<ii", s, 24)
+        off = 64 + modi
+        (version,) = struct.unpack_from("<I", s, off)
+        entry = 32 if version == 0xEFFE0000 + 20140516 else 28
+        out = []
+        p = off + 4
+        while p + entry <= off + secc:
+            sec, _, offset, size, _, mod = struct.unpack_from("<HHiiIH", s, p)
+            out.append((sec, offset, size, mod))
+            p += entry
+        return out
+
     def sections(self):
         """[(name, virtual address)] from the section header stream (DBI debug header slot 5)."""
         idx = self.dbi()["dbg_streams"][5]

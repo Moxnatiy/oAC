@@ -92,7 +92,7 @@ None of these is used in `src/` until it has a source. Each row is a first task.
 | ~~which wins when a car has both `data/` and `data.acd`~~ — **established**: `data.acd` (INIReader ctor, Curve::load) | — |
 | ~~the shared-memory pages and their layouts~~ — **established**: `Local\acpmf_*`, layouts generated from acs.pdb, physics page once per 3 ms step (measured 333.3/s on the original), every physics field's source (docs/functions/acs.md, docs/research/02-measuring-the-original.md) | — |
 | what makes two session starts of the original differ at rest (not bit-reproducible from packet 1; 02-measuring-the-original.md) — a **respawn** (`tools/ac_command.py pit`) is bit-reproducible, within a session and across sessions (03-car-at-rest.md, tenth pass) | what runs from `STARTING PHYSICS ENGINE` to the start's landing that a respawn does not repeat |
-| which steps of ODE's `dWorldStep` give different bits from acs.exe: after a respawn the inputs match to a few ulps, the body's x/z velocity after the first step by ~1e-5 relative (03-car-at-rest.md, tenth pass) | each ODE function on the step's path against the binary (`third_party/ode/OPENASETTO_CHANGES.md`) |
+| which steps of the first physics step after a respawn give different bits from acs.exe: the body's x/z velocity after it still differs by ~1e-5 relative after two ODE rewrites and the tank's box were fixed (03-car-at-rest.md, eleventh pass) | each ODE function on the step's path against the binary (`third_party/ode/OPENASETTO_CHANGES.md`) |
 | the graphics and static pages' field sources | `SharedMemoryWriter::update`, `writeStatic` |
 | the UDP remote telemetry (port 9996: log.txt prints `RemoteTelemetryUDP :: creating socket on port 9996`) | `RemoteTelemetryUDP` (ctor 0x1401468e0, `listen` 0x140146cc0, `updateRTCarInfo` 0x1401477c0); not `UDPCommandListener`, the remote control on 9666 |
 | what `.fxo` is: bare DXBC or an effect container | the file's header; `KGLShader` |
@@ -279,9 +279,12 @@ the last bit outward, so:
   with their address;
 * the physics is compiled without contraction into FMA and without fast-math
   (`-ffp-contract=off`, no `-ffast-math`; clang contracts by default, and arm64
-  has FMA everywhere). Whether the original's code contains any FMA
-  instruction at all is **not checked yet** — look for `vfmadd*` in the
-  disassembly before assuming either way;
+  has FMA everywhere). The 23 ODE functions of `dWorldStep`'s path contain no
+  FMA instruction (checked 2026-10-21, `OPENASETTO_CHANGES.md`); Kunos's
+  own code is not checked yet — look for `vfmadd*` before assuming;
+* MSVC also **vectorised some loops** (`_dSolveL1`'s remainder rows: a
+  reassociated sum; `_dLDLTRemove`: division by `RCPPS` + Newton–Raphson).
+  Scan each function for packed arithmetic, not only for divisions;
 * the CRT's transcendental functions (`sinf`, `cosf`, `powf`, `expf`,
   `atan2f`…) are not bit-identical between MSVC and Apple's libm. acs.exe takes
   the CRT from **`MSVCR120.dll`** (imported, not linked statically —
@@ -404,6 +407,7 @@ never for control flow.
 | `tools/ac_shm_log` (Windows, `build.sh` with mingw-w64) | per-step log of the original's shared-memory pages, run in the bottle | **works**: 0 of 10001 packets missed at high priority |
 | `tools/ac_command.py` | the original's own remote control (UDP 9666, `UDPCommandListener`): `pit` puts car 0 back on its spot, `restart` restarts the session — repeated starts and landings without relaunching | **works**: a respawn lands inside the page (03-car-at-rest.md, eighth pass) |
 | `shm_log_info`, `telemetry_diff` (C++) | a log's rate and gaps; two logs → the first diverging channel and step, `--summary` per channel, `--offset N` (A's packet N against B's step 0: the original's respawn against `rest_probe --respawn`), `--steps M` | works |
+| `tools/coverage.py <acs.pdb> [--classes LIB] [--top N]` | per engine library and per class: functions and code size read (docs/ cites them) and ported (src/ cites them) — a lower bound; generates the tables of docs/coverage.md | works |
 | `tools/pdb_struct.py <pdb> <Type>...` | a C++ struct from a PDB type with every offset `static_assert`ed, plus a field table | works (generates `src/telemetry/include/telemetry/pages.h`) |
 | live rig: the original Linux `acServer` in Docker (it is i386: a `linux/386` image) + a packet capture | the multiplayer from both ends | when the network starts |
 

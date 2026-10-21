@@ -580,6 +580,13 @@ static inline dReal sinc (dReal x)
 // given a body b, apply its linear and angular rotation over the time
 // interval h, thereby adjusting its position and orientation.
 
+// OpenAsetto: audited against acs.exe (0x140353860) — the same arithmetic.
+// Kunos sets finite rotation mode with axis (0,0,0) on every body, which
+// clears dxBodyFlagFiniteRotationAxis: the no-axis branch runs. dCos/dSin are
+// the CRT's cosf/sinf, which in acs.exe are MSVCR120.dll's (not Apple's libm):
+// they can differ in the last bit, but at rest θ = |ω|·h/2 is ~1e-5, where
+// cosf rounds to exactly 1 and sinc takes the series — the CRT decides no bit
+// there. When the car moves it will (rule 14).
 void dxStepBody (dxBody *b, dReal h)
 {
     // cap the angular velocity

@@ -316,6 +316,16 @@ static void Multiply1_8q1 (dReal *A, const dReal *B, const dReal *C, unsigned in
 //****************************************************************************
 
 /*extern */
+// OpenAsetto: acs.exe has this staged stepper too (dxStepIsland 0x1403501b0
+// posts the stages through dxThreadingBase). The stages have no public names
+// in acs.pdb; by their calls: Stage0_Bodies FUN_140350360, Stage0_Joints
+// FUN_140350b80, Stage1 FUN_140350eb0, Stage2a FUN_140351250, Stage2b
+// FUN_1403516a0, Stage2c FUN_140351d20, Stage3 FUN_140352100;
+// MultiplyAdd2_p8r FUN_14034f990, MultiplySub0_p81 FUN_14034fa50,
+// Multiply1_8q1 / MultiplyAdd1_8q1 FUN_14034f4d0 / FUN_14034f720,
+// dMultiply0_333 FUN_14034fcd0. Audited (2026-10-21): stages 0, 2a, 2b, 3 and
+// the multipliers compute as here (commuted operands only); 2c's
+// MultiplySub0_p81 not read. OPENASETTO_CHANGES.md.
 void dxStepIsland(const dxStepperProcessingCallContext *callContext)
 {
     IFTIMING(dTimerStart("preprocessing"));

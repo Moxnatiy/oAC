@@ -57,6 +57,8 @@ dxJointFixed::getInfo1 ( dxJoint::Info1 *info )
 
 
 void
+// OpenAsetto: audited against acs.exe (0x140341ba0, setFixedOrientation
+// 0x14034e5a0): the same arithmetic. The car's fuel tank joint.
 dxJointFixed::getInfo2 ( dReal worldFPS, dReal worldERP, const Info2Descr *info )
 {
     int s = info->rowskip;

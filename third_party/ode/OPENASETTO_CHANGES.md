@@ -19,10 +19,48 @@ original's), then confirmed in the original's disassembly.
 | function | acs.exe | change | found by |
 |---|---|---|---|
 | `dMassSetBoxTotal` (`ode/src/mass.cpp`) | 0x140346bc0; constant 0.083333336f at 0x1404c6510 | `total_mass / 12.0` → `(sum) * (total_mass * 0.083333336f)`, the binary's MULSS order | `LOCAL INERTIA` in log.txt: 974.122742 1087.072754 315.423370 (lotus_elise_sc) vs upstream's 974.122620 1087.072632 315.423340 |
+| `_dSafeNormalize3` (`ode/src/odemath.cpp`) | 0x14034b410 | `a[i] /= aa[idx]` three times → one `1/aa[idx]` (DIVSS) and three MULSS | the respawn diff (03-car-at-rest.md, eleventh pass): the tyres' contact normals differed by one ulp at step 0, identical after |
+| `_dSolveL1` (`ode/src/fastlsolve.c`), the loop over the rows past the last multiple of 4 | 0x140390db0..0x140390f0d | per 12-element block, unless the two arrays overlap within it, elements 0–3 and 4–7 into two 4-lane accumulators (MULPS/ADDPS), 8–11 into the scalar sum in order; after the blocks the lanes folded `(s2 + s0) + (s3 + s1)` (`s = v + w`) and added to the scalar sum; the left-over elements in order | the scan below; changes our run from step 3 on |
 
-Not audited yet: every other ODE function on the physics path (`dWorldStep`
-and its LCP solver, the colliders, `dBodyAddForce*`, the rotation update).
-Divisions by constants are the first thing to look for in each.
+### Found, not changed yet
+
+* `_dLDLTRemove` (0x14034c420): the loop `t[i] = L[i] / d[i]` is vectorised
+  with `RCPPS` and one Newton–Raphson step, `L · (2r − r·r·d)` (0x14034c6b0..
+  0x14034c708), 8 at a time; the tail divides with DIVSS. Not IEEE division.
+  Reached only when the LCP drops a row (bounded rows: contacts, limits) —
+  not in the cases measured so far. To port with the loop's exact split.
+
+### Audited against the binary, same arithmetic as upstream
+
+(Commuted operands of a single `+` or `*` are exact and not listed.)
+`dBodyGetRelPointPos`, `dBodyAddForceAtPos`, `_dSafeNormalize4`,
+`dNormalize4`, `dQfromR`, `dOrthogonalizeR`, `dBodySetRotation` (the same
+calls), `dMultiply0_333` (FUN_14034fcd0), stage 0's bodies (one DIVSS:
+`dRecip(h)`; the gyroscopic part works on `avel`), stage 2a (`rhs *= 1/h`
+vectorised by a broadcast scalar — exact), stage 2b (`Adiag`, `JinvM`,
+`rhs_tmp`), `MultiplyAdd2_p8r` (FUN_14034f990, the six-term sum in order),
+`dxJointDBall::getInfo2`'s calls, stage 3 (FUN_140352100: the constraint
+forces through `Multiply1_8q1`/`MultiplyAdd1_8q1` FUN_14034f4d0/FUN_14034f720
+— one accumulator per component, unrolled by 4, in order — and the velocity
+update), `dxStepBody` (0x140353860; the no-axis finite rotation, `sinc` with
+0.16666667f), `dQMultiply0`, `dRfromQ`, `dxJointFixed::getInfo2` with
+`setFixedOrientation` (0x14034e5a0). **No FMA** in any of the 23 step-path
+functions disassembled (`ghidra_projects/decomp/odestep/`).
+
+How they were found: every function on the path disassembled
+(`DisassembleByName`, the stage functions by their FUN_ address from
+`dxStepIsland`'s calls), then scanned for DIVSS/SQRTSS counts against the
+source, packed arithmetic (MULPS/ADDPS/SUBPS: a vectorised loop, possibly
+reassociated), RCPPS/RSQRTPS (approximations). Not audited yet: stage 2c's
+`MultiplySub0_p81` (FUN_14034fa50), `_dFactorLDLT` and its helpers
+(FUN_140399190, FUN_140398fc0 — scalar, no packed arithmetic, order not
+read), `_dSolveL1T`, the 4-row blocks of `_dSolveL1`, `dSolveLCP`'s general
+path (`dLCP::*`), the colliders, and the order in which bodies and joints
+are created (it orders the LCP's rows, and so the factorisation's rounding).
+
+The first step after a respawn still differs (03-car-at-rest.md, eleventh
+pass) after all of the above: what is left is either in this list or on
+Kunos's side (the joints' anchors and target lengths).
 
 ## Build: the trimesh switches on the command line
 

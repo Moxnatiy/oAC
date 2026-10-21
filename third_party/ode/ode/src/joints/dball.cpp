@@ -54,6 +54,9 @@ dxJointDBall::getInfo1( dxJoint::Info1 *info )
 }
 
 void
+// OpenAsetto: audited against acs.exe (0x140342080): the same calls and
+// arithmetic; its dNormalize3 is _dSafeNormalize3, which acs.exe computes with
+// one reciprocal (changed in odemath.cpp). The suspension's 20 links.
 dxJointDBall::getInfo2( dReal worldFPS, dReal /*worldERP*/, const Info2Descr *info )
 {
     info->cfm[0] = this->cfm;

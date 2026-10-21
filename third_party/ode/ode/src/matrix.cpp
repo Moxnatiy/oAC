@@ -320,6 +320,12 @@ void _dLDLTAddTL (dReal *L, dReal *d, const dReal *a, int n, int nskip, void *tm
 #define GETA(i,j) ((i > j) ? _GETA(i,j) : _GETA(j,i))
 
 
+// OpenAsetto: NOT the binary's arithmetic yet. acs.exe (0x14034c420) computes
+// the loop t[i] = L[i] / d[i] vectorised, 8 at a time, with RCPPS and one
+// Newton–Raphson step, L * (2r - r*r*d) (0x14034c6b0..0x14034c708), the tail
+// with DIVSS — not IEEE division. Reached only when the LCP drops a row
+// (bounded rows: contacts, limits). OPENASETTO_CHANGES.md, "Found, not
+// changed yet".
 void _dLDLTRemove (dReal **A, const int *p, dReal *L, dReal *d,
                    int n1, int n2, int r, int nskip, void *tmpbuf/*n2 + 2*nskip*/)
 {

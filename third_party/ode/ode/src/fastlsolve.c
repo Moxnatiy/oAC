@@ -236,72 +236,31 @@ void _dSolveL1 (const dReal *L, dReal *B, int n, int lskip1)
         Z11=0;
         ell = L + i*lskip1;
         ex = B;
-        /* the inner loop that computes outer products and adds them to Z */
-        for (j=i-12; j >= 0; j -= 12) {
-            /* load p and q values */
-            p1=ell[0];
-            q1=ex[0];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[1];
-            q1=ex[1];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[2];
-            q1=ex[2];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[3];
-            q1=ex[3];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[4];
-            q1=ex[4];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[5];
-            q1=ex[5];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[6];
-            q1=ex[6];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[7];
-            q1=ex[7];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[8];
-            q1=ex[8];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[9];
-            q1=ex[9];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[10];
-            q1=ex[10];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* load p and q values */
-            p1=ell[11];
-            q1=ex[11];
-            /* compute outer product and add it to the Z matrix */
-            Z11 += p1 * q1;
-            /* advance pointers */
-            ell += 12;
-            ex += 12;
-            /* end of inner loop */
+        /* OpenAsetto: acs.exe's _dSolveL1 (0x140390db0..0x140390f0d) computes
+         * this loop vectorised (an /fp:fast rewrite; OPENASETTO_CHANGES.md):
+         * per 12-block, unless ex and ell overlap within it, elements 0..3
+         * and 4..7 go into two 4-lane accumulators and 8..11 into Z11 in
+         * order; after the blocks the lanes are folded as
+         * (s2 + s0) + (s3 + s1) with s = v + w, and added to Z11. */
+        {
+            dReal v0=0,v1=0,v2=0,v3=0,w0=0,w1=0,w2=0,w3=0;
+            int blocks = 0;
+            for (j=i-12; j >= 0; j -= 12) {
+                int k = 0;
+                if ((size_t)ex > (size_t)(ell + 11) || (size_t)(ex + 11) < (size_t)ell) {
+                    v0 += ex[0]*ell[0]; v1 += ex[1]*ell[1]; v2 += ex[2]*ell[2]; v3 += ex[3]*ell[3];
+                    w0 += ex[4]*ell[4]; w1 += ex[5]*ell[5]; w2 += ex[6]*ell[6]; w3 += ex[7]*ell[7];
+                    k = 8;
+                }
+                for (; k < 12; k++) Z11 += ex[k]*ell[k];
+                ell += 12;
+                ex += 12;
+                blocks = 1;
+            }
+            if (blocks) {
+                const dReal s0 = v0 + w0, s1 = v1 + w1, s2 = v2 + w2, s3 = v3 + w3;
+                Z11 += (s2 + s0) + (s3 + s1);
+            }
         }
         /* compute left-over iterations */
         j += 12;

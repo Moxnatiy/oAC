@@ -24,6 +24,58 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Eleventh pass (2026-10-21): the first step after a respawn, function by function
+
+The measure: `telemetry_diff captures/orig_respawn8x.oacshm <ours> --offset
+10758 --steps 1 --summary` against `rest_probe --respawn 45` — every channel
+of the first page after the respawn.
+
+Every ODE function on `dWorldStep`'s path was disassembled and scanned
+(third_party/ode/OPENASETTO_CHANGES.md has the list and the method). Found:
+
+1. **`_dSafeNormalize3`** multiplies by one reciprocal where upstream divides
+   three times — ported. The tyres' contact normals (the ray's hit normal)
+   went from one ulp off to identical.
+2. **`_dSolveL1`'s remainder rows** are vectorised with a reassociated sum —
+   ported. It changes our run from step 3 on, not step 0.
+3. **`_dLDLTRemove`** divides by `RCPPS` + one Newton–Raphson step — written
+   down, not ported (only reached when the LCP drops a row).
+4. No FMA anywhere on the path; the rest of what was read computes as
+   upstream.
+
+And one error of ours outside ODE: **the fuel tank's box** in
+`Car::updateBodyMass` is 0.5 × 0.5 × 0.5 (0x140276db9, the constant at
+0x1414196ec), not 0.1 × 0.5 × 0.5 as ported from the decompiler (its "0.1"
+was the mass clamp's local; docs/functions/ksPhysicsAC.md). With it, at step
+0 the roll differs by 5.9e-12 instead of 1.8e-11, the yaw rate by 8.7e-8
+instead of 1.3e-7.
+
+Checked and ruled out on the way: a one-ulp move of the spot (7.6e-6 m) leaves
+our step 0 identical bit for bit — step 0 is not that sensitive to position;
+`resetSuspensionDamageLevel` and `setDamageLevel`, which the respawn calls
+after `forcePosition`, only zero damage fields; our order inside
+`PhysicsEngine::step` is the original's.
+
+**Still different at step 0**: the body's x and z velocity by 3.6e-8 and
+5.7e-8 m/s (~1e-5 relative; lengthwise in the car's frame), the vertical
+within 2.3e-9. Not found yet. Audited since and found equal to upstream:
+stage 3, `dxStepBody`, `dQMultiply0`, `dRfromQ`, the fixed joint (the
+tank), `dBodySetRotation`'s argument (the input R), `Suspension::loadINI`'s
+geometry (`(1 − cg)·wb`, `−(cg·wb)`, `track·0.5`). Left: `_dFactorLDLT` and
+its two helpers, `_dSolveL1T`, `_dSolveL1`'s 4-row blocks, stage 2c's
+`MultiplySub0_p81`, the order the bodies and joints are created in (it
+orders the LCP's rows), and the joints' anchors and target lengths on
+Kunos's side.
+
+**What it does to the lean**: with these changes the rest state leans the
+other way — a respawn ends at −4.59 / −2.92 N (front / rear L − R) against the
+original's +3.46 / +2.48, our start at −1.00 / −0.57 N. The loads, travel and
+camber jitter, slip and idle rpm stay in the original's range (start, 90–120
+s: 2110.2 / 2111.2 / 2920.1 / 2920.7 N; travel sd 3.8e-5…6.2e-5; rpm 850.09).
+So the lean's sign is decided by the last bits of the step: it cannot be
+matched before the step is bit-exact, and it is no measure of progress until
+then. Bit-reproducible run to run.
+
 ## Tenth pass (2026-10-21): the lean's sign — the original's respawn is deterministic
 
 **The measurement.** One session of the original with eight respawns 40 s
