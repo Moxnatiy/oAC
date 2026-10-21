@@ -24,6 +24,40 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Fourteenth pass (2026-10-21): the page's alignment and the placement
+
+1. **The alignment holds.** Packet 10757 is the resting car (loads 2115 /
+   2923 N, travel 0.136, cgHeight 0.408); 10758 is the first step after the
+   respawn (loads 0, travel 0.1650001 / 0.1399998 — ours, bit for bit —
+   cgHeight 0.437).
+2. **The placement.** `Car::forceRotation` (0x140270040) computes as ours,
+   operation for operation (`right = (y·0 − z, z·0 − x·0, x − y·0)`,
+   `1/√((y²+x²)+z²)`, `up = (0,1,0)`, `back = −dir`, setRotation on body and
+   tank, attach every suspension, stop both). Step 0's sensitivity: one ulp
+   of the spawn's height or sideways changes nothing; one ulp of the facing
+   direction's x moves the lengthwise velocity by 4.6e-8 and the yaw rate by
+   3e-8 — the size of the gap. But no nudge of the direction (every
+   combination of ±3 ulps on x, y, z: 343 runs, `--ulp-dir/-y/-z`)
+   reproduces the original's step 0: the best leaves 2.59e-7 of the
+   unchanged run's 2.69e-7. The direction is not the seed.
+3. **Steps 1… are amplification, not a second cause.** The gap grows from
+   6.6e-8 at step 0 to 1.2e-4 at step 1 and then swings ±3e-4; our own runs
+   one direction-ulp apart do the same (8.7e-8 → 7e-5 at step 2 → 9e-4 at
+   step 3): the falling car on freshly placed links amplifies any seed by
+   10³–10⁴ within a few steps. The oracle at steps 1 and 2: the suspensions
+   (dampers now acting) and the bars bit-exact again.
+4. **Ruled out as well:** the car's colliders (`colliders.ini`: one box,
+   its bottom ~0.15 m above the ground; `addSphereCollider` is an empty
+   folded function; the original shows no even/odd-step load difference at
+   rest, which contacts — made on alternate steps — would cause); the
+   world's ERP/CFM/gravity/damping (set only in `PhysicsCore::PhysicsCore`,
+   with our values).
+
+What remains is what can only be run whole: `Car::forcePosition` (its
+resets of the drivetrain, brakes and tyres, `Car::reset`) and `Car::step`
+around the components. The next instrument: a `Car` image good enough for
+acs.exe's own `forcePosition` and `step`.
+
 ## Thirteenth pass (2026-10-21): acs.exe's own components as the oracle
 
 `tools/ode_oracle` one level up (ops 4–6, oracle_case.h): Kunos's objects

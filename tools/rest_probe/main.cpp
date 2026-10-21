@@ -62,6 +62,7 @@ std::optional<model::Kn5File> kn5(const fs::path& p) {
 std::string lcpCasePath;      // --lcp-case
 std::string worldCasePrefix;  // --world-case
 std::string componentCasePrefix, componentGroup = "suspensions"; // --component-case, --component-group
+int componentStep = 0; // --component-step: which logged step (0 = the first)
 std::string buildCasePrefix; // --build-case
 int buildIndex = 0;          // --build-index: which suspension (0..3)
 std::string massCasePath;    // --mass-case
@@ -94,6 +95,7 @@ int main(int argc, char** argv) {
     double seconds = 120.0;
     float shift = 0.0f; // a world x and z offset of the start, m (to test how the rest depends on placement)
     int ulpY = 0;       // --ulp-y n: the respawn's spawn height moved by n float steps (a sensitivity test)
+    int ulpDir = 0, ulpDirY = 0, ulpDirZ = 0; // --ulp-dir/-y/-z n: the respawn's facing direction moved by n float steps (idem)
     long between = 0;   // physics steps between the two spawns
     double respawn = 0.0; // seconds before a respawn; the log starts at the respawn (0: no respawn)
     for (int i = 1; i + 1 < argc; i += 2) {
@@ -106,12 +108,16 @@ int main(int argc, char** argv) {
         else if (a == "--trace") trace = argv[i + 1];
         else if (a == "--shift") shift = static_cast<float>(std::atof(argv[i + 1]));
         else if (a == "--ulp-y") ulpY = std::atoi(argv[i + 1]);
+        else if (a == "--ulp-dir") ulpDir = std::atoi(argv[i + 1]);
+        else if (a == "--ulp-dir-y") ulpDirY = std::atoi(argv[i + 1]);
+        else if (a == "--ulp-dir-z") ulpDirZ = std::atoi(argv[i + 1]);
         else if (a == "--between") between = std::atol(argv[i + 1]);
         else if (a == "--respawn") respawn = std::atof(argv[i + 1]);
         else if (a == "--lcp-case") lcpCasePath = argv[i + 1];
         else if (a == "--world-case") worldCasePrefix = argv[i + 1];
         else if (a == "--component-case") componentCasePrefix = argv[i + 1];
         else if (a == "--component-group") componentGroup = argv[i + 1];
+        else if (a == "--component-step") componentStep = std::atoi(argv[i + 1]);
         else if (a == "--build-case") buildCasePrefix = argv[i + 1];
         else if (a == "--build-index") buildIndex = std::atoi(argv[i + 1]);
         else if (a == "--mass-case") massCasePath = argv[i + 1];
@@ -225,7 +231,11 @@ int main(int argc, char** argv) {
             engine.step(0.003f, t, t);
         }
         std::printf("goToSpawnPosition PIT\n");
-        c.forceRotation({-pit.M31, -pit.M32, -pit.M33});
+        core::vec3f dir{-pit.M31, -pit.M32, -pit.M33};
+        for (int u = 0; u < std::abs(ulpDir); ++u) dir.x = std::nextafter(dir.x, ulpDir > 0 ? 1e9f : -1e9f);
+        for (int u = 0; u < std::abs(ulpDirY); ++u) dir.y = std::nextafter(dir.y, ulpDirY > 0 ? 1e9f : -1e9f);
+        for (int u = 0; u < std::abs(ulpDirZ); ++u) dir.z = std::nextafter(dir.z, ulpDirZ > 0 ? 1e9f : -1e9f);
+        c.forceRotation(dir);
         float y = pit.M42;
         for (int u = 0; u < std::abs(ulpY); ++u) y = std::nextafter(y, ulpY > 0 ? 1e9f : -1e9f);
         c.forcePosition({pit.M41 + shift, y, pit.M43 + shift}, true);
@@ -248,6 +258,10 @@ int main(int argc, char** argv) {
     if (!componentCasePrefix.empty()) {
         c.stageHook = [&c, &core](const char* group, bool after) {
             if (componentGroup != group) return;
+            // --component-step k: skip the group's first k calls (k logged steps).
+            static int seen = 0;
+            if (!after && seen++ < componentStep) return;
+            if (after && seen <= componentStep) return;
             if (!after) {
                 oracle::Blob blob;
                 if (oracle::snapshotComponents(core.world(), 0.003f, c, componentGroup, blob) &&
