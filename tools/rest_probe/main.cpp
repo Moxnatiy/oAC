@@ -189,6 +189,10 @@ int main(int argc, char** argv) {
     // The session's air temperature: race.ini [TEMPERATURE] AMBIENT=26 of the
     // measured runs (log.txt prints it).
     engine.ambientTemperature = 26.0f;
+    // The road temperature: the original's page publishes roadTemp = 32 for
+    // the whole measured session (captures/orig_respawn8x.oacshm,
+    // ksPhysics->roadTemperature).
+    engine.roadTemperature = 32.0f;
     // --build-case: one suspension's construction from attach on as an op-5
     // case (<prefix>.case) and ours (<prefix>.ours).
     if (!buildCasePrefix.empty()) {
@@ -451,6 +455,10 @@ int main(int argc, char** argv) {
         }
         telemetry::SPageFilePhysics p{};
         p.packetId = static_cast<std::int32_t>(s);
+        // airTemp, roadTemp: ksPhysics->ambientTemperature, ->roadTemperature
+        // (docs/functions/acs.md, the physics page).
+        p.airTemp = engine.ambientTemperature;
+        p.roadTemp = engine.roadTemperature;
         // The fields SharedMemoryWriter takes from TyreStatus and the tyre
         // (docs/functions/acs.md, the physics page).
         for (int i = 0; i < 4; ++i) {
@@ -461,6 +469,16 @@ int main(int argc, char** argv) {
             p.wheelAngularSpeed[i] = ts.angularVelocity;
             p.tyreDirtyLevel[i] = ts.dirtyLevel;
             p.camberRAD[i] = ts.camberRAD;
+            // tyreCoreTemperature: thermalModel.coreTemp; tyreTempI/M/O:
+            // TyreThermalModel::getIMO's three values in that order
+            // (docs/functions/acs.md, the physics page).
+            const auto& th = c.tyre(i).thermalModel();
+            p.tyreCoreTemperature[i] = th.coreTemp;
+            float imo[3];
+            th.getIMO(imo);
+            p.tyreTempI[i] = imo[0];
+            p.tyreTempM[i] = imo[1];
+            p.tyreTempO[i] = imo[2];
             // getStatus().travel minus physicsInfo.bumpStopsDn[i] (updatePhysics,
             // 0x140186ef0; the base is SharedMemoryWriter+0x140 = physicsInfo+0x78).
             // That bumpStopsDn is the suspension's own value is from the static

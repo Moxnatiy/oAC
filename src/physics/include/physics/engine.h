@@ -45,6 +45,11 @@ public:
     // copies it in, and its value before that, is not read — the caller must
     // set it; 0 here is only "unset").
     float ambientTemperature = 0.0f;
+    // PhysicsEngine::roadTemperature (+0x104): read by
+    // TyreThermalModel::addThermalInput (0x1402ad090). Who writes it is not
+    // read; the measured session's page publishes 32 (`roadTemp`, 0x124).
+    // The caller must set it.
+    float roadTemperature = 0.0f;
     // PhysicsEngine::getAirDensity (0x140263a60): 1.2922f (0x1404f5edc) −
     // 0.0041f (0x1404f5ec8) · ambientTemperature.
     float getAirDensity() const { return 1.2922f - ambientTemperature * 0.0041f; }

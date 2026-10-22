@@ -24,6 +24,40 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Nineteenth pass (2026-10-22): the tyre thermal model
+
+**Measure.** The respawn diff (`telemetry_diff captures/orig_respawn8x.oacshm
+<ours> --offset 10758`), now with the temperature channels in it: ours
+publishes `tyreCoreTemperature` (`coreTemp`) and `tyreTempI/M/O`
+(`getIMO`) like `SharedMemoryWriter`.
+
+**Source.** `TyreThermalModel` whole from the disassembly (groupings taken
+from the instructions, rule 14): `init`, `buildTyre`, `reset`,
+`setTemperature`, `getPatchAt`, `addThermalInput`, `addThermalCoreInput`,
+`step`, `getCurrentCPTemp`, `getPracticalTemp`, `getIMO`, and
+`Tyre::stepThermalModel`'s inputs; the `[THERMAL_*]` keys and their defaults
+(`TyreCompoundDef`'s ctor). Notes: ksPhysicsAC.md, "The tyre's temperature
+and grip". The road temperature, `PhysicsEngine +0x104`, is 32 in the
+measured session (the page's `roadTemp`); who writes it is not read.
+
+**Why the tyres warm in the air.** `addThermalInput` adds
+`thermalInput + roadTemperature` to the contact element every step, contact
+or not; with no slip and no rolling that is 32 °C against an ambient of 26,
+so the element under the (stationary) phase heats, and the grid and the core
+follow. That is the ~3e-5 °C per step seen in the eighteenth pass.
+
+**Result.** `tyreTempI/M/O` and `tyreCoreTemperature` are bit-exact for all
+four tyres through step 51 (they part at 52, after the body has diverged).
+Step 10 is gone from the diff. The first differences now:
+
+| step | channel | why |
+|---|---|---|
+| 11 | `tyreDirtyLevel` [2], [3] (4.5e-6 vs 0) | `Tyre::stepDirtyLevel` is not ported |
+| 13 | `heading` (1 ulp) | not looked at yet — read after the dirt, which may feed it |
+| 20 | `velocity`, `localVelocity`, `localAngularVel` | downstream |
+
+Next: `stepDirtyLevel` (and whether the dirt reaches the grip), then step 13.
+
 ## Eighteenth pass (2026-10-22): step 10 — the CRT, SCTM, and the thermal model
 
 **The CRT.** The maintainer chose the bottle's math as the reference. musl

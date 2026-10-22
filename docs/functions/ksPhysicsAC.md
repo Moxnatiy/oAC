@@ -600,16 +600,76 @@ ctor), `coreTemp`, `performanceCurve`, `isActive` (true), `thermalMultD`
   `Tyre::getCorrectedD(d, &wear)` (0x140280190) then divides by
   `|pressureDynamic − idealPressure| · pressureGainD + 1` and multiplies by
   `wearCurve(virtualKM)` when there is one.
-* the end of `step(dt, ω, camber)` (0x1402ae340): when active and the curve has
-  points, `practicalTemp = (getCurrentCPTemp(camber) − coreTemp) · 0.25f +
-  coreTemp`, `thermalMultD = performanceCurve(practicalTemp)`.
-  `getCurrentCPTemp` (0x1402adbe0): `c = clamp(camber · camberSpreadK, −1,
-  1)`; three patches at the rotation phase, `((c + 1) · T0 + T1 + (1 − c) ·
-  T2) · 0.33333334f` — with every patch at one temperature, that temperature.
-* `Tyre::stepThermalModel` (0x140284ca0): `thermalInput = |sliding| · D ·
-  load · thermalFrictionK · dynamicGripLevel` (· surface grip), the rolling
-  terms by version, `addThermalInput`, `addThermalCoreInput` (VERSION > 4),
-  `TyreThermalModel::step`; then, when `PhysicsEngine::allowTyreBlankets`,
+* `TyreThermalPatch` (0x28): `connections` (vector of patch pointers) +0x0,
+  `T` +0x18, `inputT` +0x1c, `elementIndex` +0x20, `stripeIndex` +0x24.
+  `getPatchAt(stripe, element)` (0x1402adfb0): `patches[elements · stripe +
+  element]`; out of range prints `ERROR, CANNOT FIND PATCH AT:` and calls
+  `ksGenerateCrash`.
+* `buildTyre` (0x1402ad300): `patches.resize(elements · stripes)`; for each
+  stripe s, each element e: indices, `T = ambient` (26 without a car), then
+  two-way links (each `push_back` on both patches): to (s−1, e) when s > 0,
+  to (s, e−1) when e > 0, and when e is the last element to (s, 0) — the
+  ring. So an outer stripe's patch has 3 connections, the middle stripe's 4;
+  patch (0,0)'s order is (0,11), (0,1), (1,0).
+* `setTemperature(t)` (0x1402ae310): `coreTemp` and every `T`.
+* The contact element (addThermalInput, getCurrentCPTemp): `phase ·
+  0.15915494309644432` (0x1404fd7b8, a double — not exactly 1/2π) `·
+  (double)elements`, converted to unsigned 64 bits MSVC's way (≥ 2⁶³,
+  0x1404fd7c8, is taken down by 2⁶³ and the top bit added back), unsigned
+  remainder by `elements`.
+* The camber clamp (both): `x = camber · camberSpreadK`; `x > 1 → 1`, else
+  `!(x ≥ −1) → −1` (NaN too, 0x1404abb9c), else `x`.
+* `addThermalInput(camber, pressureRatio, input)` (0x1402ad090): `h = input +
+  ksPhysics->roadTemperature` (+0x104; 26 without a car), `w = pr · −0.5f +
+  1`, `r = pr · 0.1f`, `q = r · 0.5f`; at the contact element: stripe 0
+  `inputT += ((c + 1) − q) · w · h`, stripe 1 `+= (r + 1) · w · h`, stripe 2
+  `+= ((1 − c) − q) · w · h` (products left to right). **The road
+  temperature is added whether or not the tyre touches the ground** — this is
+  what heats the tyres in the air after a respawn.
+* `addThermalCoreInput(x)` (0x1402ad070): `coreTInput = x + coreTInput`.
+* `step(dt, ω, camber)` (0x1402ae340), groupings from the disassembly: a NaN
+  ω is only printed; `phase = (double)(dt · ω) + phase`, `> 100000`
+  (0x1404fd7c0) → `− 100000`, `!(≥ 0)` → `+ 100000`. `coreTInput =
+  max(ambient, coreTInput)` (ambient > in ? ambient : in; 26 without a car),
+  `coreTemp = (in − core) · (dt · internalCoreTransfer) + core`, `coreTInput
+  = 0`. With a car: `coolK = ((speed · speed · coolFactorGain + 1) ·
+  surfaceTransfer) · dt` (`Car::getSpeed`), and for every patch in vector
+  order: `inputT > ambient` (re-read per patch) → `T = (inputT − T) · (dt ·
+  surfaceTransfer) + T`, else `T = (ambient − T) · coolK + T`; `inputT = 0`;
+  for each connection in order `T = T + (Tc − T) · (dt · patchTransfer)`;
+  `T = (core − T) · (dt · patchCoreTransfer) + T`; `core = (T − core) · (dt ·
+  patchCoreTransfer) + core`. Without a car: 26 for the ambient, and
+  `(coolFactorGain · 300 + 1) · surfaceTransfer · dt` (0x1404afee0) for
+  coolK. Last, when active and the curve has points, `practicalTemp =
+  (getCurrentCPTemp(camber) − coreTemp) · 0.25f + coreTemp`, `thermalMultD =
+  performanceCurve(practicalTemp)`.
+* `getCurrentCPTemp` (0x1402adbe0): at the contact element, `(((c + 1) · T0 +
+  T1) + (1 − c) · T2) · 0.33333334f` (0x1404afeb4). `getPracticalTemp`
+  (0x1402ae140): the same as step's practicalTemp.
+* `getIMO(out[3])` (0x1402addb0): per stripe 0..2 (immediate 3) the sum of
+  elements 0..11 (immediate 12, not `elements`) as `T + sum`, then `·
+  0.083333336f` (0x3daaaaab). The page's `tyreTempI/M/O`.
+* Thermal keys (`Tyre::initCompounds`, 0x140282934..0x140282ba0), section
+  `THERMAL_FRONT` / `THERMAL_REAR` (+`_n` like the compound): when the section
+  exists `SURFACE_TRANSFER`, `PATCH_TRANSFER`, `CORE_TRANSFER`
+  (patchCoreTransfer), `FRICTION_K`, `ROLLING_K`; VERSION > 4
+  `INTERNAL_CORE_TRANSFER` and, when the key exists, `coolFactorGain =
+  (COOL_FACTOR − 1.0f) · 0.000324f` (0x1404f8d78; prints `COOL FACTOR
+  FINAL:%f`); VERSION > 5 `SURFACE_ROLLING_K`; `PERFORMANCE_CURVE`.
+  Defaults — `TyreCompoundDef`'s ctor (0x14027d060): patch data as the
+  model's ctor; `thermalFrictionK 0.03`, `thermalRollingK 0.5`,
+  `thermalRollingSurfaceK 0` (`TyreData` +0x14..+0x1c).
+* `Tyre::stepThermalModel` (0x140284ca0), groupings from the disassembly:
+  `thermalInput = (sqrt(svX² + svY²) · ((D · load) · thermalFrictionK)) ·
+  dynamicGripLevel`, · the surface's `gripMod` when `surfaceDef` is set
+  (cleared at `Tyre::step`'s start, the hit's surface on contact).
+  `_fdtest(thermalInput) > 0` (NaN, ∞) skips the rest. `pk = (ideal / pDyn −
+  1) · pressureRRGain + 1`; `rolling = thermalRollingK`, `· pk` when `pDyn ≥
+  0`. VERSION < 5: `thermalInput += rolling · ω · load · 0.001f`
+  (0x1404abae0); VERSION > 5: `thermalInput += pk · surfaceRollingK · ω ·
+  load · 0.001f` (pk whatever pDyn's sign). `addThermalInput(camber, pDyn /
+  ideal − 1, thermalInput)`; VERSION > 4: `addThermalCoreInput(rolling · ω ·
+  load · 0.001f)`; `TyreThermalModel::step(dt, ω, camber)`; then, when `PhysicsEngine::allowTyreBlankets`,
   `stepTyreBlankets` (0x140284f10: while `tyreBlanketsOn` (true after
   `Tyre::reset`) and under 10 km/h, `setTemperature(min(optimumTemp,
   blanketTemperature))`; above, blankets off).
@@ -618,9 +678,10 @@ ctor), `coreTemp`, `performanceCurve`, `isActive` (true), `thermalMultD`
 
 Measured: the original's `pressureDynamic` at rest is 26.0014 (front) /
 26.005 (rear) with gain 0.16 — the core 0.009 / 0.031 °C above the ambient
-26; `assists.ini TYRE_BLANKETS=0`. Ported: the curve, the reset, the grip
-factor, `pressureDynamic`; the heat flows are not, so the temperatures stay
-at ambient (thermalMultD = tcurve_semis(26) = 0.929 for lotus_elise_sc).
+26; `assists.ini TYRE_BLANKETS=0`. **Ported whole** (`physics/tyre_thermal`,
+2026-10-22) except the blankets: after a respawn the page's `tyreTempI/M/O`
+and `tyreCoreTemperature` match the original bit for bit for 51 steps on all
+four tyres (03-car-at-rest.md, nineteenth pass).
 
 ### Wheel spin: `updateAngularSpeed` (0x140284fa0), `updateLockedState` (0x140285070)
 
@@ -1468,15 +1529,13 @@ Still open, in the order the comparison asks for them:
   selects neutral at session start; the engine's turbos, coast curve paths,
   `[THROTTLE_RESPONSE]`, overlap noise (its `sin` constant), damage, stall,
   `precalculatePowerAndTorque`;
-* the thermal model's heat flows (`addThermalInput`, `addThermalCoreInput`,
-  `TyreThermalModel::step`'s patch transfers and rotation phase, `buildTyre`),
-  grain, blister, flat spots, the tyre blankets — the grip factor, the
-  performance curve, the reset to ambient and `pressureDynamic` are ported
-  (`Tyre::stepThermalModel` below);
+* grain, blister, flat spots, the tyre blankets (the thermal model itself is
+  ported, `Tyre::stepThermalModel` above);
 * `Track::step` (the grip part is read, above — not ported; 1.0 in the
   measured sessions), `stepWind`;
-* `TyreThermalModel`'s heat flows — **the cause of step 10's difference**
-  (03-car-at-rest.md, eighteenth pass); `stepDirtyLevel`, `stepPuncture`;
+* `stepDirtyLevel` — **the next first difference after a respawn** (the
+  page's `tyreDirtyLevel`, step 11; 03-car-at-rest.md, nineteenth pass),
+  `stepPuncture`;
   the virtualKM accumulation (the wear curve stays at its 0-km value);
 * in `Car::forcePosition` (ported, "Placing the car" above): `Car::reset`'s
   water temperature, penalties, KERS/ERS and collisions,

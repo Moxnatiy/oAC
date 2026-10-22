@@ -3,11 +3,9 @@
 // The tyre (Tyre + SCTM, ksPhysicsAC / ksTyreModel, acs.exe 1.16.4), for
 // tyres.ini VERSION 10 (addTyreForcesV10). docs/functions/ksPhysicsAC.md.
 //
-// Not reversed yet, and stated where they are used: the thermal model (the
-// temperatures stay at their initial values, so pressureDynamic stays at
-// PRESSURE_STATIC and TyreThermalModel::getCorrectedD is taken as 1), the
-// dirt/puncture/grain/blister/flat-spot steps, wear (no WEAR_CURVE yet), the
-// external inputs, reaction torques (torqueModeEx is taken as `original`).
+// Not reversed yet, and stated where they are used: the tyre blankets, the
+// dirt/puncture/grain/blister/flat-spot steps, wear (no WEAR_CURVE yet),
+// reaction torques (torqueModeEx is taken as `original`).
 
 #include "config/curve.h"
 #include "config/ini.h"
@@ -16,6 +14,7 @@
 #include "physics/engine.h"
 #include "physics/suspension.h"
 #include "physics/track_surfaces.h"
+#include "physics/tyre_thermal.h"
 
 namespace oac::physics {
 
@@ -68,6 +67,12 @@ struct TyreCompound {
     std::string name; // NAME — CarAvatar::setTyreCompound finds compounds by it
     // TyreData
     float width = 0, radius = 0, k = 0, d = 0, angularInertia = 0, rimRadius = 0, radiusRaiseK = 0;
+    // TyreData's thermal keys, from [THERMAL_FRONT] / [THERMAL_REAR] (+_n);
+    // defaults from TyreCompoundDef's ctor (0x14027d060, data +0x14..+0x1c).
+    float thermalFrictionK = 0.03f;      // FRICTION_K (0x3cf5c28f)
+    float thermalRollingK = 0.5f;        // ROLLING_K (0x3f000000)
+    float thermalRollingSurfaceK = 0.0f; // SURFACE_ROLLING_K, VERSION > 5
+    TyrePatchData thermalPatchData;      // TyreCompoundDef +0x35c
     // TyreModelData
     float Fz0 = 0, relaxationLength = 0, rr0 = 0, rr1 = 0, rrSA = 0, rrSR = 0, rrSlip = 0;
     float pressureSpringGain = 0, pressureRRGain = 0, pressureGainD = 0, idealPressure = 0;
@@ -78,25 +83,15 @@ struct TyreCompound {
     config::Curve performanceCurve;
 };
 
-// TyreThermalModel (acs.pdb, 0xe0): the parts this port has. The heat flows
-// (addThermalInput, addThermalCoreInput, step's patch transfers, the
-// rotation phase) are not ported: the temperatures stay where reset put
-// them — the ambient temperature. What is ported is the grip factor
-// thermalMultD = performanceCurve(practicalTemp) that step computes last.
-struct TyreThermal {
-    config::Curve performanceCurve;
-    bool isActive = true;          // ctor (0x14026df80)
-    float thermalMultD = 1.0f;     // ctor
-    float coreTemp = 0.0f, patchTemp = 0.0f, practicalTemp = 0.0f;
-    float camberSpreadK = 1.4f;    // ctor; [ADDITIONAL1] CAMBER_TEMP_SPREAD_K
-};
-
 class Tyre {
 public:
-    // Tyre::init (0x140280650): initCompounds — every compound of the wheel's
-    // section — then setCompound(0) and reset.
+    // Tyre::init (0x140280650): TyreThermalModel::init(12, 3, car), then
+    // initCompounds — every compound of the wheel's section — then
+    // setCompound(0) and reset. `carSpeed` is the car's Car::getSpeed
+    // (valueCache.speed); null builds the tyre without a car (the thermal
+    // model's no-car branch).
     Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& tyresIni, int index, bool driven,
-         const PhysicsEngine& physics, const CurveReader& curves);
+         const PhysicsEngine& physics, const CurveReader& curves, const float* carSpeed = nullptr);
 
     void step(float dt);   // 0x140283800
     void reset();          // 0x140283380
@@ -122,6 +117,8 @@ public:
     float absOverride() const { return absOverride_; }
 
     const TyreStatus& status() const { return status_; }
+    const TyreThermalModel& thermalModel() const { return thermal_; }
+    float thermalInput() const { return thermalInput_; } // TyreStatus::thermalInput
     const core::vec3f& contactPoint() const { return contactPoint_; }
     const core::vec3f& contactNormal() const { return contactNormal_; }
     const core::vec3f& roadHeading() const { return roadHeading_; }
@@ -145,11 +142,13 @@ private:
     void updateLockedState(float dt);   // 0x140285070
     float getDynamicK() const;          // 0x140280560
     float getCorrectedD(float d) const; // 0x140280190
-    void stepThermalModel(float dt);    // 0x140284ca0, the ported part
-    void resetThermal();                // TyreThermalModel::reset (0x1402ae1c0)
+    void stepThermalModel(float dt);    // 0x140284ca0
 
-    const PhysicsEngine& physics_;
-    TyreThermal thermal_;
+    TyreThermalModel thermal_;
+    // TyreData's thermal keys of the current compound.
+    float thermalFrictionK_ = 0, thermalRollingK_ = 0, thermalRollingSurfaceK_ = 0;
+    float thermalInput_ = 0.0f;              // TyreStatus::thermalInput (+0x48)
+    const SurfaceDef* surfaceDef_ = nullptr; // Tyre::surfaceDef: cleared by step, the hit's surface
     float pressureTemperatureGain_ = 0.16f; // Tyre ctor; [ADDITIONAL1] PRESSURE_TEMPERATURE_GAIN
     float blanketTemperature_ = 80.0f;      // Tyre ctor; [ADDITIONAL1] BLANKETS_TEMP (blankets not ported)
     Suspension& hub_;

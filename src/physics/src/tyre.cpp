@@ -241,10 +241,11 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
 } // namespace
 
 Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, int index, bool driven,
-           const PhysicsEngine& physics, const CurveReader& curves)
-    : physics_(physics), hub_(hub), track_(track), index_(index), driven_(driven) {
-    // TyreThermalModel::init (0x1402ae170): coreTemp = the ambient temperature.
-    thermal_.coreTemp = physics_.ambientTemperature;
+           const PhysicsEngine& physics, const CurveReader& curves, const float* carSpeed)
+    : hub_(hub), track_(track), index_(index), driven_(driven) {
+    // Tyre::init: TyreThermalModel::init(&thermalModel, 0xc, 3, car) — 12
+    // elements, 3 stripes (immediates).
+    thermal_.init(12, 3, carSpeed ? &physics : nullptr, carSpeed);
     // initCompounds: [ADDITIONAL1] (when present), then the wheel's section,
     // then <section>_1, _2, … while the section exists (the name built with a
     // stringstream, "_" and the index only for n > 0); the thermal section
@@ -264,6 +265,25 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
         TyreCompound c = readCompound(ini, s, version_);
         const std::string ts = thermalBase + suffix;
         if (ini.hasSection(ts)) {
+            // initCompounds (0x140282934..0x140282ba0): SURFACE_TRANSFER,
+            // PATCH_TRANSFER, CORE_TRANSFER, FRICTION_K, ROLLING_K; VERSION > 4:
+            // INTERNAL_CORE_TRANSFER, and when the key exists
+            // coolFactorGain = (COOL_FACTOR − 1.0f (0x1414196f0)) · 0.000324f
+            // (0x1404f8d78; the original prints "COOL FACTOR FINAL:%f");
+            // VERSION > 5: SURFACE_ROLLING_K.
+            c.thermalPatchData.surfaceTransfer = getF(ini, ts, "SURFACE_TRANSFER");
+            c.thermalPatchData.patchTransfer = getF(ini, ts, "PATCH_TRANSFER");
+            c.thermalPatchData.patchCoreTransfer = getF(ini, ts, "CORE_TRANSFER");
+            c.thermalFrictionK = getF(ini, ts, "FRICTION_K");
+            c.thermalRollingK = getF(ini, ts, "ROLLING_K");
+            if (4 < version_) {
+                c.thermalPatchData.internalCoreTransfer = getF(ini, ts, "INTERNAL_CORE_TRANSFER");
+                if (ini.hasKey(ts, "COOL_FACTOR")) {
+                    c.thermalPatchData.coolFactorGain = (getF(ini, ts, "COOL_FACTOR") - 1.0f) * 0.000324f;
+                    std::printf("COOL FACTOR FINAL:%f\n", static_cast<double>(c.thermalPatchData.coolFactorGain));
+                }
+            }
+            if (5 < version_) c.thermalRollingSurfaceK = getF(ini, ts, "SURFACE_ROLLING_K");
             const std::string file = ini.getString(ts, "PERFORMANCE_CURVE");
             if (!file.empty()) {
                 if (auto curve = curves(file)) c.performanceCurve = *curve;
@@ -296,42 +316,49 @@ void Tyre::reset() {
     status_.dirtyLevel = 0.0f;
     status_.feedbackTorque = 0.0f;
     absOverride_ = 1.0f;
-    resetThermal();
+    thermal_.reset();
     // tyreBlanketsOn = true: blankets not ported.
-}
-
-void Tyre::resetThermal() {
-    // TyreThermalModel::reset (0x1402ae1c0): coreTemp = ambient (26 without a
-    // car), every patch's T = coreTemp, phase 0.
-    thermal_.coreTemp = physics_.ambientTemperature;
-    thermal_.patchTemp = thermal_.coreTemp;
 }
 
 float Tyre::getCorrectedD(float d) const {
     // Tyre::getCorrectedD (0x140280190): the thermal factor
     // (TyreThermalModel::getCorrectedD, 0x1402adbc0: · thermalMultD when
     // active), the pressure term; the wear curve (virtualKM) is not ported.
-    float v = thermal_.isActive ? d * thermal_.thermalMultD : d;
+    float v = thermal_.getCorrectedD(d);
     v = v / (std::fabs(status_.pressureDynamic - idealPressure_) * pressureGainD_ + 1.0f);
     return v;
 }
 
-void Tyre::stepThermalModel(float) {
-    // Tyre::stepThermalModel (0x140284ca0): the thermal inputs and
-    // TyreThermalModel::step's heat flows are not ported (the temperatures
-    // keep their reset value). The end of TyreThermalModel::step
-    // (0x1402ae340) is: when active and the curve has points,
-    // practicalTemp = (getCurrentCPTemp − coreTemp) · 0.25 + coreTemp and
-    // thermalMultD = performanceCurve(practicalTemp). getCurrentCPTemp
-    // (0x1402adbe0) weighs three patches by the camber; with every patch at
-    // one temperature it is that temperature. Tyre blankets: not ported
-    // (allowTyreBlankets is off in the measured runs, assists.ini
-    // TYRE_BLANKETS=0).
-    if (thermal_.isActive && thermal_.performanceCurve.getCount() > 0) {
-        const float cp = thermal_.patchTemp;
-        thermal_.practicalTemp = (cp - thermal_.coreTemp) * 0.25f + thermal_.coreTemp; // 0x3e800000
-        thermal_.thermalMultD = thermal_.performanceCurve.getValue(thermal_.practicalTemp);
+void Tyre::stepThermalModel(float dt) {
+    // Tyre::stepThermalModel (0x140284ca0). Groupings from the disassembly.
+    // The friction heat: (sqrt(svX² + svY²) · ((D · load) · thermalFrictionK))
+    // · dynamicGripLevel, then · the surface's gripMod when there is one.
+    // dynamicGripLevel: exactly 1.0f in the measured sessions (see
+    // addTyreForcesV10); Track::step is not ported.
+    const float dynamicGrip = 1.0f;
+    const float slide = std::sqrt(slidingVelocityX_ * slidingVelocityX_ + slidingVelocityY_ * slidingVelocityY_);
+    thermalInput_ = slide * (status_.D * status_.load * thermalFrictionK_) * dynamicGrip;
+    if (surfaceDef_) thermalInput_ = thermalInput_ * surfaceDef_->gripMod;
+    // _fdtest(thermalInput) > 0 (NaN or infinite): nothing more this step.
+    if (!std::isfinite(thermalInput_)) return;
+    // The rolling heat: rollingK, times (ideal / pDyn − 1) · pressureRRGain + 1
+    // when pressureDynamic ≥ 0; · angularVelocity · load · 0.001f (0x1404abae0).
+    const float pDyn = status_.pressureDynamic;
+    const float pressureK = (idealPressure_ / pDyn - 1.0f) * pressureRRGain_ + 1.0f;
+    float rolling = thermalRollingK_;
+    if (0.0f <= pDyn) rolling = rolling * pressureK;
+    if (version_ < 5) thermalInput_ = rolling * status_.angularVelocity * status_.load * 0.001f + thermalInput_;
+    // VERSION ≥ 6: the surface's share, with pressureK whatever pDyn's sign.
+    if (5 < version_) {
+        thermalInput_ = pressureK * thermalRollingSurfaceK_ * status_.angularVelocity * status_.load * 0.001f + thermalInput_;
     }
+    thermal_.addThermalInput(status_.camberRAD, pDyn / idealPressure_ - 1.0f, thermalInput_);
+    // VERSION > 4: the rolling heat goes to the core.
+    if (4 < version_) thermal_.addThermalCoreInput(rolling * status_.angularVelocity * status_.load * 0.001f);
+    thermal_.step(dt, status_.angularVelocity, status_.camberRAD);
+    // Tyre blankets (stepTyreBlankets 0x140284f10, when
+    // ksPhysics->allowTyreBlankets): not ported — off in the measured runs
+    // (assists.ini TYRE_BLANKETS=0).
 }
 
 void Tyre::setCompound(int index) {
@@ -360,10 +387,16 @@ void Tyre::setCompound(int index) {
     scTM_ = c.scTM;
     status_.pressureStatic = c.pressureStatic;
     status_.pressureDynamic = c.pressureStatic;
-    // The thermal patch data and the performance curve, then
+    // The thermal keys of TyreData, the patch data and the performance
+    // curve (Tyre::setCompound, 0x1402834e0: data, then
+    // thermalModel.patchData and performanceCurve), then
     // TyreThermalModel::reset.
+    thermalFrictionK_ = c.thermalFrictionK;
+    thermalRollingK_ = c.thermalRollingK;
+    thermalRollingSurfaceK_ = c.thermalRollingSurfaceK;
+    thermal_.patchData = c.thermalPatchData;
     thermal_.performanceCurve = c.performanceCurve;
-    resetThermal();
+    thermal_.reset();
 }
 
 float Tyre::getDynamicK() const {
@@ -522,6 +555,7 @@ void Tyre::updateAngularSpeed(float dt) {
 void Tyre::step(float dt) {
     status_.feedbackTorque = status_.Fx = status_.Mz = status_.slipFactor = status_.rollingResistence = 0.0f;
     slidingVelocityY_ = slidingVelocityX_ = totalHubVelocity_ = 0.0f;
+    surfaceDef_ = nullptr;
     worldRotation_ = hub_.getHubWorldMatrix();
     worldPosition_ = {worldRotation_.M41, worldRotation_.M42, worldRotation_.M43};
     worldRotation_.M41 = worldRotation_.M42 = worldRotation_.M43 = 0.0f;
@@ -552,6 +586,7 @@ void Tyre::step(float dt) {
             contactPoint_ = {n.x * t + worldPosition_.x, n.y * t + worldPosition_.y, n.z * t + worldPosition_.z};
         }
         const SurfaceDef* sd = hit.surface;
+        surfaceDef_ = sd;
         if (sd && sd->sinHeight != 0.0f) {
             contactPoint_.y = contactPoint_.y - (crt::sinf(sd->sinLength * contactPoint_.x) * crt::cosf(sd->sinLength * contactPoint_.z) + 1.0f) * sd->sinHeight;
         }
