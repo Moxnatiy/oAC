@@ -49,6 +49,11 @@ struct FlattenOptions {
     // A transform node's local matrix replaced by `rotation · local` — e.g.
     // CarAvatar::update turning STEER_HR (Rz(steer) · orgSteerMatrix).
     const std::map<std::string, core::mat44f>* preRotate = nullptr;
+    // Only the meshes inside this node's subtree are emitted (the rest of the
+    // tree is walked for its matrices only, `hidden` applying inside the
+    // subtree) — to give a part of a model (a steering wheel, a cockpit) its
+    // own draw.
+    const std::string* only = nullptr;
 };
 
 // Appends `file`'s meshes, placed by `placement` (applied after the file's own

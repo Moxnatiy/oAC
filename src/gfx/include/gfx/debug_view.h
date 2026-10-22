@@ -11,6 +11,7 @@
 #include "model/kn5_flatten.h"
 
 #include <array>
+#include <vector>
 
 namespace oac::gfx {
 
@@ -22,11 +23,19 @@ Mat4 perspectiveLH(float fovY, float aspect, float zNear, float zFar);
 Mat4 orthoLH(float width, float height, float zNear, float zFar);
 Mat4 multiply(const Mat4& a, const Mat4& b); // a * b
 
+// A range of the geometry's indices drawn under its own model matrix (row
+// vectors, applied before viewProj).
+struct DrawItem {
+    Uint32 firstIndex = 0, indexCount = 0;
+    core::mat44f model;
+};
+
 class DebugView {
 public:
     ~DebugView();
     bool init(Device& device, const model::FlatGeometry& geometry, std::string* error);
-    void draw(Device& device, const Frame& frame, const Mat4& viewProj);
+    void draw(Device& device, const Frame& frame, const Mat4& viewProj); // everything, identity model
+    void draw(Device& device, const Frame& frame, const Mat4& viewProj, const std::vector<DrawItem>& items);
 
 private:
     SDL_GPUDevice* gpu_ = nullptr;

@@ -34,8 +34,9 @@ bool isBlended(const Context& c, const Kn5Node& n) {
     return m.alphaBlend != 0 && m.alphaTested == 0; // eAlphaBlend (alphaTested wins)
 }
 
-void walk(const Context& c, const Kn5Node& n, const core::mat44f& parentWorld) {
-    if (!n.isActive || (c.options.hidden && c.options.hidden->count(n.name))) {
+void walk(const Context& c, const Kn5Node& n, const core::mat44f& parentWorld, bool emit) {
+    if (c.options.only && n.name == *c.options.only) emit = true;
+    if (!n.isActive || (emit && c.options.hidden && c.options.hidden->count(n.name))) {
         c.stats.meshesSkippedInactive += countMeshes(n);
         return;
     }
@@ -51,7 +52,7 @@ void walk(const Context& c, const Kn5Node& n, const core::mat44f& parentWorld) {
 
     if (n.nodeClass == Kn5NodeClass::eSkinnedMesh) {
         ++c.stats.skinnedSkipped;
-    } else if (n.nodeClass == Kn5NodeClass::eMesh) {
+    } else if (n.nodeClass == Kn5NodeClass::eMesh && emit) {
         if (!n.isVisible || (n.isRenderable && *n.isRenderable == 0)) {
             ++c.stats.meshesSkippedInvisible;
         } else if (c.options.skipAlphaBlended && isBlended(c, n)) {
@@ -70,7 +71,7 @@ void walk(const Context& c, const Kn5Node& n, const core::mat44f& parentWorld) {
         }
     }
     for (const auto& child : n.children) {
-        walk(c, child, world);
+        walk(c, child, world, emit);
     }
 }
 
@@ -90,7 +91,7 @@ bool find(const Kn5Node& n, const core::mat44f& parentWorld, const std::string& 
 
 void flattenKn5(const Kn5File& file, const core::mat44f& placement, FlatGeometry& out, FlattenStats& stats,
                 const FlattenOptions& options) {
-    walk(Context{file, out, stats, options}, file.root, placement);
+    walk(Context{file, out, stats, options}, file.root, placement, options.only == nullptr);
 }
 
 bool findNodeWorld(const Kn5File& file, const std::string& name, core::mat44f& world) {

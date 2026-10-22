@@ -22,12 +22,13 @@ struct VertexOut {
 };
 struct Uniforms {
     float4x4 viewProj;
+    float4x4 model;
 };
 
 vertex VertexOut debug_vertex(VertexIn in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
     VertexOut out;
-    out.position = u.viewProj * float4(in.position, 1.0);
-    out.normal = in.normal;
+    out.position = u.viewProj * (u.model * float4(in.position, 1.0));
+    out.normal = (u.model * float4(in.normal, 0.0)).xyz;
     return out;
 }
 
@@ -183,6 +184,10 @@ bool DebugView::init(Device& device, const model::FlatGeometry& geometry, std::s
 }
 
 void DebugView::draw(Device& device, const Frame& frame, const Mat4& viewProj) {
+    draw(device, frame, viewProj, {{0, indexCount_, core::mat44f{}}});
+}
+
+void DebugView::draw(Device& device, const Frame& frame, const Mat4& viewProj, const std::vector<DrawItem>& items) {
     SDL_GPUColorTargetInfo target{};
     target.texture = frame.swapchain;
     target.clear_color = SDL_FColor{0.42f, 0.55f, 0.70f, 1.0f};
@@ -197,14 +202,22 @@ void DebugView::draw(Device& device, const Frame& frame, const Mat4& viewProj) {
     depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
 
-    SDL_PushGPUVertexUniformData(frame.commands, 0, viewProj.data(), sizeof(float) * 16);
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(frame.commands, &target, 1, &depth);
     SDL_BindGPUGraphicsPipeline(pass, pipeline_);
     SDL_GPUBufferBinding vb{vertices_, 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     SDL_GPUBufferBinding ib{indices_, 0};
     SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-    SDL_DrawGPUIndexedPrimitives(pass, indexCount_, 1, 0, 0, 0);
+    for (const DrawItem& item : items) {
+        if (item.indexCount == 0) continue;
+        // viewProj then the model matrix: a row-vector matrix's 16 floats read
+        // column-major are its transpose, so clip = VP · (M · p) is p · M · VP.
+        float uniforms[32];
+        std::memcpy(uniforms, viewProj.data(), sizeof(float) * 16);
+        std::memcpy(uniforms + 16, &item.model.M11, sizeof(float) * 16);
+        SDL_PushGPUVertexUniformData(frame.commands, 0, uniforms, sizeof(uniforms));
+        SDL_DrawGPUIndexedPrimitives(pass, item.indexCount, 1, item.firstIndex, 0, 0);
+    }
     SDL_EndGPURenderPass(pass);
 }
 

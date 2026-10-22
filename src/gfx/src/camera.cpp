@@ -113,4 +113,85 @@ Camera onBoardCamera(const OnBoardInputs& in) {
     return cam;
 }
 
+namespace {
+
+struct Quat {
+    float x, y, z, w;
+};
+
+// The rotation of a row-vector matrix as a unit quaternion.
+Quat toQuat(const core::mat44f& m) {
+    // The column-vector matrix is the transpose: c_ij = M_ji.
+    const float c00 = m.M11, c01 = m.M21, c02 = m.M31;
+    const float c10 = m.M12, c11 = m.M22, c12 = m.M32;
+    const float c20 = m.M13, c21 = m.M23, c22 = m.M33;
+    Quat q;
+    const float tr = c00 + c11 + c22;
+    if (tr > 0.0f) {
+        const float s = std::sqrt(tr + 1.0f) * 2.0f;
+        q = {(c21 - c12) / s, (c02 - c20) / s, (c10 - c01) / s, 0.25f * s};
+    } else if (c00 > c11 && c00 > c22) {
+        const float s = std::sqrt(1.0f + c00 - c11 - c22) * 2.0f;
+        q = {0.25f * s, (c01 + c10) / s, (c02 + c20) / s, (c21 - c12) / s};
+    } else if (c11 > c22) {
+        const float s = std::sqrt(1.0f + c11 - c00 - c22) * 2.0f;
+        q = {(c01 + c10) / s, 0.25f * s, (c12 + c21) / s, (c02 - c20) / s};
+    } else {
+        const float s = std::sqrt(1.0f + c22 - c00 - c11) * 2.0f;
+        q = {(c02 + c20) / s, (c12 + c21) / s, 0.25f * s, (c10 - c01) / s};
+    }
+    const float l = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    return {q.x / l, q.y / l, q.z / l, q.w / l};
+}
+
+// The shortest-arc slerp (a near-parallel pair falls back to a linear blend).
+Quat slerp(Quat a, Quat b, float t) {
+    float c = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    if (c < 0.0f) {
+        b = {-b.x, -b.y, -b.z, -b.w};
+        c = -c;
+    }
+    float wa = 1.0f - t, wb = t;
+    if (c < 0.9999f) {
+        const float omega = std::acos(c);
+        const float s = std::sin(omega);
+        wa = std::sin((1.0f - t) * omega) / s;
+        wb = std::sin(t * omega) / s;
+    }
+    Quat q{a.x * wa + b.x * wb, a.y * wa + b.y * wb, a.z * wa + b.z * wb, a.w * wa + b.w * wb};
+    const float l = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    return {q.x / l, q.y / l, q.z / l, q.w / l};
+}
+
+} // namespace
+
+core::mat44f lerpMatrix(const core::mat44f& a, const core::mat44f& b, float t) {
+    if (t == 0.0f) return a;
+    if (t == 1.0f) return b;
+    const Quat q = slerp(toQuat(a), toQuat(b), t);
+    const float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+    const float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z, wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+    core::mat44f m;
+    // Row-vector layout: row i is the image of axis i (the column matrix's transpose).
+    m.M11 = 1.0f - 2.0f * (yy + zz); m.M12 = 2.0f * (xy + wz);        m.M13 = 2.0f * (xz - wy);
+    m.M21 = 2.0f * (xy - wz);        m.M22 = 1.0f - 2.0f * (xx + zz); m.M23 = 2.0f * (yz + wx);
+    m.M31 = 2.0f * (xz + wy);        m.M32 = 2.0f * (yz - wx);        m.M33 = 1.0f - 2.0f * (xx + yy);
+    m.M41 = (b.M41 - a.M41) * t + a.M41;
+    m.M42 = (b.M42 - a.M42) * t + a.M42;
+    m.M43 = (b.M43 - a.M43) * t + a.M43;
+    m.M44 = (b.M44 - a.M44) * t + a.M44;
+    return m;
+}
+
+core::mat44f inverseRigid(const core::mat44f& m) {
+    core::mat44f r;
+    r.M11 = m.M11; r.M12 = m.M21; r.M13 = m.M31;
+    r.M21 = m.M12; r.M22 = m.M22; r.M23 = m.M32;
+    r.M31 = m.M13; r.M32 = m.M23; r.M33 = m.M33;
+    r.M41 = -(m.M41 * r.M11 + m.M42 * r.M21 + m.M43 * r.M31);
+    r.M42 = -(m.M41 * r.M12 + m.M42 * r.M22 + m.M43 * r.M32);
+    r.M43 = -(m.M41 * r.M13 + m.M42 * r.M23 + m.M43 * r.M33);
+    return r;
+}
+
 } // namespace oac::gfx

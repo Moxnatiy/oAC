@@ -18,6 +18,7 @@
 #include "model/kn5_flatten.h"
 #include "vfs/dlc.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -41,8 +42,9 @@ struct Options {
     bool top = false;
     std::string screenshot;
     int frames = 3;
-    // --benchmark <acr> --replay-frame k: the track of a replay seen from the
-    // cockpit camera of its car 0 at frame k (docs/research/04-benchmark.md);
+    // --benchmark <acr> --replay-frame k: a replay played from frame k, seen
+    // from the cockpit camera of its car 0 (docs/research/04-benchmark.md);
+    // with --screenshot, frame k itself;
     // --onboard-ini: the user's cfg/camera_onboard.ini; --size W H the window.
     fs::path benchmark;
     int replayFrame = 0;
@@ -111,7 +113,7 @@ int main(int argc, char** argv) {
     std::optional<app::BenchmarkView> bench;
     if (!opt.benchmark.empty()) {
         std::string error;
-        bench = app::loadBenchmarkView(opt.root, opt.benchmark, opt.replayFrame, opt.onboardIni, dlcKeys, &error);
+        bench = app::loadBenchmarkView(opt.root, opt.benchmark, opt.onboardIni, dlcKeys, &error);
         if (!bench) {
             std::fprintf(stderr, "ERROR: %s\n", error.c_str());
             return 1;
@@ -161,22 +163,48 @@ int main(int argc, char** argv) {
         if (!haveSpawn) haveSpawn = model::findNodeWorld(*file, "AC_PIT_0", spawn);
     }
 
+    const auto trackIndexCount = static_cast<Uint32>(geometry.indices.size());
+
     // The car: content/cars/<model>/<model>.kn5 — the path log.txt shows the
     // original loading first for the car.
+    // With a replay: every model's LOD kn5s (CarLodManager::loadLod
+    // 0x1400e4370 hangs one under CarAvatar::bodyTransform) in the car's own
+    // frame, split into the parts drawn apart — the body, COCKPIT_HR,
+    // COCKPIT_LR, STEER_HR, STEER_LR — and drawn per car under its body
+    // matrix each frame. The wheels and suspensions stay where the kn5 puts
+    // them (the replay's suspension/tyre transforms are not applied yet); the
+    // driver (driver.kn5) is not drawn.
+    static const char* const kParts[4] = {"COCKPIT_HR", "COCKPIT_LR", "STEER_HR", "STEER_LR"};
+    struct LodGeometry {
+        gfx::DrawItem parts[5]; // body, then kParts in order
+        core::mat44f steerHR;   // STEER_HR's world in the car's frame
+        bool hasSteerHR = false;
+    };
+    std::vector<std::vector<LodGeometry>> modelLods; // bench->models × LODs
     if (bench) {
-        // Every replay car's LOD kn5 under its body matrix (CarLodManager::
-        // loadLod 0x1400e4370 hangs it under CarAvatar::bodyTransform). The
-        // wheels and suspensions stay where the kn5 puts them — the replay's
-        // suspension/tyre transforms are not applied yet; the driver
-        // (driver.kn5) is not drawn.
-        for (const auto& c : bench->cars) {
-            const auto file = loadKn5(opt.root / c.kn5, dlcKeys);
-            if (!file) return 1;
-            model::FlattenOptions carOptions;
-            carOptions.hidden = &c.hidden;
-            carOptions.skipAlphaBlended = true;
-            carOptions.preRotate = &c.preRotate;
-            model::flattenKn5(*file, c.bodyMatrix, geometry, stats, carOptions);
+        for (const auto& m : bench->models) {
+            auto& lods = modelLods.emplace_back();
+            for (const auto& lod : m.lods) {
+                const auto file = loadKn5(opt.root / lod.kn5, dlcKeys);
+                if (!file) return 1;
+                LodGeometry g;
+                for (int p = 0; p < 5; ++p) {
+                    std::set<std::string> hidden;
+                    for (int q = 0; q < 4; ++q) {
+                        if (q + 1 != p) hidden.insert(kParts[q]);
+                    }
+                    const std::string part = p > 0 ? kParts[p - 1] : "";
+                    model::FlattenOptions o;
+                    o.hidden = &hidden;
+                    o.skipAlphaBlended = true;
+                    if (p > 0) o.only = &part;
+                    const auto first = static_cast<Uint32>(geometry.indices.size());
+                    model::flattenKn5(*file, core::mat44f{}, geometry, stats, o);
+                    g.parts[p] = {first, static_cast<Uint32>(geometry.indices.size()) - first, {}};
+                }
+                g.hasSteerHR = model::findNodeWorld(*file, "STEER_HR", g.steerHR);
+                lods.push_back(g);
+            }
         }
     } else {
         const auto carFile = loadKn5(opt.root / "content" / "cars" / car / (car + ".kn5"), dlcKeys);
@@ -217,7 +245,22 @@ int main(int argc, char** argv) {
     }
 
     const bool interactive = opt.screenshot.empty();
-    device->setRelativeMouse(interactive);
+    device->setRelativeMouse(interactive && !bench);
+    // The replay's clock: from --replay-frame, advanced by wall time while
+    // the window is open (a screenshot shows that frame at blend 0).
+    app::ReplayClock clock;
+    clock.currentFrame = opt.replayFrame;
+    int recordedFrames = 0;
+    if (bench) {
+        // ReplayManager::recordedFrames: taken as the cars' common frame count.
+        recordedFrames = static_cast<int>(bench->replay.cars[0].frames.size());
+        for (const auto& c : bench->replay.cars) recordedFrames = std::min(recordedFrames, static_cast<int>(c.frames.size()));
+        if (opt.replayFrame < 0 || opt.replayFrame >= recordedFrames) {
+            std::fprintf(stderr, "ERROR: --replay-frame outside 0..%d\n", recordedFrames - 1);
+            return 1;
+        }
+    }
+    std::vector<gfx::DrawItem> items;
     auto last = std::chrono::steady_clock::now();
     for (int frameNo = 0; device->pumpEvents(); ++frameNo) {
         const auto now = std::chrono::steady_clock::now();
@@ -244,11 +287,38 @@ int main(int argc, char** argv) {
         const float aspect = static_cast<float>(frame->width) / static_cast<float>(frame->height);
         gfx::Mat4 viewProj;
         if (bench) {
+            if (interactive) clock.advance(dt, bench->replay.recordIntervalMS, recordedFrames);
+            const app::BenchmarkPose pose =
+                app::benchmarkPose(*bench, clock.currentFrame, clock.blend(bench->replay.recordIntervalMS));
             // The original's matrices are row-vector (clip = p · V · P); the
             // shader's column-major clip = M · p takes the same 16 floats.
-            const core::mat44f vp = core::mul(bench->camera.getViewMatrix(), bench->camera.getPerspectiveMatrix(aspect));
+            const core::mat44f vp = core::mul(pose.camera.getViewMatrix(), pose.camera.getPerspectiveMatrix(aspect));
             const float* s = &vp.M11;
             for (int k = 0; k < 16; ++k) viewProj[static_cast<std::size_t>(k)] = s[k];
+            items.clear();
+            items.push_back({0, trackIndexCount, {}});
+            for (std::size_t i = 0; i < pose.cars.size(); ++i) {
+                const app::BenchmarkCarPose& cp = pose.cars[i];
+                if (cp.lod < 0) continue;
+                const LodGeometry& g = modelLods[bench->carModel[i]][static_cast<std::size_t>(cp.lod)];
+                items.push_back({g.parts[0].firstIndex, g.parts[0].indexCount, cp.body});
+                const gfx::DrawItem& cockpit = g.parts[cp.cockpitHR ? 1 : 2];
+                items.push_back({cockpit.firstIndex, cockpit.indexCount, cp.body});
+                if (cp.cockpitHR) {
+                    // CarAvatar::update (0x1400db830): STEER_HR's matrix =
+                    // Rz(steerDeg · 0.017453292) · orgSteerMatrix. Its
+                    // vertices were flattened at the original matrix W, so
+                    // the turn is W⁻¹ · Rz · W in the car's frame.
+                    core::mat44f m = cp.body;
+                    if (g.hasSteerHR) {
+                        const core::mat44f rz = gfx::createFromAxisAngle({0, 0, 1}, cp.steerDeg * 0.017453292f);
+                        m = core::mul(core::mul(core::mul(gfx::inverseRigid(g.steerHR), rz), g.steerHR), cp.body);
+                    }
+                    items.push_back({g.parts[3].firstIndex, g.parts[3].indexCount, m});
+                } else {
+                    items.push_back({g.parts[4].firstIndex, g.parts[4].indexCount, cp.body});
+                }
+            }
         } else if (opt.top) {
             // Looking down -Y with +Z up the screen.
             const core::vec3f c{(lo.x + hi.x) * 0.5f, hi.y + 10.0f, (lo.z + hi.z) * 0.5f};
@@ -259,7 +329,8 @@ int main(int argc, char** argv) {
             viewProj = gfx::multiply(gfx::perspectiveLH(1.0f, aspect, 0.1f, 5000.0f),
                                      gfx::lookAtLH(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
         }
-        view.draw(*device, *frame, viewProj);
+        if (bench) view.draw(*device, *frame, viewProj, items);
+        else view.draw(*device, *frame, viewProj);
         if (!interactive && frameNo + 1 >= opt.frames) {
             if (!device->submitAndSave(*frame, opt.screenshot.c_str(), &error)) {
                 std::fprintf(stderr, "ERROR: %s\n", error.c_str());

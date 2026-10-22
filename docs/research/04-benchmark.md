@@ -206,6 +206,34 @@ node hierarchy — format not read), the user's `driverskin.ini` / the skin's
 `AnimationPlayer`, skinning (kn5 skinned vertices/bones are read already),
 the head movement.
 
+## Playback (2026-10-22)
+
+`openasetto --benchmark <acr> --replay-frame k` now plays the replay from
+frame k in real time (with `--screenshot`, frame k itself):
+
+* **the clock** — `ReplayManager::updatePlayState` (0x14015b9a0):
+  `playCounter += |timeMult| · dt · 1000`; while `playCounter ≥
+  recordIntervalMS` the frame advances by one modulo the frame count and the
+  interval is taken off (timeMult 1, no slow motion, rewind or cut in/out);
+* **the blend** — `updateReplayRecorders` (0x14015bc90) gives each recorder
+  `t = playCounter / recordIntervalMS`; `ReplayRecorder::getPhysicsState`
+  (0x14015d850) reads frame k and frame (k + 1) % count and sets
+  `worldMatrix = lerp(k, k+1, t)`, the steer, gas, brake, drivetrain speed
+  linearly with the same t (the rewind branch with 1 − t, reversed);
+* **`lerp(mat44f, mat44f, float)`** (0x140108600): t == 0 → a, t == 1 → b;
+  else `XMQuaternionRotationMatrix` of both (each normalised),
+  `XMQuaternionSlerpV`, `XMMatrixRotationQuaternion`, and the translation
+  row `(b − a) · t + a`. Ours (`gfx::lerpMatrix`) uses textbook quaternion
+  formulas: not checked bit for bit against DirectXMath.
+
+Each car model's LOD kn5s are flattened once in the car's own frame, split
+into the body, COCKPIT_HR, COCKPIT_LR, STEER_HR and STEER_LR, and drawn per
+car under its blended body matrix; the LOD, the HR/LR cockpit and the
+steering wheel's turn are chosen per frame as above. Still not moving: the
+wheels and suspensions (the replay's per-wheel transforms), the driver.
+`ReplayManager::recordedFrames` is taken as the cars' common frame count
+(4887 here; the frame information has 5549 — not read why).
+
 ## Not established yet
 
 * which car the benchmark focuses (car 0 assumed: the capture's file name

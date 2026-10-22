@@ -22,6 +22,18 @@ void setFromHeadingUp(core::mat44f& m, const core::vec3f& heading, const core::v
 // mat44f::createFromAxisAngle (0x1400571a0).
 core::mat44f createFromAxisAngle(const core::vec3f& axis, float angle);
 
+// lerp(mat44f, mat44f, float) (0x140108600), the replay's blend between two
+// frames: t == 0 → a, t == 1 → b; otherwise the rotation is the slerp of
+// both matrices' quaternions (XMQuaternionRotationMatrix, each normalised,
+// XMQuaternionSlerpV, XMMatrixRotationQuaternion) and the translation row
+// (b − a) · t + a. The quaternion steps are DirectXMath's, written here from
+// the textbook formulas — not checked bit for bit against it.
+core::mat44f lerpMatrix(const core::mat44f& a, const core::mat44f& b, float t);
+
+// The inverse of a rotation-and-translation matrix (row vectors): a viewing
+// aid, not a function of the original.
+core::mat44f inverseRigid(const core::mat44f& m);
+
 // KunosSim Camera (acs.pdb, 0x210): the parts the projection and the view use.
 struct Camera {
     float fov = 0.0f;          // vertical, degrees
