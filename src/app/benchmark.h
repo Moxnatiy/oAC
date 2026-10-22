@@ -7,9 +7,11 @@
 #include "replay/acr.h"
 
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace oac::app {
 
@@ -19,6 +21,9 @@ struct BenchmarkCar {
     core::mat44f bodyMatrix;    // CarAvatar::bodyMatrix; the LOD kn5 hangs under bodyTransform
     std::set<std::string> hidden; // COCKPIT_LR/STEER_LR or COCKPIT_HR/STEER_HR
     float lodDistance = 0.0f;   // d' of the formula
+    // CarAvatar::update (0x1400db830): STEER_HR's matrix = Rz(steerDeg ·
+    // 0.017453292) · orgSteerMatrix.
+    std::map<std::string, core::mat44f> preRotate;
 };
 
 struct BenchmarkView {

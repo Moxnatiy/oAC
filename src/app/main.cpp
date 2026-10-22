@@ -175,6 +175,7 @@ int main(int argc, char** argv) {
             model::FlattenOptions carOptions;
             carOptions.hidden = &c.hidden;
             carOptions.skipAlphaBlended = true;
+            carOptions.preRotate = &c.preRotate;
             model::flattenKn5(*file, c.bodyMatrix, geometry, stats, carOptions);
         }
     } else {

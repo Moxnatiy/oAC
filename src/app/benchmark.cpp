@@ -119,6 +119,24 @@ std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root
             bc.lodDistance = d;
             if (hrSwitch <= d && d != hrSwitch) bc.hidden = {"COCKPIT_HR", "STEER_HR"};
             else bc.hidden = {"COCKPIT_LR", "STEER_LR"};
+            // The steering wheel: CarAvatar::getGraphicSteerDeg (0x1400d34b0)
+            // = steer / steerLock · graphicSteerLockDegrees, where
+            // graphicSteerLockDegrees = steerLock (car.ini [CONTROLS]
+            // STEER_LOCK) unless the user's gameplay.ini [STEER_ANIMATION]
+            // MAX_DEGREES is non-zero and smaller (CarAvatar::initPhysics);
+            // steer is the replay frame's half (ReplayFrame +0xe8).
+            const float steer = replay::halfToFloat(v.replay.cars[i].frames[static_cast<std::size_t>(frame)].steer);
+            const float lock = setups[i].car->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
+            float graphicLock = lock;
+            if (!onboardIni.empty()) {
+                if (const auto gp = config::Ini::load((onboardIni.parent_path() / "gameplay.ini").string())) {
+                    const float maxDeg = gp->getFloat("STEER_ANIMATION", "MAX_DEGREES").value_or(0.0f);
+                    if (maxDeg != 0.0f && maxDeg < graphicLock) graphicLock = maxDeg;
+                }
+            }
+            const float steerDeg = lock != 0.0f ? steer / lock * graphicLock : steer;
+            bc.preRotate["STEER_HR"] = gfx::createFromAxisAngle({0, 0, 1}, steerDeg * 0.017453292f);
+            if (i == 0) std::printf("benchmark: car 0 steer %.3f deg\n", steerDeg);
             std::printf("benchmark: car %2zu %-20s d' %8.2f -> %s\n", i, v.replay.cars[i].model.c_str(), d, bc.kn5.c_str());
             v.cars.push_back(std::move(bc));
         }

@@ -176,6 +176,36 @@ animated by the replay's `steer`, not ported), **the driver's hands and
 arms** (`driver.kn5`, skinned, not drawn), the displays' contents, the
 mirror's image, and everything shaded.
 
+## The steering wheel (2026-10-22)
+
+`CarAvatar::update` (0x1400db830), unless `lockVirtualSteer` with the
+cockpit camera: `steerTransformHR.matrix = createFromAxisAngle((0,0,1),
+getGraphicSteerDeg() · 0.017453292) · orgSteerMatrix` (the rotation is
+`XMMatrixMultiply`'s left operand, 0x1400dbaa8; `orgSteerMatrix` is the
+`STEER_HR` node's own matrix). `getGraphicSteerDeg` (0x1400d34b0): `steer /
+physics.steerLock · graphicSteerLockDegrees` (just `steer` without a physics
+car); `graphicSteerLockDegrees = steerLock`, replaced by the user's
+`gameplay.ini [STEER_ANIMATION] MAX_DEGREES` when that is non-zero and
+smaller (`CarAvatar::initPhysics`; 0 in the bottle). `steer` = the replay
+frame's half at +0xe8. Car 0 at frame 350: −1.396°. Ported (`STEER_HR`
+pre-rotated in the flatten); the overlay's wheel spokes, buttons and star now
+lie on the original's.
+
+## The driver — what it takes (read, not ported)
+
+`DriverModel` (0x180; ctor 0x1400f76d0, `update` 0x1400fb5d0):
+`data/driver3d.ini` (`[HEADER] VERSION`, `[MODEL] NAME` → `content/driver/
+<NAME>.kn5`, `_B.kn5` for the LR switch, `[SHIFT_ANIMATION]`,
+`[HEAD_ANIMATION]`, `[HEAD_MOVEMENT]`), the car's `driver_base_pos.knh` (a
+node hierarchy — format not read), the user's `driverskin.ini` / the skin's
+`skin.ini` (`SUIT`, `GLOVES`, `HELMET`), `animations/steer.ksanim`,
+`shift*.ksanim`, nodes `DRIVER:RIG_HAND_L/R`, `FINGERS_L/R`, `RIG_Clave_L/R`,
+`RIG_Nek`. In `update`: the steer player's position = `(clamp/fmod(steerDeg ·
+(−1 / animationLock), ±1) + 1) · 0.5` (`[STEER_ANIMATION] LOCK`) —
+`AnimationPlayer::setCurrentPos`. Needs: the `.knh` and `.ksanim` readers,
+`AnimationPlayer`, skinning (kn5 skinned vertices/bones are read already),
+the head movement.
+
 ## Not established yet
 
 * which car the benchmark focuses (car 0 assumed: the capture's file name

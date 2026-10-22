@@ -41,7 +41,13 @@ void walk(const Context& c, const Kn5Node& n, const core::mat44f& parentWorld) {
     }
     // Only eTransform carries a matrix; the others keep the identity they are
     // constructed with (Node::Node — not read; the kn5 reader does not set it).
-    const core::mat44f world = n.nodeClass == Kn5NodeClass::eTransform ? core::mul(n.matrix, parentWorld) : parentWorld;
+    core::mat44f local = n.matrix;
+    if (n.nodeClass == Kn5NodeClass::eTransform && c.options.preRotate) {
+        if (const auto it = c.options.preRotate->find(n.name); it != c.options.preRotate->end()) {
+            local = core::mul(it->second, n.matrix);
+        }
+    }
+    const core::mat44f world = n.nodeClass == Kn5NodeClass::eTransform ? core::mul(local, parentWorld) : parentWorld;
 
     if (n.nodeClass == Kn5NodeClass::eSkinnedMesh) {
         ++c.stats.skinnedSkipped;

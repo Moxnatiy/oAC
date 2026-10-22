@@ -13,6 +13,7 @@
 #include "model/kn5.h"
 
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -45,6 +46,9 @@ struct FlattenOptions {
     // alphaTested → eAlphaBlend) left out: glass the debug view cannot blend
     // would hide what is behind it.
     bool skipAlphaBlended = false;
+    // A transform node's local matrix replaced by `rotation · local` — e.g.
+    // CarAvatar::update turning STEER_HR (Rz(steer) · orgSteerMatrix).
+    const std::map<std::string, core::mat44f>* preRotate = nullptr;
 };
 
 // Appends `file`'s meshes, placed by `placement` (applied after the file's own
