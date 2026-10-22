@@ -17,6 +17,7 @@
 // electronics, the thermal model's heat flows, the fuel consumption.
 
 #include "config/ini.h"
+#include "model/kn5.h"
 #include "physics/aero.h"
 #include "physics/antiroll_bar.h"
 #include "physics/brakes.h"
@@ -47,6 +48,13 @@ struct CarFiles {
     CurveReader curves;              // the car's .lut files (data.acd or data/)
     const config::Ini* aero = nullptr; // aero.ini
     const config::Ini* electronics = nullptr; // electronics.ini (TractionControl, ABS)
+    const config::Ini* colliders = nullptr;   // colliders.ini (CarColliderManager)
+};
+
+// Car::bounds (acs.pdb CarBounds), set by Car::initColliderMesh.
+struct CarBounds {
+    core::vec3f min, max;
+    float length = 0.0f, width = 0.0f, lengthFront = 0.0f, lengthRear = 0.0f;
 };
 
 // The driver's inputs the ported components read (Car::controls; acs.pdb
@@ -68,6 +76,13 @@ public:
     // them. TimeTransponder, the spline locator, the damage: not ported.
     void forceRotation(const core::vec3f& dir);
     void forcePosition(const core::vec3f& pos, bool invalidateLap);
+    // Car::initColliderMesh (0x140273b20), called by CarAvatar::initPhysics
+    // right after Car::Car with collider.kn5's root->children[0]->children[0]
+    // (the mesh, its vertices as stored) and makeBodyMatrix(identity) — the
+    // car.ini GRAPHICS_OFFSET / GRAPHICS_PITCH_ROTATION matrix.
+    void initColliderMesh(const model::Kn5Node& mesh, const core::mat44f& matrix);
+    const CarBounds& bounds() const { return bounds_; }
+    unsigned physicsGUID() const { return physicsGUID_; }
     void reset();                     // Car::reset (0x1402758e0), the ported parts
     float getBaseCarHeight() const;   // RaceEngineer::getBaseCarHeight (0x14027ba00)
 
@@ -137,6 +152,8 @@ private:
     // 0x178) and Car::step's finalSteerAngleSignal (0x8).
     float steerLock_ = 0.0f, steerRatio_ = 0.0f, finalSteerAngleSignal_ = 0.0f;
     float speed_ = 0.0f;
+    unsigned physicsGUID_ = 0; // Car::physicsGUID (+0x3238): the engine's car count at construction
+    CarBounds bounds_;
     int framesToSleep_ = 50; // 0x32 (Car::Car, Car::forcePosition)
     int sleepingFrames_ = 0;
 };

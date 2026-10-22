@@ -7,6 +7,10 @@
 #include "core/math.h"
 #include "physics/core.h"
 
+#include <cstdint>
+#include <memory>
+#include <vector>
+
 namespace oac::physics {
 
 class RigidBody {
@@ -56,8 +60,35 @@ public:
 
     dBodyID id() const { return id_; }
 
+    // addBoxCollider (0x1402cddb0): dCreateBox(core.getDynamicSubSpace(
+    // subspace), size), dGeomSetBody, dGeomSetOffsetPosition(centre),
+    // dGeomSetRotation(geom, dBodyGetRotation(body)), kept in `geoms`, then
+    // dGeomSetCollideBits(collide), dGeomSetCategoryBits(category).
+    dGeomID addBoxCollider(const core::vec3f& centre, const core::vec3f& size, unsigned category, unsigned collide,
+                           unsigned subspace);
+    // addMeshCollider (0x1402ce080): a BodyCollisionMesh owning copies of the
+    // vertices (float x3) and the u16 indices; dGeomTriMeshDataCreate,
+    // dGeomTriMeshDataBuildSingle(data, verts, 12, nverts, indices, nindices,
+    // 6), dCreateTriMesh(0, data), dSpaceAdd(core.getDynamicSubSpace(
+    // subspace)), dGeomSetBody, dGeomSetData(an RBCollisionMesh: category,
+    // collide, this body), dGeomSetOffsetRotation(the 3x3 of `offset`, rows
+    // into ODE's columns as dRSetIdentity + the nine copies do),
+    // dGeomSetOffsetPosition(offset row 4), dGeomSetCollideBits(collide),
+    // dGeomSetCategoryBits(category).
+    void addMeshCollider(const std::vector<float>& vertices, const std::vector<std::uint16_t>& indices,
+                         const core::mat44f& offset, unsigned category, unsigned collide, unsigned subspace);
+
 private:
+    struct CollisionMesh {
+        std::vector<float> vertices;
+        std::vector<std::uint16_t> indices;
+        dTriMeshDataID data = nullptr;
+        dGeomID geom = nullptr;
+    };
+    PhysicsCore& core_;
     dBodyID id_ = nullptr;
+    std::vector<dGeomID> geoms_;                // RigidBodyODE::geoms (the boxes)
+    std::vector<std::unique_ptr<CollisionMesh>> collisionMeshes_; // RigidBodyODE::collisionMeshes
 };
 
 } // namespace oac::physics

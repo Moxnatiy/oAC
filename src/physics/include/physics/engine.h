@@ -34,6 +34,9 @@ public:
     void step(float dt, double physicsTime, double gameTime);
 
     void addCar(ICarStep* car) { cars_.push_back(car); }
+    // The engine's car count — Car::Car takes it as its physicsGUID
+    // (0x14026c87b) before the car is added.
+    std::size_t carCount() const { return cars_.size(); }
 
     std::vector<std::function<void(double)>> onPreStep;      // evOnPreStep
     std::vector<std::function<void(double)>> onStepCompleted; // evOnStepCompleted (with physicsTime)

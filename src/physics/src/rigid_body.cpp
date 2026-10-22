@@ -2,7 +2,7 @@
 
 namespace oac::physics {
 
-RigidBody::RigidBody(PhysicsCore& core) {
+RigidBody::RigidBody(PhysicsCore& core) : core_(core) {
     id_ = dBodyCreate(core.world());
     dBodySetFiniteRotationMode(id_, 1);
     dBodySetFiniteRotationAxis(id_, 0.0f, 0.0f, 0.0f);
@@ -12,7 +12,49 @@ RigidBody::RigidBody(PhysicsCore& core) {
 }
 
 RigidBody::~RigidBody() {
+    for (dGeomID g : geoms_) dGeomDestroy(g);
+    for (auto& m : collisionMeshes_) {
+        dGeomDestroy(m->geom);
+        dGeomTriMeshDataDestroy(m->data);
+    }
     if (id_) dBodyDestroy(id_);
+}
+
+dGeomID RigidBody::addBoxCollider(const core::vec3f& centre, const core::vec3f& size, unsigned category,
+                                  unsigned collide, unsigned subspace) {
+    const dGeomID g = dCreateBox(core_.getDynamicSubSpace(subspace), size.x, size.y, size.z);
+    dGeomSetBody(g, id_);
+    dGeomSetOffsetPosition(g, centre.x, centre.y, centre.z);
+    dGeomSetRotation(g, dBodyGetRotation(id_));
+    geoms_.push_back(g);
+    dGeomSetCollideBits(g, collide);
+    dGeomSetCategoryBits(g, category);
+    return g;
+}
+
+void RigidBody::addMeshCollider(const std::vector<float>& vertices, const std::vector<std::uint16_t>& indices,
+                                const core::mat44f& offset, unsigned category, unsigned collide, unsigned subspace) {
+    auto m = std::make_unique<CollisionMesh>();
+    m->data = dGeomTriMeshDataCreate();
+    m->indices = indices;
+    m->vertices = vertices;
+    dGeomTriMeshDataBuildSingle(m->data, m->vertices.data(), 12, static_cast<int>(m->vertices.size() / 3),
+                                m->indices.data(), static_cast<int>(m->indices.size()), 6);
+    m->geom = dCreateTriMesh(nullptr, m->data, nullptr, nullptr, nullptr);
+    dSpaceAdd(core_.getDynamicSubSpace(subspace), m->geom);
+    dGeomSetBody(m->geom, id_);
+    // The RBCollisionMesh user data (category, collide, body) is not
+    // reproduced: nothing in this port reads a dynamic geom's data yet.
+    dMatrix3 r;
+    dRSetIdentity(r);
+    r[0] = offset.M11; r[4] = offset.M12; r[8] = offset.M13;
+    r[1] = offset.M21; r[5] = offset.M22; r[9] = offset.M23;
+    r[2] = offset.M31; r[6] = offset.M32; r[10] = offset.M33;
+    dGeomSetOffsetRotation(m->geom, r);
+    dGeomSetOffsetPosition(m->geom, offset.M41, offset.M42, offset.M43);
+    dGeomSetCollideBits(m->geom, collide);
+    dGeomSetCategoryBits(m->geom, category);
+    collisionMeshes_.push_back(std::move(m));
 }
 
 void RigidBody::setMassBox(float mass, float lx, float ly, float lz) {

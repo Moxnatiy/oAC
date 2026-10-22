@@ -201,6 +201,44 @@ Who later overwrites: `allowTyreBlankets`, `fuelConsumptionRate`,
 `allowedTyresOut` — `RaceManager::initOffline`. Ported: `physics/engine.h`
 (the FF and penalty fields not used yet).
 
+## The car's collision shapes — ported 2026-10-23
+
+**`CarColliderManager`** (ctor 0x14026d7b0: not live, no boxes, a
+`FileChangeObserver`, no body). **`init(car)`** (0x1402a3750), in `Car::Car`
+after `updateBodyMass`: `car`, `isLive = false`, `carBody = car->body`,
+`carModel = unixName`, `loadINI`. **`loadINI`** (0x1402a37a0):
+`content/cars/<model>/data/colliders.ini` through `Car::getConfigPath`; when
+it reads, the boxes are cleared, then for `[COLLIDER_0]`, `[COLLIDER_1]`, …
+while the section exists: `SIZE`, `CENTRE` (`getFloat3`) and
+**`carBody->addBoxCollider(CENTRE, SIZE, category 4, collide 1, subspace
+physicsGUID + 1)`** (vtable +0xc8; R9D = 4, `[RSP+0x20]` = 1, `[RSP+0x28]` =
+physicsGUID + 1 at 0x1402a3b5d…0x1402a3b81), the returned geom kept in a
+`CarCollisionBox`. Other keys (lotus_elise_sc's `GROUND_ENABLE=1`) are not
+read here. **`step`** (0x1402a3d50): only when `isLive` and the file
+changed — remove the body's collision objects (vtable +0x20), clear the ini
+cache, reload. lotus_elise_sc: one box, CENTRE (0, −0.215, 0.3), SIZE (1.35,
+0.1, 3.0).
+
+**`Car::initColliderMesh(mesh, matrix)`** (0x140273b20), from
+`CarAvatar::initPhysics` (acs.md) with collider.kn5's mesh and
+`makeBodyMatrix(identity)`: the vertex positions copied (stride 0x2c in the
+Mesh, 12 bytes in the copy); min and max start from vertex 0, `min = v` when
+`v <= min`, `max = v` when `max <= v`; both moved by the matrix's row 4;
+`bounds.max/min`, `length = |max.z − min.z|`, `width = |max.x − min.x|`,
+`lengthFront = |max.z|`, `lengthRear = |min.z|`; `printf("Car bounds L: %f
+W:%f , front: %f rear: %f\n")`; then **`body->addMeshCollider(verts, n,
+indices, nIndices, matrix, category 4, collide 0x1e, subspace physicsGUID +
+1)`** (vtable +0x120). Measured: lotus_elise_sc prints `Car bounds L:
+3.784694 W:1.747568 , front: 2.140485 rear: 1.644209` in the original's
+log.txt and in ours (`rest_probe`).
+
+**`Car::physicsGUID`** (+0x3238) = the engine's car count when `Car::Car`
+runs (0x14026c87b) — 0 for the first car. With the track's meshes
+(category 1 or 2, collide 0x14) the car's box and mesh (category 4) pass
+the `(cat1 & col2) && (cat2 & col1)` test against road and wall; the box's
+collide 1 takes the road only. At rest neither touches: the respawn diff is
+unchanged with them.
+
 ## `Car::Car` (0x14026bf00) — construction order
 
 From the disassembly's call targets (`car_ctor.asm`): component constructors

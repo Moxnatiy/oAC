@@ -38,22 +38,6 @@ void setFromHeadingUp(core::mat44f& m, const core::vec3f& h, const core::vec3f& 
     m.M31 = -h.x; m.M32 = -h.y; m.M33 = -h.z;
 }
 
-core::mat44f createFromAxisAngle(const core::vec3f& a, float angle) {
-    const float c = crt::cosf(angle), s = crt::sinf(angle), k = 1.0f - c;
-    const float yx = a.y * a.x * k, zy = a.z * a.y * k, zx = a.z * a.x * k;
-    core::mat44f m;
-    m.M11 = a.x * a.x * k + c;
-    m.M22 = a.y * a.y * k + c;
-    m.M33 = a.z * a.z * k + c;
-    m.M12 = a.z * s + yx;
-    m.M21 = yx - a.z * s;
-    m.M13 = zx - a.y * s;
-    m.M31 = a.y * s + zx;
-    m.M32 = zy - a.x * s;
-    m.M23 = a.x * s + zy;
-    return m;
-}
-
 core::mat44f Camera::getPerspectiveMatrix(float screenAspect) const {
     const float aspect = aspectRatio == -1.0f ? screenAspect : aspectRatio;
     const float t = 1.0f / crt::tanf(fov * 0.017453292f * 0.5f);
@@ -74,17 +58,6 @@ core::mat44f Camera::getViewMatrix() const {
 
 void Camera::rotateHeading(float angle) { matrix = core::mul(createFromAxisAngle({0, 1, 0}, angle), matrix); }
 void Camera::rotatePitch(float angle) { matrix = core::mul(createFromAxisAngle({1, 0, 0}, angle), matrix); }
-
-core::mat44f makeBodyMatrix(const core::mat44f& w, const core::vec3f& o, float pitchRad) {
-    core::mat44f b = w;
-    b.M41 = o.y * w.M21 + o.x * w.M11 + o.z * w.M31 + w.M41;
-    b.M42 = o.x * w.M12 + o.y * w.M22 + o.z * w.M32 + w.M42;
-    b.M43 = o.x * w.M13 + o.y * w.M23 + o.z * w.M33 + w.M43;
-    // graphicsPitchRotation ≠ 0: body = createFromAxisAngle((1,0,0), pitch) ·
-    // body (the rotation is XMMatrixMultiply's left operand, in XMM0–3).
-    if (pitchRad != 0.0f) b = core::mul(createFromAxisAngle({1, 0, 0}, pitchRad), b);
-    return b;
-}
 
 Camera onBoardCamera(const OnBoardInputs& in) {
     const core::mat44f& b = in.bodyMatrix;

@@ -46,6 +46,15 @@ PhysicsCore::~PhysicsCore() {
     if (world_) dWorldDestroy(world_);
 }
 
+dSpaceID PhysicsCore::getDynamicSubSpace(unsigned index) {
+    if (index == 0) return spaceDynamic_;
+    if (const auto it = dynamicSubSpaces_.find(index); it != dynamicSubSpaces_.end()) return it->second;
+    std::printf("CREATING DYNAMIC SUBSPACE AT INDEX:%d\n", static_cast<int>(index));
+    const dSpaceID s = dSimpleSpaceCreate(spaceDynamic_);
+    dynamicSubSpaces_.emplace(index, s);
+    return s;
+}
+
 void PhysicsCore::step(float dt) {
     if (noCollisionCounter_ == 0) {
         collisionStep(dt);

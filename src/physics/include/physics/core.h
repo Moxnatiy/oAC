@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 
 namespace oac::physics {
 
@@ -37,6 +38,11 @@ public:
     dWorldID world() const { return world_; }
     dSpaceID staticSpace() const { return spaceStatic_; }
     dSpaceID dynamicSpace() const { return spaceDynamic_; }
+    // PhysicsCore::getDynamicSubSpace (0x1402cc920): 0 → the dynamic space;
+    // any other index → a dSimpleSpace inside it, created on first use
+    // (`CREATING DYNAMIC SUBSPACE AT INDEX:%d`). A car's colliders use its
+    // physicsGUID + 1.
+    dSpaceID getDynamicSubSpace(unsigned index);
     const CoreCPUTimes& cpuTimes() const { return cpu_; }
     std::uint32_t currentFrame() const { return currentFrame_; }
 
@@ -55,6 +61,7 @@ private:
     dWorldID world_ = nullptr;
     dSpaceID spaceStatic_ = nullptr;
     dSpaceID spaceDynamic_ = nullptr;
+    std::map<unsigned, dSpaceID> dynamicSubSpaces_; // PhysicsCore::dynamicSubSpaces
     CoreCPUTimes cpu_;
     dJointGroupID contactGroup_ = nullptr;
     dJointGroupID contactGroupDynamic_ = nullptr;

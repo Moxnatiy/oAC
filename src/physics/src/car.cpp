@@ -6,6 +6,8 @@
 namespace oac::physics {
 
 Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, const CarFiles& files) : core_(core), engine_(engine) {
+    // physicsGUID = the engine's car count (Car::Car, 0x14026c87b).
+    physicsGUID_ = static_cast<unsigned>(engine.carCount());
     // Car::initCarData (0x140272b30): the body and its mass.
     body_ = std::make_unique<RigidBody>(core);
     mass_ = initBodyMass(*files.car, *body_);
@@ -71,6 +73,20 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     // mass at construction, not after the first second of physics.
     tractionControl_.init(files.electronics, files.curves);
     updateBodyMass();
+    // CarColliderManager::init (0x1402a3750) → loadINI (0x1402a37a0): for
+    // [COLLIDER_0], [COLLIDER_1], … while the section exists, SIZE and
+    // CENTRE (getFloat3), body->addBoxCollider(CENTRE, SIZE, category 4,
+    // collide 1, subspace physicsGUID + 1) (the call at 0x1402a3b81). No
+    // colliders.ini → no boxes. The live reload (isLive, FileChangeObserver)
+    // is not ported.
+    if (files.colliders) {
+        for (int n = 0; files.colliders->hasSection("COLLIDER_" + std::to_string(n)); ++n) {
+            const std::string s = "COLLIDER_" + std::to_string(n);
+            const core::vec3f size = files.colliders->getVector3(s, "SIZE").value_or(core::vec3f{});
+            const core::vec3f centre = files.colliders->getVector3(s, "CENTRE").value_or(core::vec3f{});
+            body_->addBoxCollider(centre, size, 4, 1, physicsGUID_ + 1);
+        }
+    }
     // SetupManager::init, near the end of Car::Car (after updateBodyMass and
     // CarColliderManager::init).
     Suspension* s[4] = {suspensions_[0].get(), suspensions_[1].get(), suspensions_[2].get(), suspensions_[3].get()};
@@ -122,6 +138,40 @@ void Car::forceRotation(const core::vec3f& dir) {
     for (auto& s : suspensions_) s->attach();
     body_->stop();
     fuelTankBody_->stop();
+}
+
+void Car::initColliderMesh(const model::Kn5Node& mesh, const core::mat44f& matrix) {
+    // Car::initColliderMesh (0x140273b20): the vertex positions copied, their
+    // min and max (starting from vertex 0; min if v <= min, max if max <= v),
+    // both moved by the matrix's translation row; length = |max.z − min.z|,
+    // width = |max.x − min.x|, lengthFront = |max.z|, lengthRear = |min.z|.
+    std::vector<float> verts;
+    verts.reserve(mesh.vertices.size() * 3);
+    core::vec3f lo{}, hi{};
+    if (!mesh.vertices.empty()) lo = hi = mesh.vertices[0].pos;
+    for (const auto& v : mesh.vertices) {
+        verts.push_back(v.pos.x);
+        verts.push_back(v.pos.y);
+        verts.push_back(v.pos.z);
+        if (v.pos.x <= lo.x) lo.x = v.pos.x;
+        if (v.pos.y <= lo.y) lo.y = v.pos.y;
+        if (v.pos.z <= lo.z) lo.z = v.pos.z;
+        if (hi.x <= v.pos.x) hi.x = v.pos.x;
+        if (hi.y <= v.pos.y) hi.y = v.pos.y;
+        if (hi.z <= v.pos.z) hi.z = v.pos.z;
+    }
+    bounds_.max = {matrix.M41 + hi.x, matrix.M42 + hi.y, matrix.M43 + hi.z};
+    bounds_.min = {matrix.M41 + lo.x, matrix.M42 + lo.y, matrix.M43 + lo.z};
+    bounds_.length = std::fabs(bounds_.max.z - bounds_.min.z);
+    bounds_.width = std::fabs(bounds_.max.x - bounds_.min.x);
+    bounds_.lengthFront = std::fabs(bounds_.max.z);
+    bounds_.lengthRear = std::fabs(bounds_.min.z);
+    std::printf("Car bounds L: %f W:%f , front: %f rear: %f\n", static_cast<double>(bounds_.length),
+                static_cast<double>(bounds_.width), static_cast<double>(bounds_.lengthFront),
+                static_cast<double>(bounds_.lengthRear));
+    // body->addMeshCollider(verts, indices, matrix, category 4, collide
+    // 0x1e, subspace physicsGUID + 1) (vtable +0x120).
+    body_->addMeshCollider(verts, mesh.indices, matrix, 4, 0x1e, physicsGUID_ + 1);
 }
 
 void Car::forcePosition(const core::vec3f& p, bool) {

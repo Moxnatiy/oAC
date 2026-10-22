@@ -183,7 +183,14 @@ written into the struct).
 | `addLocalTorque(t)` | 0x1402ce060 | `dBodyAddRelTorque` |
 | `setEnabled(b)` | 0x1402ce870 | false: `dBodyDisable`; true: `dBodyEnable` inlined (clear the disabled flag, reload the auto-disable counters) |
 | `setAutoDisable(b)` | 0x1402ce840 | `dBodySetAutoDisableFlag(b, b ? 1 : 0)` |
-| `addBoxCollider(pos, size, …, subspace)` | 0x1402cddb0 | `dCreateBox(PhysicsCore::getDynamicSubSpace(sub), size)`, `dGeomSetBody`, `dGeomSetOffsetPosition(pos)`, `dGeomSetRotation(geom, dBodyGetRotation(b))` |
+| `addBoxCollider(pos, size, category, collide, subspace)` | 0x1402cddb0 | `dCreateBox(PhysicsCore::getDynamicSubSpace(sub), size)`, `dGeomSetBody`, `dGeomSetOffsetPosition(pos)`, `dGeomSetRotation(geom, dBodyGetRotation(b))`, pushed to `geoms`, `dGeomSetCollideBits(collide)`, `dGeomSetCategoryBits(category)`; returns the geom (ported) |
+| `addMeshCollider(verts, nVerts, indices, nIndices, matrix, category, collide, subspace)` | 0x1402ce080 | a `BodyCollisionMesh` {copies of verts (×3 floats) and u16 indices, geom}; `dGeomTriMeshDataCreate`, `dGeomTriMeshDataBuildSingle(data, verts, 12, nVerts, indices, nIndices, 6)`, `dCreateTriMesh(0, data)`, `dSpaceAdd(getDynamicSubSpace(sub))`, `dGeomSetBody`, `dGeomSetData(new RBCollisionMesh {category, collide, this})`, `dRSetIdentity` + the 3×3 (row i of the matrix → column i of R), `dGeomSetOffsetRotation`, `dGeomSetOffsetPosition(row 4)`, `dGeomSetCollideBits`, `dGeomSetCategoryBits`, kept in `collisionMeshes` (ported, without the RBCollisionMesh data) |
+| `setBoxColliderMask(geom, collide)` | 0x1402ce860 | `dGeomSetCollideBits` |
+
+`PhysicsCore::getDynamicSubSpace(index)` (0x1402cc920): 0 → `spaceDynamic`;
+else the map's space, or a new `dSimpleSpaceCreate(spaceDynamic)` with
+`CREATING DYNAMIC SUBSPACE AT INDEX:%d` (ported). `getStaticSubSpace` is the
+same over `spaceStatic`.
 
 ### `setMassExplicitInertia` writes the inertia into a column
 

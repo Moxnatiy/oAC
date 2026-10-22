@@ -17,6 +17,7 @@
 
 #include "config/ini.h"
 #include "core/crt.h"
+#include "core/transform.h"
 #include "model/kn5.h"
 #include "model/kn5_flatten.h"
 #include "physics/car.h"
@@ -229,10 +230,23 @@ int main(int argc, char** argv) {
             }
         };
     }
+    const auto collidersIni = carIni(data, "colliders.ini");
     physics::Car c(core, engine, trackSurfaces,
                    {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves,
-                    aeroIni ? &*aeroIni : nullptr, electronicsIni ? &*electronicsIni : nullptr});
+                    aeroIni ? &*aeroIni : nullptr, electronicsIni ? &*electronicsIni : nullptr,
+                    collidersIni ? &*collidersIni : nullptr});
     c.setupManager().carName = car;
+    // CarAvatar::initPhysics: content/cars/<car>/collider.kn5 when it exists
+    // (`LOADING COLLIDER MESH FILE: %S`), its root->children[0]->children[0]
+    // and makeBodyMatrix(identity) → Car::initColliderMesh.
+    if (const auto col = kn5(root / "content" / "cars" / car / "collider.kn5");
+        col && !col->root.children.empty() && !col->root.children[0].children.empty()) {
+        std::printf("LOADING COLLIDER MESH FILE: content/cars/%s/collider.kn5\n", car.c_str());
+        const core::mat44f m = core::makeBodyMatrix(
+            core::mat44f{}, ci->getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{}),
+            ci->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453292f);
+        c.initColliderMesh(col->root.children[0].children[0], m);
+    }
     // The inputs, measured on the original at rest in the pits: brake = 1,
     // gas = clutch = steer = 0 on every step of both rest runs (the physics
     // page; docs/research/03-car-at-rest.md). The handbrake is not on the

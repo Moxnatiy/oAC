@@ -100,6 +100,39 @@ the curve's points (0, 0) and, for i = 1..n, `(i · 7.2e8 / n, ksRand(−20,
 20))` (7.2e8 = 0x4e2ba950), then `setDynamicTempData`; `POWER CLASS INDEX`
 printed per car; `resetCurrentLaps`, `resetMandatoryPit`.
 
+**`Sim::loadTrack`** (0x14019a4c0): `new TrackAvatar(sim, track, layout)`,
+then the surfaces' sounds cached (`event:/surfaces/<wav>`).
+**`TrackAvatar::TrackAvatar`** (0x1401c5250), the call order: GameObject;
+**`Track::Track`** (0x140277100: `ksPhysics`, empty surfaces and time
+lines, `worldMatrix` zero, no AI recorder, no DRS manager, `dynamicTrack`
+{external false, enabled false, sessionStartGrip 1, baseGrip 1, randomGrip
+0.01, gripPerLap 0.1, sessionTransfer 0}, then `Track::initDynamicTrack`
+(ksPhysicsAC.md) and `DRSManager`); **`SurfacesManager`** (ksPhysicsAC.md,
+"The track's physics surfaces"); the splash messages; `init3D`;
+**`initPhysics`** (0x1401ca440, the call at 0x1401c5686 — the physics
+meshes, ksPhysicsAC.md); `initDynamicObjects`; **`initRespawnPositionSet`**
+for `PIT`, `START`, `TIME_ATTACK`; `initTimeLines`; the ideal line
+(`data/ideal_line.ai` or the AI line); `data/lighting.ini` (SUN_PITCH_ANGLE,
+SUN_HEADING_ANGLE); `DynamicTrackManager`; `TrackAudio`; `data/data.ini`
+`[POSITION]` (LATITUDE, LONGITUDE, GMT, NORD_OFFSET — else `WARNING: TRACK
+:: NO POSITION DATA FOUND`); `data/sections.ini`; the `AC_POBJECT` track
+objects; `TRACK LENGTH: %f` from the best-lap spline.
+
+**`Sim::addCar`** (0x1401978a0): `new CarAvatar(sim, model, config, skin)`
+(0x12a8 bytes), appended to `cars`, spawn indices `PIT` and `START` = its
+index, `goToSpawnPosition("PIT")`, the game object added, `evNewCarLoaded`.
+**`CarAvatar::CarAvatar`**: GameObject, `CarPhysicsState`, `CarPhysicsInfo`,
+two command queues, `CarRaceInfo`, `checkACD`, `initCommon`, `init3D`,
+`BackfireParams`, **`initPhysics`**, `PhysicsCarStateProvider`,
+`TrackAvatar::getSpawnPosition`, `initCommonPostPhysics`, the console
+variables. **`CarAvatar::initPhysics`**: **`Car::Car`** (ksPhysicsAC.md),
+the console lines, `RaceEngineer` (front caster, max power/torque, KPI),
+`initControls`, the max turbo boost; then, when `content/cars/<car>/
+collider.kn5` exists, `LOADING COLLIDER MESH FILE: %S`, `KN5IO::load`, the
+mesh = **root->nodes[0]->nodes[0]** (RTTI-cast to Mesh), `makeBodyMatrix(
+identity)` and **`Car::initColliderMesh(mesh, matrix)`** (ksPhysicsAC.md),
+the mesh compiled with `MESH_COLLIDER_MATERIAL` (a debug view).
+
 Ported: `physics/session_setup` (`applyRaceIni`: FIXED_SETUP, TEMPERATURE,
 the WIND settings without their random draw, PENALTIES).
 

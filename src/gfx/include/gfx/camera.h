@@ -5,6 +5,7 @@
 // row vectors (p' = p · M), right-handed, depth 0..1.
 
 #include "core/math.h"
+#include "core/transform.h"
 
 namespace oac::gfx {
 
@@ -19,8 +20,10 @@ core::mat44f createLookAt(const core::vec3f& eye, const core::vec3f& target, con
 // left untouched.
 void setFromHeadingUp(core::mat44f& m, const core::vec3f& heading, const core::vec3f& up);
 
-// mat44f::createFromAxisAngle (0x1400571a0).
-core::mat44f createFromAxisAngle(const core::vec3f& axis, float angle);
+// mat44f::createFromAxisAngle (0x1400571a0) and CarAvatar::makeBodyMatrix
+// (0x1400d8ec0) live in core/transform.h (the physics uses them too).
+using core::createFromAxisAngle;
+using core::makeBodyMatrix;
 
 // lerp(mat44f, mat44f, float) (0x140108600), the replay's blend between two
 // frames: t == 0 → a, t == 1 → b; otherwise the rotation is the slerp of
@@ -72,12 +75,5 @@ struct OnBoardInputs {
 // eyes through bodyMatrix, then rotateHeading(yaw), rotatePitch(pitch); near
 // plane 0.05 (0x3d4ccccd).
 Camera onBoardCamera(const OnBoardInputs& in);
-
-// CarAvatar::makeBodyMatrix (0x1400d8ec0): worldMatrix with its translation
-// moved by graphicsOffset in the car's frame, then, when
-// graphicsPitchRotation ≠ 0, an X rotation applied in the car's frame.
-// graphicsPitchRotation = car.ini [BASIC] GRAPHICS_PITCH_ROTATION ·
-// 0.017453292 (CarAvatar::initCommon).
-core::mat44f makeBodyMatrix(const core::mat44f& world, const core::vec3f& graphicsOffset, float pitchRad = 0.0f);
 
 } // namespace oac::gfx
