@@ -150,7 +150,71 @@ less. Candidates, in order:
 3. blankets: not used in this session (assists.ini `TYRE_BLANKETS=0`) — the
    run without `--blankets` is the faithful one here.
 
+## Fourth pass (2026-10-22): an AI car is not the plain car
+
+**The injection.** A start mid-acceleration (`--start 1016`) lost the front
+wheels' speed on the first step: `Tyre::reset` leaves `oldAngularVelocity`
+0, and `updateAngularSpeed` locks a wheel whose sign changed from it. The
+tool now sets it with the speed (`Tyre::injectAngularVelocity`, a harness
+setter).
+
+**What the AI changes** (docs/functions/ksPhysicsAC.md, "AIDriver"):
+
+* `AIDriver::AIDriver` turns its car's TC and ABS off — our TC was cutting
+  the engine every few steps at 5–8 % slip;
+* `stepSuperhuman`, every step, cuts the gas to 0.2 · request while the
+  driven tyres' ndSlip is above 1 (oversteerTCMult when the rear slides
+  more; 4+ and 0.5 · request at the start). The recording samples the gas
+  once per 30 ms frame: its frames of gas 51 (= 0.2 · 255) and 127 at the
+  start are those cuts. The recorded car holds ndSlip ≈ 1.0 frame after
+  frame;
+* `stepGasBrake` sets every tyre's `aiMult` to 1.001f on gas without brake —
+  `SCTM::solve`'s `useSimpleModel`, asy = 1: no falloff past the peak. At the
+  launch (ndSlip ≈ 8, asy 0.85) that is 1/0.85 more force than the plain
+  tyre: our launch was 13 % slower until this;
+* the AI chose its own setup: log.txt `Setup change … [1] WING_1 from 2 to
+  1` — the setup items ARB_* and WING_n are now created
+  (`SetupManager::initItems`, 0x140289570);
+* forces that are not the car's: a sideways push toward the AI's line, up to
+  mass · 2 N, and a push back before brake points, up to mass · 5 N, on
+  every AI car but car 0 (`physicsGUID != 0`).
+
+`replay_drive --ai --ai-oversteer 1.176317 --setup WING_1=1` repeats the
+first three (the oversteer factor is log.txt's `AI OVERSTEER FACTOR` for car
+1; the gas request behind a cut frame is taken as 1 — an inference of the
+tool; `isEngaged` and the humanizer's mistakes taken as off). Kept with the
+replay: `captures/replays/ai_race_spa_sls.log.txt`.
+
+**Result** (`--car 1 --start 780`, from the grid; respawn diff unchanged —
+the ARB/WING items change nothing on lotus_elise_sc at rest):
+
+| t (s) | frame | km/h recorded / ours | rpm recorded / ours | position error (m), across the heading |
+|---|---|---|---|---|
+| 4.8 | 940 | 6.90 / 6.52 | 4876 / 4640 | 0.04, 0.00 |
+| 5.4 | 960 | 20.80 / 20.53 | 6636 / 6618 | 0.08, 0.01 |
+| 6.0 | 980 | 35.34 / 35.16 | 3880 / 3822 | 0.11, 0.03 |
+| 6.6 | 1000 | 50.39 / 50.29 | 5316 / 5402 | 0.34, 0.31 |
+| 7.2 | 1020 | 65.69 / 64.99 | 4680 / 4609 | 1.53, 1.51 |
+| 8.4 | 1060 | 97.04 / 96.45 | 6620 / 6506 | 6.48, 6.42 |
+
+The speed follows within 1 % through first gear: from frame 1020 to 1060 the
+recording gains 31.35 km/h, ours 31.46. (Injected at 1016 instead, ours
+gains 4 % less: the injection's tyres are at 26 °C, the launch's ~30 °C —
+`thermalMultD` 0.84 against 0.87 — so the launch run is the measure.)
+
+**What diverges now is sideways**: the error is all across the heading,
+from 0.3 m at 6.6 s to 6.4 m at 8.4 s — the AI's sideways push is not
+reproduced (it needs the AI's line and offset: the AI spline and
+`AIDriver`'s offsets). Off the line, our car meets the kerb after the shift
+to second (a rear load of 540 N against the recorded 4900 at 9.0 s) and the
+comparison ends there.
+
 ## Next
 
-Op-7 cases from this drive at large slip ratios; then the per-step wheel
-speeds against the recording.
+* A recording without the AI's forces: car 0 (`physicsGUID` 0) driven by
+  the AI with `useMagicForces` off, or by recorded inputs — who sets
+  `useMagicForces` is not read yet;
+* the gear change: the recording shows neutral for ~4 frames (CHANGE_UP_TIME
+  100 ms); the tool forces each recorded gear, the original's shift
+  sequence (`Drivetrain` requests, cutoff, autoclutch) is not ported;
+* the wear curve in the grip (`WEAR_CURVE`, TYRE_WEAR=1 here), not ported.

@@ -1,5 +1,7 @@
 #include "physics/setup.h"
 
+#include "physics/aero.h"
+#include "physics/antiroll_bar.h"
 #include "physics/brakes.h"
 #include "physics/suspension.h"
 #include "physics/tyre.h"
@@ -15,10 +17,24 @@ SetupItem::SetupItem(std::string n, float* target, std::string u, bool att, floa
     newValue = *connectedFloat / multiplier; // DIVSS, 0x1402cb23e
 }
 
-void SetupManager::initItems(Suspension* const suspensions[4], Tyre* const tyres[4], BrakeSystem* brakes) {
+void SetupManager::initItems(Suspension* const suspensions[4], Tyre* const tyres[4], BrakeSystem* brakes,
+                             AntirollBar* const arbs[2], std::vector<Wing>* wings) {
     // initItems(false): every item starts detached (`XOR EDX,EDX`, 0x1402892c9).
     const bool attached = false;
     static const char* const kWheel[4] = {"LF", "RF", "LR", "RR"};
+    // The anti-roll bars' k, in N/m and N/mm (1000.0f, 0x447a0000).
+    items_.emplace_back("ARB_FRONT", &arbs[0]->k, "N/m", attached, 1.0f, 1.0f);
+    items_.emplace_back("ARB_REAR", &arbs[1]->k, "N/m", attached, 1.0f, 1.0f);
+    items_.emplace_back("ARB_FRONT_NMM", &arbs[0]->k, "N/mm", attached, 1000.0f, 1.0f);
+    items_.emplace_back("ARB_REAR_NMM", &arbs[1]->k, "N/mm", attached, 1000.0f, 1.0f);
+    // WING_<n> per aeroMap.wings[n]: status.angle (Wing +0x25c), or
+    // status.inputAngle (+0x260) when data.hasController (+0x240) — the
+    // controller then writes the angle from it.
+    for (std::size_t n = 0; n < wings->size(); ++n) {
+        Wing& w = (*wings)[n];
+        float* target = w.data.hasController ? &w.status.inputAngle : &w.status.angle;
+        items_.emplace_back("WING_" + std::to_string(n), target, "deg", attached, 1.0f, 1.0f);
+    }
     for (int i = 0; i < 4; ++i) {
         items_.emplace_back(std::string("PRESSURE_") + kWheel[i], &tyres[i]->pressureStaticRef(), "psi", attached, 1.0f, 1.0f);
     }

@@ -76,7 +76,8 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     Suspension* s[4] = {suspensions_[0].get(), suspensions_[1].get(), suspensions_[2].get(), suspensions_[3].get()};
     Tyre* t[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
     setupManager_ = std::make_unique<SetupManager>();
-    setupManager_->initItems(s, t, brakeSystem_.get());
+    AntirollBar* arbs[2] = {&antirollBars_[0], &antirollBars_[1]};
+    setupManager_->initItems(s, t, brakeSystem_.get(), arbs, &aero_.wings);
 }
 
 void Car::applySetupScreen(const config::Ini& setupIni, const config::Ini& tyresIni) {

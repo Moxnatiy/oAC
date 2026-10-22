@@ -30,6 +30,7 @@
 #include "physics/traction_control.h"
 #include "physics/tyre.h"
 
+#include <cstdio>
 #include <functional>
 #include <memory>
 
@@ -80,6 +81,7 @@ public:
     SetupManager& setupManager() { return *setupManager_; }
     BrakeSystem& brakeSystem() { return *brakeSystem_; }
     Drivetrain& drivetrain() { return *drivetrain_; }
+    TractionControl& tractionControl() { return tractionControl_; }
     CarControls controls;
     // Car::getSpeed (0x140272160): valueCache.speed, set by stepPreCacheValues.
     float getSpeed() const { return speed_; }
@@ -95,6 +97,13 @@ public:
     // "steering", "drivetrain", "antirollBars" — for tools/ode_oracle.
     std::function<void(const char* group, bool after)> stageHook;
     double fuel() const { return fuel_; }
+    // Car::setRequestedFuel (0x140275cb0): prints "Car::setRequestedFuel: %f",
+    // fuel = litres; with `requested` also requestedFuel (what reset restores).
+    void setRequestedFuel(float litres, bool requested) {
+        std::printf("Car::setRequestedFuel: %f\n", static_cast<double>(litres));
+        fuel_ = static_cast<double>(litres);
+        if (requested) requestedFuel_ = litres;
+    }
     const CarBodyMass& bodyMass() const { return mass_; }
     float fuelKG() const { return fuelKG_; }
     PhysicsCore& core() { return core_; }

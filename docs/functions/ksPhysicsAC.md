@@ -1617,3 +1617,66 @@ flows ran (the finite-input check guards only them). `data.optimumTemp`
 point down to index 1, the x of the first point with y ≥ 1.0f; default 80
 (`TyreCompoundDef` ctor, 0x42a00000). `blanketTemperature`: `[ADDITIONAL1]
 BLANKETS_TEMP` (ctor 80).
+
+## `AIDriver` — what the AI does to its car's physics (read 2026-10-22)
+
+`AIDriver` is the AI's controls provider (`Car::isAIControlled`,
+docs/functions/acs.md). It is not ported; what it changes in the car's
+physics is written down here, because an AI car's recording is not a
+recording of the plain car (docs/research/05-replay-drive.md, fourth pass).
+
+**`AIDriver::AIDriver`** (0x140298c60), on its car (0x140299f76..0x140299ffc):
+`useAbs` (+0x380) = `abs.isPresent && abs.isActive`; then `abs.isActive`
+(Car +0x959) = false, `tractionControl.isActive` (+0xa01) = false,
+`autoShift.isActive` (+0x33e8) = false, `autoClutch.useAutoOnStart` (+0x309c)
+= `useAutoOnChange` (+0x309d) = true, `Drivetrain::forceAutoCutoffTime(0)`,
+`autoBlip.isActive` (+0x3340) = true, `brakeSystem.brakePowerMultiplier`
+(+0x2ca4) = 1.0f. `ultraGrip` (+0x144) = 1.0f (0x140298dc6). It also
+computes `oversteerTCMult` (+0x354) from the tyres' `getDY` and the asy
+curve and prints `AI OVERSTEER FACTOR: %f , grip: %f , asy: %f (%f)`
+(0x14029a393).
+
+**`AIDriver::acquireControls`** (0x14029baa0), every physics step: the AI's
+own step (steer, gears, gas/brake, …) runs every fifth call (`freqCounter`
+< 4 → count; else `dt · 5`); every call ends with steer/gas/brake =
+`steerRequest`/`gasRequest`/`brakeRequest` clamped, `clutch = 1`, then
+`stepSuperhuman(controls, dt)`.
+
+**`AIDriver::stepGasBrake`** (0x1402a08e0), the tyres (0x1402a11fa..
+0x1402a1287): with a gas request > 0 (or the rpm ≥ `rpmDamageThreshold ·
+0.99f` (0x1404e0fcc), which sets the gas to 0.5f), no brake request and
+`!isEngaged` (+0x360) → every tyre's `aiMult` = **1.001f** (0x3f8020c5);
+otherwise `ultraGrip`. Through `Tyre::addTyreForcesV10` an aiMult above 1
+means `useSimpleModel` (`SCTM::solve`: asy = 1, no falloff past the peak),
+Fy · aiMult, no dirt grip loss; and `BrakeSystem::step` skips `stepTemps`.
+
+**`AIDriver::stepGasBrakeStart`** (0x1402a1580): on the grid of a race
+(`sessionInfo.type == 3`): revs toward `changeUpRPM` (gas = (changeUpRPM −
+rpm) · 0.001), `raceStartFlag = true` (0x1402a1637); gas 1 at the start;
+brake 0.85.
+
+**`AIDriver::stepSuperhuman(controls, dt)`** (0x1402a2a60), every step:
+
+```
+for each tyre i: absOverride = 1; if (useAbs or humanize.brakeMistakeTime <= 0)
+    and ndSlip > 1 and (driven or load / Σload > 0.05f): absOverride = 0
+m = max ndSlip of the driven pair (RaceEngineer::getRight/LeftDrivenTyre)
+limit = 1; RWD: front max ndSlip < rear max → limit = oversteerTCMult
+    (FWD: always; AWD: rear · 1.2f first)
+kmh = getSpeed · 3.6f;  factor = 0.2f
+raceStartFlag: limit = 4 (kmh < 20: (20 − kmh) · 10 + 4); factor = 0.5f;
+    kmh > 50 → raceStartFlag = false
+limit < m and (kmh > 5 or on the pit spline) and humanize.tractionMistake <= 0:
+    gas = clamp(factor · gasRequest, 0, 1)
+physicsGUID != 0 (the car's index — Car::Car 0x14026c87b) or useMagicForces:
+    on the fast lane, > 1000 ms since a collision, kmh > 20 and
+    |lateralOffset − (currentOffset + sinOffset)| < 4 (6 engaged):
+        body.addLocalForce({mass · clamp(diff, −2, 2) · (1, 2 engaged), 0, 0})
+    on the fast lane with a brake point ahead (targetSpeed > 0) closer than
+    50 m: body.addLocalForce({0, 0, mass · clamp(speedDiff · 0.3, 0, 1) · −5})
+accidentStopCounter > 0: brake 1, gas 0
+```
+
+(`getMass` and `addLocalForce` are `IRigidBody` vtable +0x28, +0xd8.) So
+every AI car but car 0 is pushed sideways toward its line and slowed before
+corners by forces that are not the car's physics.

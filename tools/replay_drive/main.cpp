@@ -47,6 +47,9 @@
 #include <string>
 #include <vector>
 
+#include "../ode_oracle/oracle_case.h"
+#include "../ode_oracle/sctm_snapshot.h"
+
 namespace fs = std::filesystem;
 using namespace oac;
 
@@ -93,6 +96,37 @@ core::vec3f angularVelocity(const core::mat44f& a, const core::mat44f& b, float 
     return {(m[1][2] - m[2][1]) * 0.5f / dt, (m[2][0] - m[0][2]) * 0.5f / dt, (m[0][1] - m[1][0]) * 0.5f / dt};
 }
 
+// AIDriver::stepSuperhuman's traction cut (0x1402a2a60), for an RWD car,
+// with the humanizer's tractionMistake taken as 0 (AI_LEVEL 100) and the
+// car not on the pit spline. m = the larger ndSlip of the driven pair
+// (RaceEngineer::getRight/LeftDrivenTyre: 3, 2). The limit is 1.0f, or
+// oversteerTCMult when the front pair's largest ndSlip is below the rear
+// pair's. While raceStartFlag (set by stepGasBrakeStart 0x1402a1637): the
+// limit is 4.0f (0x40800000), below 20 km/h (20 − kmh) · 10 + 4, the factor
+// 0.5f instead of 0.2f (0x3e4ccccd), and the flag clears above 50 km/h
+// (0x42480000). With m above the limit and kmh > 5 (0x40a00000): gas =
+// clamp(factor · gasRequest, 0, 1). kmh = Car::getSpeed · 3.6f (0x40666666).
+float aiTractionCut(physics::Car& c, float gasRequest, float oversteerTCMult, bool& raceStartFlag) {
+    const float nd0 = c.tyre(0).status().ndSlip, nd1 = c.tyre(1).status().ndSlip;
+    const float nd2 = c.tyre(2).status().ndSlip, nd3 = c.tyre(3).status().ndSlip;
+    const float front = nd0 < nd1 ? nd1 : nd0;
+    const float rear = nd2 < nd3 ? nd3 : nd2;
+    const float driven = nd2 < nd3 ? nd3 : nd2;
+    float limit = 1.0f;
+    if (front < rear) limit = oversteerTCMult;
+    const float kmh = c.getSpeed() * 3.6f;
+    float factor = 0.2f;
+    if (raceStartFlag) {
+        limit = 4.0f;
+        if (kmh < 20.0f) limit = (20.0f - kmh) * 10.0f + 4.0f;
+        factor = 0.5f;
+        if (50.0f < c.getSpeed() * 3.6f) raceStartFlag = false;
+    }
+    float gas = gasRequest;
+    if (limit < driven && 5.0f < kmh) gas = factor * gasRequest;
+    return gas > 1.0f ? 1.0f : (gas < 0.0f ? 0.0f : gas);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -106,17 +140,61 @@ int main(int argc, char** argv) {
     int traceSteps = 0;
     // --start k: inject the state of frame k instead of frame 0.
     int startFrame = 0;
+    // --sctm-case <prefix> --sctm-frame k --sctm-tyre i: the first
+    // SCTM::solve of tyre i during frame k as an op-7 case (<prefix>.case)
+    // and our output (<prefix>.ours), for tools/ode_oracle.
+    std::string sctmPrefix;
+    int sctmFrame = -1, sctmTyre = 2;
+    // --compound n: the tyre compound (log.txt prints it for AI cars: "AI
+    // car: 1 setting compound: 1"); default 0.
+    int compound = 0;
+    // --tyres: per printed frame, the rear tyres' recorded slipRatio, ndSlip,
+    // load (ReplayFrame halves) beside ours.
+    bool tyreColumns = false;
     // --blankets: the session allowed tyre blankets (PhysicsEngine::
     // allowTyreBlankets) — an assumption about the recorded session, not read
     // from the replay.
     bool blankets = false;
+    // --ai: the recorded car was driven by the AI. AIDriver::AIDriver
+    // (0x140298c60, 0x140299f76..0x140299ffc) changes its car: useAbs =
+    // abs.isPresent && abs.isActive, then abs.isActive = false,
+    // tractionControl.isActive = false, autoShift.isActive = false,
+    // autoClutch.useAutoOnStart = useAutoOnChange = true,
+    // Drivetrain::forceAutoCutoffTime(0), autoBlip.isActive = true,
+    // brakeSystem.brakePowerMultiplier = 1. Of these only TC is ported.
+    //
+    // And every physics step AIDriver::acquireControls ends in
+    // stepSuperhuman (0x1402a2a60), which cuts the gas on wheelspin — the
+    // recording samples controls.gas once per 30 ms frame, so a cut shows
+    // as a frame's gas of 51 = (char)(255 · 0.2 · 1). With --ai the tool
+    // repeats the cut every step (see aiTractionCut below);
+    // --ai-oversteer f is the AIDriver's oversteerTCMult, which log.txt
+    // prints ("AI OVERSTEER FACTOR: %f", AIDriver::AIDriver 0x14029a393).
+    bool ai = false;
+    float aiOversteer = 1.0f;
+    // --setup NAME=value (repeatable): a setup item set and attached, as the
+    // setup screen would — e.g. WING_1=1, which log.txt shows the AI
+    // choosing ("Setup change … WING_1 from 2 to 1").
+    std::vector<std::pair<std::string, float>> setupValues;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--root" && i + 1 < argc) root = argv[++i];
         else if (a == "--clutch" && i + 1 < argc) clutch = std::strtof(argv[++i], nullptr);
         else if (a == "--trace" && i + 1 < argc) traceSteps = std::atoi(argv[++i]);
         else if (a == "--start" && i + 1 < argc) startFrame = std::atoi(argv[++i]);
+        else if (a == "--sctm-case" && i + 1 < argc) sctmPrefix = argv[++i];
+        else if (a == "--sctm-frame" && i + 1 < argc) sctmFrame = std::atoi(argv[++i]);
+        else if (a == "--sctm-tyre" && i + 1 < argc) sctmTyre = std::atoi(argv[++i]);
+        else if (a == "--compound" && i + 1 < argc) compound = std::atoi(argv[++i]);
+        else if (a == "--tyres") tyreColumns = true;
         else if (a == "--blankets") blankets = true;
+        else if (a == "--ai") ai = true;
+        else if (a == "--ai-oversteer" && i + 1 < argc) aiOversteer = std::strtof(argv[++i], nullptr);
+        else if (a == "--setup" && i + 1 < argc) {
+            const std::string kv = argv[++i];
+            const auto eq = kv.find('=');
+            if (eq != std::string::npos) setupValues.emplace_back(kv.substr(0, eq), std::strtof(kv.c_str() + eq + 1, nullptr));
+        }
         else if (a == "--car" && i + 1 < argc) carIndex = std::atoi(argv[++i]);
         else if (a == "--frames" && i + 1 < argc) frames = std::atoi(argv[++i]);
         else if (a == "--every" && i + 1 < argc) every = std::atoi(argv[++i]);
@@ -184,6 +262,25 @@ int main(int argc, char** argv) {
                    {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves, aeroIni ? &*aeroIni : nullptr,
                     electronicsIni ? &*electronicsIni : nullptr});
     c.setupManager().carName = rc.model;
+    // The recorded fuel: the frame's byte is (char)(255 · fuel / maxFuel)
+    // (recordFrame), so fuel ≈ byte / 255 · [FUEL] MAX_FUEL — to 1/255 of
+    // the tank (0.47 l for 120 l): an approximation of the recorded mass.
+    {
+        const float maxFuel = ci->getFloat("FUEL", "MAX_FUEL").value_or(0.0f);
+        const std::uint8_t fb = rc.frames[static_cast<std::size_t>(std::max(startFrame, 0))].fuel;
+        if (maxFuel > 0.0f) c.setRequestedFuel(fb / 255.0f * maxFuel, true);
+    }
+    for (int i = 0; i < 4; ++i) c.tyre(i).setCompound(compound);
+    if (ai) c.tractionControl().isActive = false;
+    for (const auto& [name, value] : setupValues) {
+        physics::SetupItem* item = c.setupManager().find(name);
+        if (!item) {
+            std::fprintf(stderr, "no setup item %s\n", name.c_str());
+            return 1;
+        }
+        item->newValue = value;
+        item->attached = true;
+    }
     engine.addCar(&c);
     const float steerLock = ci->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
 
@@ -213,10 +310,10 @@ int main(int argc, char** argv) {
         c.suspension(i).attach();
         const core::mat44f h = c.suspension(i).hub().getWorldMatrix();
         c.suspension(i).hub().setVelocity(c.body().getPointVelocity({h.M41, h.M42, h.M43}));
-        // Tyre::reset leaves isLocked = true, which zeroes the speed on the
-        // first step (Tyre::updateAngularSpeed): a rolling car is not locked.
-        c.tyre(i).statusForDrivetrain().angularVelocity = replay::halfToFloat(f0.wheelAngularSpeed[static_cast<std::size_t>(i)]);
-        c.tyre(i).statusForDrivetrain().isLocked = false;
+        // Tyre::reset leaves isLocked = true and oldAngularVelocity = 0; either
+        // zeroes the speed on the first step (Tyre::updateAngularSpeed locks a
+        // wheel whose sign changed): a rolling car is not locked.
+        c.tyre(i).injectAngularVelocity(replay::halfToFloat(f0.wheelAngularSpeed[static_cast<std::size_t>(i)]));
     }
     // The driven wheels (RWD: 2 left, 3 right) take their speed from the
     // drivetrain's output shafts; the drive shaft between them.
@@ -226,8 +323,17 @@ int main(int argc, char** argv) {
         dtn.outShaftR.velocity = replay::halfToFloat(f0.wheelAngularSpeed[3]);
         dtn.drive.velocity = (dtn.outShaftL.velocity + dtn.outShaftR.velocity) * 0.5;
     }
+    // The AI's raceStartFlag: set on the grid by stepGasBrakeStart, cleared
+    // above 50 km/h — taken as set when the injected start is slower than
+    // that (an AI race's car passes 50 km/h once, after the start).
+    bool raceStartFlag = ai && len(halves(f0.velocity)) * 3.6f <= 50.0f;
     int gear = f0.gear;
     c.drivetrain().setCurrentGear(gear, true, f0.gas / 255.0f);
+    // The injected gear is not a shift: Drivetrain::step2WD re-aligns the
+    // shaft speeds (reallignSpeeds) when lastRatio differs from the ratio, so
+    // the start would lose the injected speeds. lastRatio = finalRatio ·
+    // the gear's ratio (step2WD's ratio).
+    c.drivetrain().lastRatio = static_cast<double>(c.drivetrain().finalRatio) * c.drivetrain().getCurrentGear().ratio;
     // rpm → rad/s: the inverse of Drivetrain's · 0.15915507 · 60.
     c.drivetrain().engine.velocity = replay::halfToFloat(f0.engineRPM) / (0.15915507 * 60.0);
     c.drivetrain().rootVelocity = c.drivetrain().engine.velocity;
@@ -235,12 +341,29 @@ int main(int argc, char** argv) {
                 f0.worldTranslation.y, f0.worldTranslation.z, len(v0) * 3.6f, replay::halfToFloat(f0.engineRPM), gear, w0.x,
                 w0.y, w0.z);
 
-    std::printf("%6s %7s | %9s %9s | %8s %8s | %6s %6s | %4s %4s %4s %4s\n", "frame", "t s", "posErr m", "latErr m",
-                "km/h rec", "km/h us", "rpm rec", "rpm us", "gas", "brk", "steer", "gear");
+    std::printf("%6s %7s | %9s %9s | %8s %8s | %6s %6s | %11s %11s | %4s %4s %4s %4s\n", "frame", "t s", "posErr m",
+                "latErr m", "km/h rec", "km/h us", "rpm rec", "rpm us", "wF rec/us", "wR rec/us", "gas", "brk", "steer",
+                "gear");
     double t = 0.0;
     float firstOver1m = -1.0f;
     const int last = std::min(startFrame + frames, static_cast<int>(rc.frames.size()) - 1);
+    int currentFrame = -1;
+    bool sctmDone = false;
+    if (!sctmPrefix.empty()) {
+        physics::SCTM::solveHook = [&](const physics::SCTM& s, const physics::SCTM::Input& in, const physics::SCTM::Output* out) {
+            if (sctmDone || currentFrame != sctmFrame || in.tyreIndex != sctmTyre) return;
+            if (!out) {
+                oracle::writeBlob(sctmPrefix + ".case", oracle::sctmCase(s, in));
+                std::printf("--sctm-case: frame %d tyre %d: load %.1f slipRatio %.4f slipAngle %.4f speed %.3f -> %s.case\n",
+                            sctmFrame, sctmTyre, in.load, in.slipRatio, in.slipAngleRAD, in.speed, sctmPrefix.c_str());
+            } else {
+                oracle::writeBlob(sctmPrefix + ".ours", oracle::sctmOurs(*out));
+                sctmDone = true;
+            }
+        };
+    }
     for (int k = startFrame; k < last; ++k) {
+        currentFrame = k;
         const replay::ReplayFrameV15& f = rc.frames[static_cast<std::size_t>(k)];
         c.controls.gas = f.gas / 255.0f;
         c.controls.brake = f.brake / 255.0f;
@@ -250,14 +373,34 @@ int main(int argc, char** argv) {
             gear = f.gear;
             c.drivetrain().setCurrentGear(gear, true, c.controls.gas);
         }
+        // The AI's request behind the recorded gas: a frame caught on a cut
+        // records factor · request, so 51 (0.2 · 255) and, while the start
+        // flag holds, 127 (0.5 · 255) are taken as a full request — an
+        // inference of the tool, not read from the replay.
+        float gasRequest = f.gas / 255.0f;
+        if (ai && (f.gas == 51 || (raceStartFlag && f.gas == 127))) gasRequest = 1.0f;
+        // AIDriver::stepGasBrake (0x1402a11fa..0x1402a1287): with a gas
+        // request (or the rpm at 0.99 of rpmDamageThreshold, which forces gas
+        // 0.5), no brake and the driver not engaged with another car, every
+        // tyre's aiMult = 1.001f; else ultraGrip (1.0f, the ctor's
+        // 0x140298dc6). isEngaged is taken as false (one car, no contact),
+        // and the frame's recorded gas and brake stand for the requests.
+        if (ai) {
+            const bool overRev = c.drivetrain().getEngineRPM() >= c.drivetrain().acEngine.rpmDamageThreshold * 0.99f;
+            const float mult = ((0.0f < gasRequest || overRev) && f.brake == 0) ? 1.001f : 1.0f;
+            for (int i = 0; i < 4; ++i) c.tyre(i).aiMult() = mult;
+        }
         for (int s = 0; s < stepsPerFrame; ++s) {
             t += 3.0;
+            if (ai) c.controls.gas = aiTractionCut(c, gasRequest, aiOversteer, raceStartFlag);
             engine.step(0.003f, t, t);
             if (traceSteps > 0) {
                 --traceSteps;
                 const core::mat44f b = c.body().getWorldMatrix();
                 const core::vec3f bv = c.body().getVelocity();
-                std::printf("trace t %.3f body %.3f %.3f %.3f v %.2f %.2f %.2f |", t / 1000.0, b.M41, b.M42, b.M43, bv.x, bv.y, bv.z);
+                std::printf("trace t %.3f body %.3f %.3f %.3f v %.2f %.2f %.2f eo %.2f tq %.1f |", t / 1000.0, b.M41, b.M42,
+                            b.M43, bv.x, bv.y, bv.z, static_cast<double>(c.drivetrain().acEngine.electronicOverride),
+                            c.drivetrain().acEngine.status.outTorque);
                 for (int i = 0; i < 4; ++i) {
                     const auto& ts = c.tyre(i).status();
                     std::printf(" [%d] load %.0f d %.3f w %.1f", i, ts.load, ts.depth, ts.angularVelocity);
@@ -275,9 +418,27 @@ int main(int argc, char** argv) {
         const float tRun = static_cast<float>(k + 1 - startFrame) * frameDt;
         if (firstOver1m < 0.0f && err > 1.0f) firstOver1m = tRun;
         if ((k + 1 - startFrame) % every == 0 || k + 1 == last) {
-            std::printf("%6d %7.2f | %9.3f %9.3f | %8.2f %8.2f | %6.0f %6.0f | %4u %4u %5.1f %2d\n", k + 1, tRun, err,
-                        lat, len(halves(g.velocity)) * 3.6f, c.getSpeed() * 3.6f, replay::halfToFloat(g.engineRPM),
-                        c.drivetrain().getEngineRPM(), f.gas, f.brake, replay::halfToFloat(f.steer), gear);
+            // Wheel speeds: the mean of the front pair and of the rear pair.
+            const float wFr = (replay::halfToFloat(g.wheelAngularSpeed[0]) + replay::halfToFloat(g.wheelAngularSpeed[1])) * 0.5f;
+            const float wRr = (replay::halfToFloat(g.wheelAngularSpeed[2]) + replay::halfToFloat(g.wheelAngularSpeed[3])) * 0.5f;
+            const float wFo = (c.tyre(0).status().angularVelocity + c.tyre(1).status().angularVelocity) * 0.5f;
+            const float wRo = (c.tyre(2).status().angularVelocity + c.tyre(3).status().angularVelocity) * 0.5f;
+            std::printf("%6d %7.2f | %9.3f %9.3f | %8.2f %8.2f | %6.0f %6.0f | %5.1f/%5.1f %5.1f/%5.1f | %4u %4u %5.1f %2d\n",
+                        k + 1, tRun, err, lat, len(halves(g.velocity)) * 3.6f, c.getSpeed() * 3.6f,
+                        replay::halfToFloat(g.engineRPM), c.drivetrain().getEngineRPM(), wFr, wFo, wRr, wRo, f.gas, f.brake,
+                        replay::halfToFloat(f.steer), gear);
+            if (tyreColumns) {
+                for (int i = 2; i < 4; ++i) {
+                    const auto& ts = c.tyre(i).status();
+                    const auto idx = static_cast<std::size_t>(i);
+                    const auto& th = c.tyre(i).thermalModel();
+                    std::printf("        tyre %d: slipRatio %.3f/%.3f ndSlip %.3f/%.3f load %.0f/%.0f Fx us %.0f "
+                                "(core %.1f C, thermalMultD %.3f, psi %.2f)\n",
+                                i, replay::halfToFloat(g.slipRatio[idx]), ts.slipRatio, replay::halfToFloat(g.ndSlip[idx]),
+                                ts.ndSlip, replay::halfToFloat(g.load[idx]), ts.load, ts.Fx, th.coreTemp, th.thermalMultD,
+                                ts.pressureDynamic);
+                }
+            }
         }
     }
     std::printf("position error first above 1 m at %.2f s\n", firstOver1m);

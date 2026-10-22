@@ -119,6 +119,21 @@ public:
 
     const TyreStatus& status() const { return status_; }
     bool driven() const { return driven_; } // Tyre::driven (read by TractionControl::step)
+    // Tyre::aiMult (+0x538): 1.0 from the ctor; AIDriver::stepGasBrake
+    // (0x1402a1209..0x1402a1287) writes it on an AI car — 1.001f
+    // (0x3f8020c5) on gas without brake, else AIDriver::ultraGrip. Above 1
+    // it switches SCTM::solve to useSimpleModel (asy = 1: no falloff past
+    // the peak) and scales Fy.
+    float& aiMult() { return aiMult_; }
+    // Not a function of the original: a measurement harness's injected start
+    // (tools/replay_drive). Sets the wheel speed as if it had been rolling —
+    // also oldAngularVelocity (updateAngularSpeed locks a wheel whose sign
+    // changed from it, and reset leaves it 0) and isLocked = false.
+    void injectAngularVelocity(float w) {
+        status_.angularVelocity = w;
+        oldAngularVelocity_ = w;
+        status_.isLocked = false;
+    }
     const TyreThermalModel& thermalModel() const { return thermal_; }
     float thermalInput() const { return thermalInput_; } // TyreStatus::thermalInput
     const core::vec3f& contactPoint() const { return contactPoint_; }
