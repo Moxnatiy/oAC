@@ -114,10 +114,42 @@ z·s`, `M22 = y·y·k + c`, `M23 = x·s + z·y·k`, `M31 = y·s + z·x·k`, `M32
 `test_replay`. Car 0 at frame 0: world (−245.93, 19.37, −631.41), gear 2,
 5340 rpm.
 
+## The first frame compared (2026-10-22)
+
+**Which replay frame.** The original's capture shows on the SLS's display
+107 km/h, 4481 rpm, 3rd gear (the replay stores gear + 1). Car 0's frames:
+350 = 4532 rpm, 107.12 km/h; 351 = 4372 rpm, 105.32 km/h — the capture lies
+~0.3 of the way from 350 to 351 (playback blends frames; the blend is not
+read yet). Frame 350 is used.
+
+**Ours.** `openasetto --benchmark content/benchmark/benchmark.acr
+--replay-frame 350 --onboard-ini <bottle>/cfg/camera_onboard.ini --size 1512
+982 --screenshot …`: the track's kn5 files, untextured (the debug shading),
+from the cockpit camera of KunosSim.md "CameraOnBoard": the SLS's
+`DRIVEREYES` (0.391, 0.939, −0.639), `GRAPHICS_OFFSET` (0, −0.40, 0.01),
+`ON_BOARD_PITCH_ANGLE` −3.309°, FOV 56 (the bottle's camera_onboard.ini),
+near 0.05, far 15000, aspect 1512/982. No cars, no g-force offset, no shake.
+
+**Compared** by an edge overlay (`captures/frames/overlay_350.png`, not in
+git: original red, ours green): the buildings, the tree lines, the crane, the
+horizon and the track edges lie on each other to a few pixels. The first
+version was rolled ~7° the wrong way — `createFromEuler`'s final sign flips
+had been missed; with them, `fromEuler` inverts `recordFrame`'s encoding
+exactly (test_replay) and the frame lines up.
+
+Left over, and why: a few pixels — the frame blend (~0.3 frame, ~0.15 m),
+the g-force offset and the shake (not ported), and the original's own
+image (JPEG, post-processing).
+
 ## Not established yet
 
-* the replay format's per-car part (`ReplayManager::load`), which car is focused, the
-  cockpit camera (`ACCameraManager`, `eCockpit`: the car's `[GRAPHICS]
-  DRIVEREYES`? head movement?), the projection (FOV from
-  `camera_onboard.ini`?, near/far, aspect);
-* which frame/time to compare.
+* which car the benchmark focuses (car 0 assumed: the capture's file name
+  names its model);
+* playback timing: the frame blend (`frameBlend`), how 5549 frame-information
+  entries map onto 4887 car frames, the replay time at a capture (F8 is
+  ±1 s; the frame was found from the dashboard);
+* the cockpit camera's g-force offset and shake; `GRAPHICS_PITCH_ROTATION`;
+  the user's `view.ini` overrides;
+* the other cars (kn5, LODs, the replay's suspension/tyre transforms), the
+  car's own cockpit model, and everything shaded (textures, materials,
+  lighting) — the next measures against this frame.

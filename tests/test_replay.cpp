@@ -98,5 +98,12 @@ int main() {
     const core::mat44f m = replay::fromEuler({1.5707964f, 0, 0}, {1, 2, 3});
     const core::vec3f p = core::transformPoint({1, 0, 0}, m);
     CHECK(std::fabs(p.x - 1.0f) < 1e-6f && std::fabs(p.y - 2.0f) < 1e-6f && std::fabs(p.z - 4.0f) < 1e-6f);
+    // The round trip with ReplayRecorder::recordFrame's encoding (0x1401609d0):
+    // x = atan2(−M31, M33), y = asin(M32), z = atan2(−M12, M22).
+    const core::vec3f e{-1.2f, 0.4f, -0.5f};
+    const core::mat44f q = replay::fromEuler(e, {});
+    CHECK(std::fabs(std::atan2(-q.M31, q.M33) - e.x) < 1e-5f);
+    CHECK(std::fabs(std::asin(q.M32) - e.y) < 1e-5f);
+    CHECK(std::fabs(std::atan2(-q.M12, q.M22) - e.z) < 1e-5f);
     return CHECK_RESULT();
 }

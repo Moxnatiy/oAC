@@ -108,8 +108,10 @@ struct ParseResult {
 ParseResult parseAcr(std::span<const std::uint8_t> bytes);
 
 // mat44f::createFromEuler (0x140118ef0): rotation = Rz(e.z) · Rx(e.y) ·
-// Ry(−e.x) (matrices as stored, row vectors), the translation in M41..M43;
-// each rotation mat44f::createFromAxisAngle (0x1400571a0). The replay calls
+// Ry(−e.x) (matrices as stored, row vectors) with M12, M21, M23, M32
+// negated afterwards, the translation in M41..M43; each rotation
+// mat44f::createFromAxisAngle (0x1400571a0). It inverts recordFrame's
+// encoding (x = atan2f(−M31, M33), y = asinf(M32), z = atan2f(−M12, M22)). The replay calls
 // createFromEulerSafe (0x140155c30), which first clamps each angle to
 // [−π, π] (0xc0490fdb / 0x40490fdb) and zeroes a NaN or infinite one — that
 // wrapper is not ported; groupings not checked in the disassembly (a

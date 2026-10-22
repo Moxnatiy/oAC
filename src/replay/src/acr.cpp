@@ -254,6 +254,14 @@ core::mat44f fromEuler(const core::vec3f& e, const core::vec3f& t) {
     m = core::mul(axisAngle(0, 1, 0, -e.x), m);
     m = core::mul(axisAngle(1, 0, 0, e.y), m);
     m = core::mul(axisAngle(0, 0, 1, e.z), m);
+    // Then the signs of M12, M21, M23, M32 are flipped (XORPS with the sign
+    // mask after the last multiply, 0x140118fe0..). With them the matrix is
+    // what ReplayRecorder::recordFrame encoded: x = atan2f(−M31, M33),
+    // y = asinf(M32), z = atan2f(−M12, M22) (0x1401609d0).
+    m.M12 = -m.M12;
+    m.M21 = -m.M21;
+    m.M23 = -m.M23;
+    m.M32 = -m.M32;
     m.M41 = t.x;
     m.M42 = t.y;
     m.M43 = t.z;

@@ -10,6 +10,7 @@
 //
 // Controls: mouse looks, W/A/S/D move, Q/E down/up, Shift faster, Esc quits.
 
+#include "benchmark.h"
 #include "config/ini.h"
 #include "gfx/debug_view.h"
 #include "gfx/device.h"
@@ -40,6 +41,13 @@ struct Options {
     bool top = false;
     std::string screenshot;
     int frames = 3;
+    // --benchmark <acr> --replay-frame k: the track of a replay seen from the
+    // cockpit camera of its car 0 at frame k (docs/research/04-benchmark.md);
+    // --onboard-ini: the user's cfg/camera_onboard.ini; --size W H the window.
+    fs::path benchmark;
+    int replayFrame = 0;
+    fs::path onboardIni;
+    int width = 1600, height = 900;
 };
 
 std::optional<model::Kn5File> loadKn5(const fs::path& path, const std::set<std::int32_t>& dlcKeys) {
@@ -83,29 +91,48 @@ int main(int argc, char** argv) {
         else if (a == "--top") opt.top = true;
         else if (a == "--screenshot" && i + 1 < argc) opt.screenshot = argv[++i];
         else if (a == "--frames" && i + 1 < argc) opt.frames = std::atoi(argv[++i]);
-        else {
+        else if (a == "--benchmark" && i + 1 < argc) opt.benchmark = argv[++i];
+        else if (a == "--replay-frame" && i + 1 < argc) opt.replayFrame = std::atoi(argv[++i]);
+        else if (a == "--onboard-ini" && i + 1 < argc) opt.onboardIni = argv[++i];
+        else if (a == "--size" && i + 2 < argc) {
+            opt.width = std::atoi(argv[++i]);
+            opt.height = std::atoi(argv[++i]);
+        } else {
             std::fprintf(stderr, "unknown argument: %s\n", a.c_str());
             return 2;
         }
     }
 
-    const auto race = config::Ini::load(opt.raceIni.string());
-    if (!race) {
-        std::fprintf(stderr, "ERROR: cannot open %s\n", opt.raceIni.string().c_str());
-        return 1;
+    // SteamInit's DLC registration, from the Steam client's manifest.
+    const auto dlcKeys = vfs::installedDlcKeys(vfs::appManifestFor(opt.root));
+    std::printf("DLC keys registered: %zu of %zu\n", dlcKeys.size(), vfs::dlcTable().size());
+
+    std::string track, layout, car;
+    std::optional<app::BenchmarkView> bench;
+    if (!opt.benchmark.empty()) {
+        std::string error;
+        bench = app::loadBenchmarkView(opt.root, opt.benchmark, opt.replayFrame, opt.onboardIni, dlcKeys, &error);
+        if (!bench) {
+            std::fprintf(stderr, "ERROR: %s\n", error.c_str());
+            return 1;
+        }
+        track = bench->replay.track;
+        layout = bench->replay.trackLayout;
+    } else {
+        const auto race = config::Ini::load(opt.raceIni.string());
+        if (!race) {
+            std::fprintf(stderr, "ERROR: cannot open %s\n", opt.raceIni.string().c_str());
+            return 1;
+        }
+        track = race->getString("RACE", "TRACK");
+        layout = race->getString("RACE", "CONFIG_TRACK");
+        car = race->getString("RACE", "MODEL");
     }
-    const std::string track = race->getString("RACE", "TRACK");
-    const std::string layout = race->getString("RACE", "CONFIG_TRACK");
-    const std::string car = race->getString("RACE", "MODEL");
     std::printf("SESSION: track '%s' layout '%s' car '%s'\n", track.c_str(), layout.c_str(), car.c_str());
     if (!layout.empty()) {
         std::fprintf(stderr, "ERROR: track layouts are not supported yet (which models ini a layout uses is not reversed)\n");
         return 1;
     }
-
-    // SteamInit's DLC registration, from the Steam client's manifest.
-    const auto dlcKeys = vfs::installedDlcKeys(vfs::appManifestFor(opt.root));
-    std::printf("DLC keys registered: %zu of %zu\n", dlcKeys.size(), vfs::dlcTable().size());
 
     model::FlatGeometry geometry;
     model::FlattenStats stats;
@@ -134,9 +161,12 @@ int main(int argc, char** argv) {
 
     // The car: content/cars/<model>/<model>.kn5 — the path log.txt shows the
     // original loading first for the car.
-    const auto carFile = loadKn5(opt.root / "content" / "cars" / car / (car + ".kn5"), dlcKeys);
-    if (!carFile) return 1;
-    model::flattenKn5(*carFile, spawn, geometry, stats);
+    // (The benchmark view draws the track only so far.)
+    if (!bench) {
+        const auto carFile = loadKn5(opt.root / "content" / "cars" / car / (car + ".kn5"), dlcKeys);
+        if (!carFile) return 1;
+        model::flattenKn5(*carFile, spawn, geometry, stats);
+    }
 
     std::printf("debug view: %zu meshes drawn, %zu inactive, %zu invisible, %zu skinned skipped; %zu vertices, %zu triangles\n",
                 stats.meshesDrawn, stats.meshesSkippedInactive, stats.meshesSkippedInvisible, stats.skinnedSkipped,
@@ -144,7 +174,7 @@ int main(int argc, char** argv) {
     if (!haveSpawn) std::printf("WARNING: no AC_PIT_0 node; the car is at the origin\n");
 
     std::string error;
-    auto device = gfx::Device::create({"OpenAsetto — debug view", 1600, 900, true, false}, &error);
+    auto device = gfx::Device::create({"OpenAsetto — debug view", opt.width, opt.height, !bench, false}, &error);
     if (!device) {
         std::fprintf(stderr, "ERROR: %s\n", error.c_str());
         return 1;
@@ -197,7 +227,13 @@ int main(int argc, char** argv) {
         if (!frame) continue;
         const float aspect = static_cast<float>(frame->width) / static_cast<float>(frame->height);
         gfx::Mat4 viewProj;
-        if (opt.top) {
+        if (bench) {
+            // The original's matrices are row-vector (clip = p · V · P); the
+            // shader's column-major clip = M · p takes the same 16 floats.
+            const core::mat44f vp = core::mul(bench->camera.getViewMatrix(), bench->camera.getPerspectiveMatrix(aspect));
+            const float* s = &vp.M11;
+            for (int k = 0; k < 16; ++k) viewProj[static_cast<std::size_t>(k)] = s[k];
+        } else if (opt.top) {
             // Looking down -Y with +Z up the screen.
             const core::vec3f c{(lo.x + hi.x) * 0.5f, hi.y + 10.0f, (lo.z + hi.z) * 0.5f};
             const float w = std::fmax(hi.x - lo.x, (hi.z - lo.z) * aspect) * 1.05f;

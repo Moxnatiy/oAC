@@ -233,3 +233,75 @@ Empty → 0. Binary search for the first element with `e.x >= x`
 (`lower_bound`), then one element back unless it is the first. `t = x - e.x`;
 result `t * e.b + e.a + t * t * e.c + t * t * t * e.d`, evaluated left to right
 as written. Beyond the last element the last cubic is extrapolated.
+
+## `Camera` (Camera.obj, acs.pdb 0x210) and the cockpit camera
+
+Layout (the parts used): `fov` +0x8 (vertical, degrees), `matrix` +0xc
+(the camera's world matrix: row 1 right, row 2 up, row 3 −forward, row 4
+position), `nearPlane` +0x70, `farPlane` +0x74, `aspectRatio` +0x1a8 (−1:
+the video mode's width / height), `dofFactor` +0x1b0. Matrices are row
+vectors (`p' = p · M`), right-handed, depth 0..1. Ported in
+`src/gfx/camera.{h,cpp}`.
+
+* `getPerspectiveMatrix` (0x14020ef00): `t = 1 / tanf(fov · 0.017453292
+  (0x3c8ef998) · 0.5)`, `M11 = t / aspect`, `M22 = t`, `M33 = far / (near −
+  far)`, `M34 = −1`, `M43 = near · far / (near − far)`, `M44 = 0`.
+* `getViewMatrix` (0x14020eff0): `mat44f::createLookAt(position, position −
+  row 3, row 2)`.
+* `mat44f::createLookAt` (0x140024090): `z = normalize(eye − target)`, `x =
+  normalize(up × z)`, `y = normalize(z × x)`; rows `(x.x y.x z.x 0)`, `(x.y
+  y.y z.y 0)`, `(x.z y.z z.z 0)`, `(−eye·x, −eye·y, −eye·z, 1)`.
+* `mat44f::setFromHeadingUp` (0x1400602f0): row 1 = `normalize(h × u)`, row 2
+  = `u`, row 3 = `−h`; row 4 untouched.
+* `rotateHeading` (0x14020f940) / `rotatePitch` (0x14020fa80) / `rotateRoll`:
+  `matrix = createFromAxisAngle(Y / X / Z, a) · matrix` (`XMMatrixMultiply`
+  0x140056cf0 is `__vectorcall`: the new rotation in XMM0–3 is the left
+  operand) — a rotation in the camera's own frame.
+* `mat44f::createFromAxisAngle` (0x1400571a0), checked in the instructions:
+  `M11 = x·x·k + c`, `M12 = z·s + y·x·k`, `M13 = z·x·k − y·s`, `M21 = y·x·k −
+  z·s`, `M22 = y·y·k + c`, `M23 = x·s + z·y·k`, `M31 = y·s + z·x·k`, `M32 =
+  z·y·k − x·s`, `M33 = z·z·k + c`, `c = cosf(a)`, `s = sinf(a)`, `k = 1 − c`.
+* `mat44f::createFromEuler` (0x140118ef0): from identity, `M = R · M` for
+  `Ry(−e.x)`, `Rx(e.y)`, `Rz(e.z)`; **then `M12`, `M21`, `M23`, `M32` are
+  negated** (XORPS with the sign mask, 0x140118fe0..); then `M41..M43 = t`.
+  It inverts `ReplayRecorder::recordFrame`'s encoding `x = atan2f(−M31,
+  M33)`, `y = asinf(M32)`, `z = atan2f(−M12, M22)` (0x1401609d0). (The sign
+  flips were missed at first: the benchmark frame came out rolled the wrong
+  way — the frame comparison caught it.)
+
+### `CameraOnBoard` (ksACCamera, 0x170) — `eCockpit`
+
+Ctor (0x1400c84e0): `onBoardFov` 54, `farPlane` 15000, `isWorldAligned`
+true, then `cfg/camera_onboard.ini` (`INIReaderDocuments`: the user's
+Documents) `[MODE] IS_WORLD_ALIGNED`, `FOV` (0 → 54), `[GFORCES]`, `[SHAKE]`,
+`[ROTATION]`; `cfg/camera_manager.ini` `[SHAKE] GFORCEX/Y/Z`, `SHAKEMULT`
+scale them; per car `car.ini` `[GRAPHICS] ON_BOARD_PITCH_ANGLE`, `SHAKE_MUL`,
+`ON_BOARD_LOOKBACK_OFFSET` and the user's `cfg/cars/<car>/view.ini`
+`[CAMERA] ON_BOARD_PITCH_ANGLE` override → `customCameraSettings` {pitch,
+yaw} in radians (· 0.017453292).
+
+`update` (0x1400c9ea0), in order:
+
+1. in replay mode `dt ·= replayManager.timeMult`; `car` = the focused car;
+2. `h = normalize(−(−bodyMatrix row 3))` (sign flip, then `· −1.0f`
+   0x1404abb9c), `u = normalize(bodyMatrix row 2)`; world-aligned: `h` with
+   y = 0 renormalised, `u = (0,1,0)`; `camera.matrix.setFromHeadingUp(h, u)`;
+3. `camera.fov = onBoardFov`, `farPlane = farPlane`, `nearPlane = 0.05f`
+   (0x3d4ccccd at camera+0x70, 0x1400ca1a6), `dofFactor = 0`; name
+   `ON_BOARD`, no chromatic aberration, no lens flare, shadow splits
+   (1.3, 80, 250, 500), exposure from the car and `hdrLevels`;
+4. position = `driverEyesPosition · bodyMatrix`, plus — unless VR without
+   `[VR] ENABLE_CAMERA_SHAKE` — a g-force offset (`gForceMix · accG` in the
+   body frame, lagged by `gForceLagMix`) and a shake (`SignalGenerator3D`,
+   frequency and scale · clamp(speed · 0.01, 0, 1), still camera → 0) times
+   `shakeMul`, all scaled by clamp(speed · 0.3, 0, 1) — **not ported**;
+5. TrackIR, or `lookLeftRight` (0x1400c9b80: the look-left/right head
+   rotation, then `rotateHeading(customYaw + headRotationAnimation)`,
+   `rotatePitch(customPitch)`) or `lookBack`.
+
+`CarAvatar::bodyMatrix` = `makeBodyMatrix(physicsState.worldMatrix)`
+(0x1400d8ec0, in `CarAvatar::update`): the world matrix with its translation
+moved by `graphicsOffset` (car.ini `[BASIC] GRAPHICS_OFFSET`, read in
+`CarAvatar::initCommon`) in the car's frame; `GRAPHICS_PITCH_ROTATION` ≠ 0
+adds an X rotation (not ported). `driverEyesPosition` = car.ini `[GRAPHICS]
+DRIVEREYES` (overridable by the user's `view.ini`).
