@@ -108,8 +108,49 @@ setup (or a recording made with a known setup) comes first.
 The limiter: engine.ini `LIMITER=7000`, `LIMITER_HZ=25`, ported before
 (`ACEngine`); the earlier ~6900 plateau was it, with the wheels spinning.
 
+## Third pass (2026-10-22): a recording with a known setup — an AI race
+
+**The recording.** race.ini (the bottle's, backup kept): spa, a race
+(`[SESSION_0] TYPE=3 LAPS=1 SPAWN_SET=START`, player starting 3rd), car 0 the
+player (mercedes_sls_gt3, not driven), cars 1 and 2 AI mercedes_sls_gt3
+(`AI_LEVEL=100 AI_AGGRESSION=0`), `[TEMPERATURE] AMBIENT=26 ROAD=32`; the
+user's assists.ini as it is (`TYRE_BLANKETS=0`). The session waits on the
+grid until started: `ac_command.py start` (0x45, `Sim::startGame`) 5 s after
+log.txt's `TIME TO INIT` — the first run without it left every car idling on
+the grid. After 100 s, `ac_key close` (WM_CLOSE): the game shuts down
+normally, prints `RETIRING PLAYER FOR QUITTING THE RACE BEFORE THE END` and
+`Saving replay: …/replay/temp/AC_<date>_R_mercedes_sls_gt3_spa_`
+(`ReplayManager::shutdown` 0x14015b1c0 → `save`; replay.ini `[AUTOSAVE]
+ENABLED=1`, `[QUALITY] LEVEL=3` = 30 ms frames). Kept as
+`captures/replays/ai_race_spa_sls.acr` (not in git): 3 cars × 3927 frames,
+12 track objects a frame; `src/replay` reads it to its last byte. log.txt
+also shows the player's car loading a saved setup (`Setup change for Car …
+CAMBER_LF from 0.061085 to 0.059341` …); the AI cars print only their tyre
+compound (`AI car: 1 setting compound: 1`).
+
+The AI holds 6700–7000 rpm on the grid in neutral (gas 42, brake 216), and
+first presses the gas at frame 786.
+
+**The gearing matches.** `replay_drive ai_race_spa_sls.acr --car 1 --start
+780`: in 2nd (gear index 3) the recorded rpm / speed is 53.2, ours 53.2. The
+benchmark car's ~1.2× was its setup, not our drivetrain.
+
+**What now differs: the launch.** The recorded AI car spins its rear wheels
+hard in 1st (frame 1000: fronts 41 rad/s, rears 65; rpm / rear wheel speed
+stays 8.57 — the clutch is closed) and modulates the gas every frame (51,
+127, 255…), yet it accelerates harder than ours (50.4 against 45.4 km/h at
+6.6 s; position error 1.5 m at 6.6 s, 8.5 m at 9 s). Our rear wheels slip
+less. Candidates, in order:
+
+1. **`SCTM::solve` at large slip** — the oracle (op 7) has checked it only at
+   the rest's small slips; the falloff and maxSlip branches have not run in
+   it. Next: an op-7 case from a high-slip step of this drive;
+2. the gas held for 10 steps while the AI changes it more often than the
+   30 ms frames show;
+3. blankets: not used in this session (assists.ini `TYRE_BLANKETS=0`) — the
+   run without `--blankets` is the faithful one here.
+
 ## Next
 
-The gearing: a recording of our own with a known setup (the original's own
-replay of a session we drive or an AI drives), or the benchmark car's setup
-from elsewhere.
+Op-7 cases from this drive at large slip ratios; then the per-step wheel
+speeds against the recording.

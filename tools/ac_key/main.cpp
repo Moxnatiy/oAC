@@ -2,7 +2,7 @@
 // the game's own keyboard functions from outside it (in the CrossOver bottle).
 // It only posts window messages to acs.exe's top-level window.
 //
-//   ac_key.exe <virtual-key code, e.g. 0x77>
+//   ac_key.exe <virtual-key code, e.g. 0x77> | close
 //
 // Sim::onKeyDown (0x14019a940) switches on the key code: 0x77 (F8) calls
 // ScreenCapturer::takeScreen, which saves the next frame under
@@ -45,12 +45,19 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: ac_key <virtual-key code>\n");
         return 2;
     }
-    const UINT vk = static_cast<UINT>(std::strtoul(argv[1], nullptr, 0));
     EnumWindows(visit, 0);
     if (!found) {
         std::fprintf(stderr, "no acs.exe window\n");
         return 1;
     }
+    // `close`: WM_CLOSE — the window's own close, so the game shuts down
+    // normally (ReplayManager::shutdown 0x14015b1c0 saves the replay then).
+    if (std::strcmp(argv[1], "close") == 0) {
+        PostMessageW(found, WM_CLOSE, 0, 0);
+        std::printf("sent WM_CLOSE to the acs.exe window\n");
+        return 0;
+    }
+    const UINT vk = static_cast<UINT>(std::strtoul(argv[1], nullptr, 0));
     const UINT scan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
     PostMessageW(found, WM_KEYDOWN, vk, 1 | (scan << 16));
     Sleep(50);

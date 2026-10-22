@@ -104,6 +104,8 @@ int main(int argc, char** argv) {
     float clutch = 1.0f;
     // --trace n: the body and the tyres for the first n physics steps.
     int traceSteps = 0;
+    // --start k: inject the state of frame k instead of frame 0.
+    int startFrame = 0;
     // --blankets: the session allowed tyre blankets (PhysicsEngine::
     // allowTyreBlankets) — an assumption about the recorded session, not read
     // from the replay.
@@ -113,6 +115,7 @@ int main(int argc, char** argv) {
         if (a == "--root" && i + 1 < argc) root = argv[++i];
         else if (a == "--clutch" && i + 1 < argc) clutch = std::strtof(argv[++i], nullptr);
         else if (a == "--trace" && i + 1 < argc) traceSteps = std::atoi(argv[++i]);
+        else if (a == "--start" && i + 1 < argc) startFrame = std::atoi(argv[++i]);
         else if (a == "--blankets") blankets = true;
         else if (a == "--car" && i + 1 < argc) carIndex = std::atoi(argv[++i]);
         else if (a == "--frames" && i + 1 < argc) frames = std::atoi(argv[++i]);
@@ -185,8 +188,9 @@ int main(int argc, char** argv) {
     const float steerLock = ci->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
 
     // The injected start (see the top of the file).
-    const replay::ReplayFrameV15& f0 = rc.frames[0];
-    const core::mat44f p0 = pose(f0), p1 = pose(rc.frames[1]);
+    if (startFrame < 0 || static_cast<std::size_t>(startFrame) + 1 >= rc.frames.size()) return 2;
+    const replay::ReplayFrameV15& f0 = rc.frames[static_cast<std::size_t>(startFrame)];
+    const core::mat44f p0 = pose(f0), p1 = pose(rc.frames[static_cast<std::size_t>(startFrame) + 1]);
     const float frameDt = static_cast<float>(rp.recordIntervalMS * 0.001);
     core::mat44f rot = p0;
     rot.M41 = rot.M42 = rot.M43 = 0.0f;
@@ -235,8 +239,8 @@ int main(int argc, char** argv) {
                 "km/h rec", "km/h us", "rpm rec", "rpm us", "gas", "brk", "steer", "gear");
     double t = 0.0;
     float firstOver1m = -1.0f;
-    const int last = std::min(frames, static_cast<int>(rc.frames.size()) - 1);
-    for (int k = 0; k < last; ++k) {
+    const int last = std::min(startFrame + frames, static_cast<int>(rc.frames.size()) - 1);
+    for (int k = startFrame; k < last; ++k) {
         const replay::ReplayFrameV15& f = rc.frames[static_cast<std::size_t>(k)];
         c.controls.gas = f.gas / 255.0f;
         c.controls.brake = f.brake / 255.0f;
@@ -268,9 +272,10 @@ int main(int argc, char** argv) {
         const core::mat44f pg = pose(g);
         const float lat = d.x * pg.M11 + d.y * pg.M12 + d.z * pg.M13;
         const float err = len(d);
-        if (firstOver1m < 0.0f && err > 1.0f) firstOver1m = static_cast<float>((k + 1) * frameDt);
-        if ((k + 1) % every == 0 || k + 1 == last) {
-            std::printf("%6d %7.2f | %9.3f %9.3f | %8.2f %8.2f | %6.0f %6.0f | %4u %4u %5.1f %2d\n", k + 1, (k + 1) * frameDt, err,
+        const float tRun = static_cast<float>(k + 1 - startFrame) * frameDt;
+        if (firstOver1m < 0.0f && err > 1.0f) firstOver1m = tRun;
+        if ((k + 1 - startFrame) % every == 0 || k + 1 == last) {
+            std::printf("%6d %7.2f | %9.3f %9.3f | %8.2f %8.2f | %6.0f %6.0f | %4u %4u %5.1f %2d\n", k + 1, tRun, err,
                         lat, len(halves(g.velocity)) * 3.6f, c.getSpeed() * 3.6f, replay::halfToFloat(g.engineRPM),
                         c.drivetrain().getEngineRPM(), f.gas, f.brake, replay::halfToFloat(f.steer), gear);
         }
