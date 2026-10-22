@@ -17,6 +17,7 @@
 // 0x140000000, and every address in docs/ is the address called.
 
 #include "oracle_case.h"
+#include "raycast_case.h"
 
 #include <windows.h>
 
@@ -363,6 +364,69 @@ Blob runBodyMass(Blob& in) {
     return out;
 }
 
+// Op 7: SCTM::solve on an SCTM in acs.pdb's layout.
+constexpr std::uintptr_t kVtableSCTM = 0x141416580;  // ??_7SCTM@@6B@
+constexpr std::uintptr_t kVtableCurve = 0x1404be520; // ??_7Curve@@6B@
+constexpr std::uintptr_t kVtableCubicSpline = 0x1404be510; // ??_7?$CubicSpline@MM@@6B@
+constexpr std::uintptr_t kSctmSolve = 0x14044bc20;   // SCTM::solve(const TyreModelInput&) → TyreModelOutput
+
+Blob runSctm(Blob& in) {
+    std::vector<std::uint64_t> obj(0x1e8 / 8 + 1, 0);
+    auto* s = reinterpret_cast<unsigned char*>(obj.data());
+    auto put64 = [](unsigned char* p, std::uint64_t v) { std::memcpy(p, &v, 8); };
+    put64(s, at(kVtableSCTM));
+    std::memcpy(s + 0x8, in.arrays.at(0).raw.data(), 14 * 4);
+    std::memcpy(s + 0x140, in.arrays.at(1).raw.data(), 2 * 4);
+    std::memcpy(s + 0x1cc, in.arrays.at(2).raw.data(), 2 * 4);
+    s[0x1c8] = in.arrays.at(3).value() != 0;
+    // The three curves: references and values kept alive here; the vectors
+    // are MSVC's {first, last, end}.
+    std::vector<std::vector<float>> keep;
+    const std::size_t curveAt[3] = {0x40, 0xc0, 0x148};
+    for (int c = 0; c < 3; ++c) {
+        unsigned char* cv = s + curveAt[c];
+        put64(cv, at(kVtableCurve));
+        for (int v = 0; v < 2; ++v) {
+            const Array& a = in.arrays.at(4 + 2 * c + v);
+            keep.emplace_back(a.raw.size());
+            if (!a.raw.empty()) std::memcpy(keep.back().data(), a.raw.data(), a.raw.size() * 4);
+            const auto first = keep.back().empty() ? 0 : reinterpret_cast<std::uint64_t>(keep.back().data());
+            const auto last = first ? first + keep.back().size() * 4 : 0;
+            put64(cv + 0x8 + 0x18 * v, first);
+            put64(cv + 0x10 + 0x18 * v, last);
+            put64(cv + 0x18 + 0x18 * v, last);
+        }
+        put64(cv + 0x40, at(kVtableCubicSpline)); // cSpline: vtable, empty elements, not ready (0x3c = 0)
+    }
+    unsigned char input[0x30] = {};
+    std::memcpy(input, in.arrays.at(10).raw.data(), 11 * 4);
+    input[0x2c] = in.arrays.at(11).value() != 0;
+    float output[7] = {};
+    using Solve = void* (*)(void*, void*, const void*);
+    reinterpret_cast<Solve>(at(kSctmSolve))(s, output, input);
+    Blob out;
+    out.op = kOpSctm;
+    out.arrays.push_back(Array::f32(output, 7));
+    return out;
+}
+
+// Op 8: a ray against a track mesh with acs.exe's ODE (acs.pdb publics).
+Blob runRaycastOp(Blob& in) {
+    reinterpret_cast<int (*)(unsigned)>(at(kInitODE2))(0);
+    reinterpret_cast<int (*)(unsigned)>(at(0x140340b90))(~0u); // dAllocateODEDataForThread(dAllocateMaskAll)
+    RayApi api;
+    api.dataCreate = reinterpret_cast<decltype(api.dataCreate)>(at(0x14034b1b0));      // dGeomTriMeshDataCreate
+    api.buildSingle = reinterpret_cast<decltype(api.buildSingle)>(at(0x14034b170));    // dGeomTriMeshDataBuildSingle
+    api.createTriMesh = reinterpret_cast<decltype(api.createTriMesh)>(at(0x14034b0f0)); // dCreateTriMesh
+    api.createRay = reinterpret_cast<decltype(api.createRay)>(at(0x140345d20));        // dCreateRay
+    api.setFirstContact = reinterpret_cast<decltype(api.setFirstContact)>(at(0x140345f40));
+    api.setBackfaceCull = reinterpret_cast<decltype(api.setBackfaceCull)>(at(0x140345f20));
+    api.setLength = reinterpret_cast<decltype(api.setLength)>(at(0x140345f60));
+    api.set = reinterpret_cast<decltype(api.set)>(at(0x140345e50));                    // dGeomRaySet
+    api.collide = reinterpret_cast<decltype(api.collide)>(at(0x140344120));            // dCollide
+    return runRaycast(in, api);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -402,6 +466,8 @@ int main(int argc, char** argv) {
     else if (in.op == kOpComponents) out = runComponents(in);
     else if (in.op == kOpSuspensionBuild) out = runSuspensionBuild(in);
     else if (in.op == kOpBodyMass) out = runBodyMass(in);
+    else if (in.op == kOpSctm) out = runSctm(in);
+    else if (in.op == kOpRaycast) out = runRaycastOp(in);
     else {
         std::fprintf(stderr, "unknown op %u\n", in.op);
         return 1;

@@ -1,5 +1,7 @@
 #include "physics/tyre.h"
 
+#include "core/crt.h"
+
 #include <cmath>
 #include <cstdio>
 
@@ -30,12 +32,12 @@ float clampf(float x, float lo, float hi) {
 float getF(const config::Ini& ini, const std::string& s, const char* k) { return ini.getFloat(s, k).value_or(0.0f); }
 
 // ksCalcSlipAngleRAD (0x1402cb080).
-float slipAngleRAD(float vy, float vx) { return vx != 0.0f ? std::atan(-(vy / std::fabs(vx))) : 0.0f; }
+float slipAngleRAD(float vy, float vx) { return vx != 0.0f ? crt::atanf(-(vy / std::fabs(vx))) : 0.0f; }
 
 // ksCalcCamberRAD (0x1402cafe0).
 float camberRAD(const core::vec3f& n, const core::mat44f& m) {
     const float s = m.M12 * n.y + m.M11 * n.x + m.M13 * n.z;
-    if (-1.0f < s && s < 1.0f) return -std::asin(s);
+    if (-1.0f < s && s < 1.0f) return -crt::asinf(s); // asinf, 0x1402cb01a
     return -1.5707964f;
 }
 
@@ -51,12 +53,12 @@ float contactPatchLength(float r, float depth) {
 // --- SCTM (ksTyreModel) ---------------------------------------------------
 
 float SCTM::getStaticDY(float load) const {
-    if (dyLoadCurve.getCount() < 1) return load != 0.0f ? (std::pow(load, lsExpY) * lsMultY) / load : 0.0f;
+    if (dyLoadCurve.getCount() < 1) return load != 0.0f ? (crt::powf(load, lsExpY) * lsMultY) / load : 0.0f;
     return dyLoadCurve.getCubicSplineValue(load);
 }
 
 float SCTM::getStaticDX(float load) const {
-    if (dxLoadCurve.getCount() < 1) return load != 0.0f ? (std::pow(load, lsExpX) * lsMultX) / load : 0.0f;
+    if (dxLoadCurve.getCount() < 1) return load != 0.0f ? (crt::powf(load, lsExpX) * lsMultX) / load : 0.0f;
     return dxLoadCurve.getCubicSplineValue(load);
 }
 
@@ -64,8 +66,11 @@ float SCTM::getPureFY(float, float cf, float, float s) const {
     const float k = cf * 2.0f * 0.0064f;
     const float m = 1.0f / (k / 3.0f);
     if (s <= m) {
+        // The products as the instructions group them (0x14044babc..
+        // 0x14044bae7): (1−r)² · (k·s) + (3 − 2r) · (r·r). The decompiler
+        // prints them left to right, which is not what runs.
         const float r = s / m;
-        return (1.0f - r) * (1.0f - r) * k * s + (3.0f - r * 2.0f) * r * r;
+        return ((1.0f - r) * (1.0f - r)) * (k * s) + (3.0f - r * 2.0f) * (r * r);
     }
     return (1.0f / ((s - m) * falloffSpeed + 1.0f)) * (1.0f - asy) + asy;
 }
@@ -75,9 +80,10 @@ SCTM::Output SCTM::solve(const Input& in) {
     if (in.load <= 0.0f || (in.slipAngleRAD == 0.0f && in.slipRatio == 0.0f && in.camberRAD == 0.0f)) return out;
     const float asySaved = asy;
     if (in.useSimpleModel) asy = 1.0f;
-    const float a = std::sin(in.camberRAD) * camberGain + in.slipAngleRAD;
-    const float tanA = std::tan(a);
-    const float sinSA = std::sin(in.slipAngleRAD);
+    // sinf, tanf, sinf (0x14044bcf1, 0x14044bd05, 0x14044bd11).
+    const float a = crt::sinf(in.camberRAD) * camberGain + in.slipAngleRAD;
+    const float tanA = crt::tanf(a);
+    const float sinSA = crt::sinf(in.slipAngleRAD);
     const float bl = clampf(in.blister * 0.01f, 0.0f, 1.0f) * 0.2f + 1.0f;
     out.Dy = getStaticDY(in.load) / bl;
     float Dx = getStaticDX(in.load) / bl;
@@ -98,7 +104,9 @@ SCTM::Output SCTM::solve(const Input& in) {
         dy = dy * dCamberCurve.getCubicSplineValue(cam * 57.29578f);
     }
     const float vy = in.speed * sinSA;
-    const float vx = std::cos(in.slipAngleRAD) * in.speed * in.slipRatio;
+    // cosf (0x14044be80) · (speed · slipRatio) — grouped so by the
+    // instructions (0x14044be88, 0x14044be98), not as decompiled.
+    const float vx = crt::cosf(in.slipAngleRAD) * (in.speed * in.slipRatio);
     const float sp = std::sqrt(vy * vy + vx * vx) * speedSensitivity + 1.0f;
     dy = dy / sp;
     dx = dx / sp;
@@ -113,15 +121,16 @@ SCTM::Output SCTM::solve(const Input& in) {
     if (combinedFactor <= 0.0f || combinedFactor == 2.0f) {
         s = std::sqrt(y * y + x * x);
     } else {
-        s = std::pow(std::pow(std::fabs(y), combinedFactor) + std::pow(std::fabs(x), combinedFactor), 1.0f / combinedFactor);
+        s = crt::powf(crt::powf(std::fabs(y), combinedFactor) + crt::powf(std::fabs(x), combinedFactor), 1.0f / combinedFactor);
     }
     const float fx = getPureFY(dx, cf * cfXmult, in.load, s);
     const float fy = getPureFY(dy, cf, in.load, s);
     out.Fy = fy * dy * (y / s) * in.load;
-    out.Fx = (x / s) * fx * dx * in.load;
+    out.Fx = (x / s) * (fx * dx) * in.load; // fx·dx first (0x14044c04a), then (x/s)·it (0x14044c079)
     out.ndSlip = s / (1.0f / ((cf * 2.0f * 0.0064f) / 3.0f));
     const float q = clampf(1.0f - out.ndSlip * 0.8f, 0.0f, 1.0f);
-    float trail = ((3.0f - q * 2.0f) * q * q * 1.1f - 0.1f) * in.cpLength * 0.12f;
+    // (3 − 2q) · (q·q) (0x14044c0fa, 0x14044c10f), then ·1.1 −0.1 ·cpLength ·0.12.
+    float trail = ((3.0f - q * 2.0f) * (q * q) * 1.1f - 0.1f) * in.cpLength * 0.12f;
     trail = trail * clampf(in.speed, 0.0f, 1.0f);
     out.Dy = dy;
     out.Dx = dx;
@@ -167,15 +176,15 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
         const float dxRef = getF(ini, s, "DX_REF");
         const float dyRef = getF(ini, s, "DY_REF");
         // calcLoadSensMult (0x14027f770): (d · fz) / powf(fz, e).
-        sctm.lsMultX = (dxRef * c.Fz0) / std::pow(c.Fz0, lsExpX);
-        sctm.lsMultY = (dyRef * c.Fz0) / std::pow(c.Fz0, lsExpY);
+        sctm.lsMultX = (dxRef * c.Fz0) / crt::powf(c.Fz0, lsExpX);
+        sctm.lsMultY = (dyRef * c.Fz0) / crt::powf(c.Fz0, lsExpY);
         sctm.lsExpX = lsExpX;
         sctm.lsExpY = lsExpY;
         asy = 0.92f;
         const float flexGain = getF(ini, s, "FLEX_GAIN");
         // tan in double, deg→rad with acs.exe's 0.017453f.
-        sctm.maxSlip0 = static_cast<float>(std::tan(static_cast<double>(angle * 0.017453f)));
-        sctm.maxSlip1 = static_cast<float>(std::tan(static_cast<double>((flexGain + 1.0f) * angle * 0.017453f)));
+        sctm.maxSlip0 = static_cast<float>(crt::tan(static_cast<double>(angle * 0.017453f)));
+        sctm.maxSlip1 = static_cast<float>(crt::tan(static_cast<double>((flexGain + 1.0f) * angle * 0.017453f)));
         // DY_CURVE / DX_CURVE (luts) are not read yet: no Lotus tyre has them.
     }
     float falloff = 0.0f;
@@ -276,7 +285,9 @@ void Tyre::reset() {
     status_.slipAngleRAD = 0.0f;
     status_.Fy = status_.Fx = status_.Mz = 0.0f;
     // flatSpot, grain, blister (and their last values): not ported.
-    slidingVelocityX_ = slidingVelocityY_ = 0.0f; // rSlidingVelocityX/Y
+    // rSlidingVelocityX/Y (Tyre +0x618, +0x61c) = 0: fields of the older tyre
+    // models, not ported. (They are not slidingVelocityX/Y, +0x608/+0x604,
+    // which Tyre::step zeroes at its start.)
     worldRotation_ = hub_.getHubWorldMatrix();
     worldPosition_ = {worldRotation_.M41, worldRotation_.M42, worldRotation_.M43};
     worldRotation_.M41 = worldRotation_.M42 = worldRotation_.M43 = 0.0f;
@@ -384,6 +395,9 @@ void Tyre::addGroundContact(const core::vec3f& c, const core::vec3f& n) {
     status_.load = load;
     hub_.addForceAtPos({load * n.x, load * n.y, load * n.z}, c);
     if (status_.load < 0.0f) status_.load = 0.0f;
+    // externalInputs (Tyre +0x578): when active its load replaces the
+    // computed one (0x14027dbc8). Who activates it is not read; off here.
+    if (externalInputs.isActive) status_.load = externalInputs.load;
 }
 
 void Tyre::addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, const SurfaceDef* surface, float dt) {
@@ -405,6 +419,11 @@ void Tyre::addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, co
         roadVelocityX_;
     const float absVx = std::fabs(roadVelocityX_);
     float slipRatio = absVx == 0.0f ? 0.0f : slidingVelocityX_ / absVx;
+    // externalInputs active: its slip ratio and angle (0x14027f052).
+    if (externalInputs.isActive) {
+        slipRatio = externalInputs.slipRatio;
+        slipAngle = externalInputs.slipAngle;
+    }
     status_.camberRAD = camberRAD(contactNormal_, worldRotation_);
     const float load = status_.load;
     totalHubVelocity_ = std::sqrt(roadVelocityX_ * roadVelocityX_ + slidingVelocityY_ * slidingVelocityY_);
@@ -436,12 +455,21 @@ void Tyre::addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, co
     }
     // grip = getCorrectedD(1) · surface.gripMod · dynamicGripLevel.
     const float pressureCorr = getCorrectedD(1.0f);
-    const float dynamicGrip = 1.0f; // track->dynamicGripLevel: SESSION_START=100 in race.ini → 1 (Track not reversed)
+    // car->ksPhysics->track->dynamicGripLevel (0x14027f23a; 1.0 without a
+    // car). Track::step (0x140278d20) sets it each step: with race.ini
+    // [DYNAMIC_TRACK] it is laps · gripPerLap + baseGrip clamped to
+    // [0.85, 1]; Track::initDynamicTrack (0x140278300) makes baseGrip
+    // (rand·2⁻¹⁵·2 − 1)·RANDOMNESS·0.01 + SESSION_START·0.01. The measured
+    // sessions: SESSION_START=100, RANDOMNESS=0, no laps → exactly 1.0f.
+    // Track::step itself is not ported.
+    const float dynamicGrip = 1.0f;
     SCTM::Input in{load, status_.slipAngleRAD, status_.slipRatio, status_.camberRAD, totalHubVelocity_,
                    pressureCorr * (surface ? surface->gripMod : 1.0f) * dynamicGrip,
                    index_, contactPatchLength(status_.liveRadius, status_.depth), 0.0f, 0.0f,
                    status_.pressureDynamic / idealPressure_ - 1.0f, 1.0f < aiMult_};
+    if (SCTM::solveHook) SCTM::solveHook(scTM_, in, nullptr);
     const SCTM::Output out = scTM_.solve(in);
+    if (SCTM::solveHook) SCTM::solveHook(scTM_, in, &out);
     status_.Dy = out.Dy;
     status_.Dx = out.Dx;
     status_.Fy = out.Fy * aiMult_;
@@ -511,7 +539,7 @@ void Tyre::step(float dt) {
         const float cosA = n.y * up.y + n.x * up.x + n.z * up.z;
         if (cosA <= 0.96f) {
             // The normal is turned towards the hub's up axis (Tyre::step lines 138–177).
-            const float angle = ((cosA <= -1.0f || 1.0f <= cosA) ? 0.0f : std::acos(cosA)) - std::acos(0.96f);
+            const float angle = ((cosA <= -1.0f || 1.0f <= cosA) ? 0.0f : crt::acosf(cosA)) - crt::acosf(0.96f);
             core::vec3f axis{up.z * n.y - up.y * n.z, up.x * n.z - up.z * n.x, up.y * n.x - up.x * n.y};
             const float l = std::sqrt(axis.y * axis.y + axis.x * axis.x + axis.z * axis.z);
             if (l != 0.0f) axis = {axis.x * (1.0f / l), axis.y * (1.0f / l), axis.z * (1.0f / l)};
@@ -525,7 +553,7 @@ void Tyre::step(float dt) {
         }
         const SurfaceDef* sd = hit.surface;
         if (sd && sd->sinHeight != 0.0f) {
-            contactPoint_.y = contactPoint_.y - (std::sin(sd->sinLength * contactPoint_.x) * std::cos(sd->sinLength * contactPoint_.z) + 1.0f) * sd->sinHeight;
+            contactPoint_.y = contactPoint_.y - (crt::sinf(sd->sinLength * contactPoint_.x) * crt::cosf(sd->sinLength * contactPoint_.z) + 1.0f) * sd->sinHeight;
         }
         contactNormal_ = n;
         addGroundContact(contactPoint_, n);

@@ -1,5 +1,7 @@
 #include "physics/suspension.h"
 
+#include "core/crt.h"
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -22,8 +24,8 @@ float getFloat(const config::Ini& ini, const std::string& section, const char* k
 
 // mat44f::createFromAxisAngle (0x1400571a0), in its operation order.
 core::mat44f axisAngle(const core::vec3f& axis, float angle) {
-    const float c = std::cos(angle);
-    const float s = std::sin(angle);
+    const float c = crt::cosf(angle); // cosf, 0x1400571c6
+    const float s = crt::sinf(angle); // sinf, 0x1400571d1
     const float x = axis.x, y = axis.y, z = axis.z;
     const float t = 1.0f - c;
     core::mat44f m;

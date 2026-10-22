@@ -48,6 +48,7 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(sdl3)
 
 add_subdirectory(third_party/ode)
+add_subdirectory(third_party/musl)
 add_subdirectory(src/core)
 add_subdirectory(src/model)
 add_subdirectory(src/config)

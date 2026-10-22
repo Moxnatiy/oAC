@@ -30,6 +30,7 @@
 #include "../ode_oracle/oracle_case.h"
 #include "../ode_oracle/world_snapshot.h"
 #include "../ode_oracle/component_snapshot.h"
+#include "../ode_oracle/sctm_snapshot.h"
 
 #include <ode/openasetto.h>
 
@@ -37,6 +38,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -68,6 +70,9 @@ std::string buildCasePrefix; // --build-case
 int buildIndex = 0;          // --build-index: which suspension (0..3)
 std::string massCasePath;    // --mass-case
 bool bboxContacts = false;   // --bbox-contacts 1
+std::string rayCasePath;     // --ray-case (uses --sctm-step / --sctm-tyre)
+std::string sctmCasePrefix;  // --sctm-case
+int sctmStep = 0, sctmTyre = 2; // --sctm-step (logged step), --sctm-tyre (0..3)
 
 // The ODE LCP hook: writes the first LCP it sees as an oracle case (op 2,
 // dSolveLCP whole — tools/ode_oracle/oracle_case.h), then unhooks itself.
@@ -125,6 +130,10 @@ int main(int argc, char** argv) {
         else if (a == "--build-index") buildIndex = std::atoi(argv[i + 1]);
         else if (a == "--mass-case") massCasePath = argv[i + 1];
         else if (a == "--bbox-contacts") bboxContacts = std::atoi(argv[i + 1]) != 0;
+        else if (a == "--sctm-case") sctmCasePrefix = argv[i + 1];
+        else if (a == "--ray-case") rayCasePath = argv[i + 1];
+        else if (a == "--sctm-step") sctmStep = std::atoi(argv[i + 1]);
+        else if (a == "--sctm-tyre") sctmTyre = std::atoi(argv[i + 1]);
     }
 
     physics::PhysicsCore core;
@@ -327,6 +336,71 @@ int main(int argc, char** argv) {
                 oracle::writeBlob(componentCasePrefix + ".ours", oracle::componentsAfter(core.world(), c));
                 c.stageHook = nullptr;
             }
+        };
+    }
+    // --sctm-case: one tyre's SCTM::solve at a logged step as an op-7 case
+    // (<prefix>.case) and our output (<prefix>.ours) — acs.exe's own solve on
+    // our SCTM and input.
+    if (!sctmCasePrefix.empty()) {
+        static int step = -1;
+        engine.onPreStep.push_back([](double) { ++step; });
+        physics::SCTM::solveHook = [](const physics::SCTM& s, const physics::SCTM::Input& in, const physics::SCTM::Output* out) {
+            if (step != sctmStep || in.tyreIndex != sctmTyre) return;
+            if (!out) {
+                if (oracle::writeBlob(sctmCasePrefix + ".case", oracle::sctmCase(s, in)))
+                    std::printf("--sctm-case: tyre %d, step %d -> %s.case\n", sctmTyre, sctmStep, sctmCasePrefix.c_str());
+            } else {
+                oracle::writeBlob(sctmCasePrefix + ".ours", oracle::sctmOurs(*out));
+            }
+        };
+    }
+    // --ray-case: tyre --sctm-tyre's ray at logged step --sctm-step as an
+    // op-8 case — the hit mesh's triangles with a vertex within 2 m (x, z)
+    // of the hit — for acs.exe's own ODE ray against them.
+    if (!rayCasePath.empty()) {
+        static int step = -1, call = 0;
+        engine.onPreStep.push_back([](double) {
+            ++step;
+            call = 0;
+        });
+        physics::TrackSurfaces::rayHook = [](const core::vec3f& from, const core::vec3f& dir, float length, const physics::RayHit& hit,
+                                            const std::vector<float>* v, const std::vector<std::uint16_t>* ix) {
+            if (step != sctmStep || call++ != sctmTyre || !hit.hasContact || !v) return;
+            std::vector<float> verts;
+            std::vector<std::int32_t> idx;
+            std::map<std::uint16_t, std::int32_t> remap;
+            // Triangles whose x-z box, grown by 0.5 m, holds the hit.
+            auto holds = [&](std::size_t t) {
+                float lx = 1e30f, hx = -1e30f, lz = 1e30f, hz = -1e30f;
+                for (int c = 0; c < 3; ++c) {
+                    const std::uint16_t k = (*ix)[t + c];
+                    lx = std::fmin(lx, (*v)[3 * k]), hx = std::fmax(hx, (*v)[3 * k]);
+                    lz = std::fmin(lz, (*v)[3 * k + 2]), hz = std::fmax(hz, (*v)[3 * k + 2]);
+                }
+                return lx - 0.5f <= hit.pos.x && hit.pos.x <= hx + 0.5f && lz - 0.5f <= hit.pos.z && hit.pos.z <= hz + 0.5f;
+            };
+            for (std::size_t t = 0; t + 2 < ix->size(); t += 3) {
+                if (!holds(t)) continue;
+                for (int c = 0; c < 3; ++c) {
+                    const std::uint16_t k = (*ix)[t + c];
+                    auto it = remap.find(k);
+                    if (it == remap.end()) {
+                        it = remap.emplace(k, static_cast<std::int32_t>(verts.size() / 3)).first;
+                        verts.insert(verts.end(), {(*v)[3 * k], (*v)[3 * k + 1], (*v)[3 * k + 2]});
+                    }
+                    idx.push_back(it->second);
+                }
+            }
+            oracle::Blob b;
+            b.op = oracle::kOpRaycast;
+            b.arrays.push_back(oracle::Array::f32(verts.data(), verts.size()));
+            b.arrays.push_back(oracle::Array::i32(idx.data(), idx.size()));
+            const float r[7] = {from.x, from.y, from.z, dir.x, dir.y, dir.z, length};
+            b.arrays.push_back(oracle::Array::f32(r, 7));
+            if (oracle::writeBlob(rayCasePath, b))
+                std::printf("--ray-case: tyre %d, step %d: %zu triangles -> %s (ours: pos %.9g %.9g %.9g normal %.9g %.9g %.9g)\n",
+                            sctmTyre, sctmStep, idx.size() / 3, rayCasePath.c_str(), hit.pos.x, hit.pos.y, hit.pos.z, hit.normal.x,
+                            hit.normal.y, hit.normal.z);
         };
     }
     if (!worldCasePrefix.empty()) {

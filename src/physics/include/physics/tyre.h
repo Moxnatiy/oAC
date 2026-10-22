@@ -43,6 +43,11 @@ struct SCTM {
     float getPureFY(float d, float cf, float load, float s) const; // 0x14044ba70
     float getStaticDY(float load) const;         // 0x14044bbb0
     float getStaticDX(float load) const;         // 0x14044bb30
+
+    // An instrument, not behaviour (tools/ode_oracle op 7): called by
+    // Tyre::addTyreForcesV10 right before solve (out == nullptr) and right
+    // after it.
+    static inline std::function<void(const SCTM&, const Input&, const Output*)> solveHook;
 };
 
 struct TyreStatus {
@@ -125,6 +130,13 @@ public:
     // normal's correction and the surface's sine; (0,0,0) from the ctor.
     // Read by Car::getGroundWindVector (0x140270c00).
     const core::vec3f& unmodifiedContactPoint() const { return unmodifiedContactPoint_; }
+
+    // TyreExternalInputs (acs.pdb, Tyre +0x578): when active, its load and
+    // slips replace the tyre's own (addGroundContact, addTyreForcesV10).
+    struct ExternalInputs {
+        bool isActive = false;
+        float load = 0.0f, slipAngle = 0.0f, slipRatio = 0.0f;
+    } externalInputs;
 
 private:
     void addGroundContact(const core::vec3f& contact, const core::vec3f& n);                  // 0x14027d980

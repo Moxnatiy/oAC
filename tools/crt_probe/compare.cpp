@@ -1,11 +1,14 @@
-// crt_cmp — our C runtime's math against msvcr120.dll's as the bottle
-// resolves it (tools/crt_probe, crt_probe.exe).
+// crt_cmp — our C runtime's math (src/core's core/crt.h, the functions the
+// physics calls) against msvcr120.dll's as the bottle resolves it
+// (tools/crt_probe, crt_probe.exe).
 //
 //   crt_cmp gen <cases> [per-function count]   random inputs in each function's useful range
 //   crt_cmp cmp <cases> <results>              ours on the same inputs; per function the
 //                                              records that differ, with the largest ulp gap
 
 #include "crt_case.h"
+
+#include "core/crt.h"
 
 #include <cmath>
 #include <cstdio>
@@ -16,6 +19,7 @@
 #include <vector>
 
 using namespace oac::crt;
+namespace crt = oac::crt;
 
 namespace {
 
@@ -24,32 +28,32 @@ double ours(const Record& r) {
     const std::string n = f.name;
     if (f.isDouble) {
         const double a = r.a, b = r.b;
-        if (n == "sin") return std::sin(a);
-        if (n == "cos") return std::cos(a);
-        if (n == "tan") return std::tan(a);
-        if (n == "asin") return std::asin(a);
-        if (n == "acos") return std::acos(a);
-        if (n == "atan") return std::atan(a);
-        if (n == "exp") return std::exp(a);
-        if (n == "log") return std::log(a);
-        if (n == "pow") return std::pow(a, b);
+        if (n == "sin") return crt::sin(a);
+        if (n == "cos") return crt::cos(a);
+        if (n == "tan") return crt::tan(a);
+        if (n == "asin") return crt::asin(a);
+        if (n == "acos") return crt::acos(a);
+        if (n == "atan") return crt::atan(a);
+        if (n == "exp") return crt::exp(a);
+        if (n == "log") return crt::log(a);
+        if (n == "pow") return crt::pow(a, b);
         if (n == "sqrt") return std::sqrt(a);
         if (n == "floor") return std::floor(a);
         if (n == "ceil") return std::ceil(a);
     }
     const float a = static_cast<float>(r.a), b = static_cast<float>(r.b);
     float v = 0;
-    if (n == "sinf") v = std::sin(a);
-    else if (n == "cosf") v = std::cos(a);
-    else if (n == "tanf") v = std::tan(a);
-    else if (n == "asinf") v = std::asin(a);
-    else if (n == "acosf") v = std::acos(a);
-    else if (n == "atanf") v = std::atan(a);
-    else if (n == "atan2f") v = std::atan2(a, b);
-    else if (n == "powf") v = std::pow(a, b);
-    else if (n == "expf") v = std::exp(a);
-    else if (n == "logf") v = std::log(a);
-    else if (n == "log10f") v = std::log10(a);
+    if (n == "sinf") v = crt::sinf(a);
+    else if (n == "cosf") v = crt::cosf(a);
+    else if (n == "tanf") v = crt::tanf(a);
+    else if (n == "asinf") v = crt::asinf(a);
+    else if (n == "acosf") v = crt::acosf(a);
+    else if (n == "atanf") v = crt::atanf(a);
+    else if (n == "atan2f") v = crt::atan2f(a, b);
+    else if (n == "powf") v = crt::powf(a, b);
+    else if (n == "expf") v = crt::expf(a);
+    else if (n == "logf") v = crt::logf(a);
+    else if (n == "log10f") v = crt::log10f(a);
     else if (n == "sqrtf") v = std::sqrt(a);
     else if (n == "fmodf") v = std::fmod(a, b);
     else if (n == "floorf") v = std::floor(a);

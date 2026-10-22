@@ -78,6 +78,28 @@
 //        joints; f32[mass, bodyInertia xyz, explicitInertia xyz, fuelKG];
 //        f32[fuel as a double's two words]
 //   out: the car body's and the tank's kBodyIn patches after
+//
+// op 7, SCTM — acs.exe's SCTM::solve (0x14044bc20) on an SCTM built in
+//   acs.pdb's layout (0x1e8, vtable 0x141416580; three Curves at 0x40, 0xc0,
+//   0x148, each vtable 0x1404be520 with its references/values vectors, the
+//   cubic spline not built yet, fastStep 0 as Curve::Curve 0x1402058b0
+//   leaves it).
+//   in:  f32[14] the floats 0x8..0x3c (lsMultY … cfXmult); f32[2]
+//        pressureCfGain, brakeDXMod; f32[2] dCamberBlend, combinedFactor;
+//        i32[useSmoothDCamberCurve]; then dyLoadCurve, dxLoadCurve,
+//        dCamberCurve as f32 references, f32 values; the TyreModelInput's
+//        12 words (0x0..0x2c, tyreIndex as an int's bits); i32[useSimpleModel]
+//   out: f32[7] the TyreModelOutput (Fy, Fx, Mz, trail, ndSlip, Dy, Dx)
+//
+// op 8, RAYCAST — a tyre's ray against a piece of a track mesh with acs.exe's
+//   own ODE: dGeomTriMeshDataCreate/BuildSingle (stride 12, u16 indices as
+//   TrackSurfaces builds them), dCreateTriMesh, dCreateRay with
+//   FirstContact and BackfaceCull on, dGeomRaySetLength, dGeomRaySet, then
+//   dCollide(mesh, ray, 1) — the pair order dSpaceCollide2 gives
+//   rayNearCallback (0x1402cd210) is not modelled: both orders are run.
+//   in:  f32 vertices[3n]; i32 indices[m]; f32[7] from, dir, length
+//   out: per order (mesh–ray, ray–mesh) i32[count] and f32[7] pos, normal,
+//        depth (zeros without a contact)
 
 #include <cstdint>
 #include <cstdio>
@@ -94,6 +116,8 @@ constexpr std::uint32_t kOpWorldStep = 3;
 constexpr std::uint32_t kOpComponents = 4;
 constexpr std::uint32_t kOpSuspensionBuild = 5;
 constexpr std::uint32_t kOpBodyMass = 6;
+constexpr std::uint32_t kOpSctm = 7;
+constexpr std::uint32_t kOpRaycast = 8;
 constexpr std::int32_t kCompSuspension = 1, kCompAntirollBar = 2;
 
 // The ranges copied per object for op 3 (byte offsets in ODE 0.13.1's

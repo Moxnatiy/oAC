@@ -167,15 +167,17 @@ RayHit TrackSurfaces::rayCast(const core::vec3f& from, const core::vec3f& dir, f
     RayBest best;
     dSpaceCollide2(ray_, reinterpret_cast<dGeomID>(core_.staticSpace()), &best, rayNear);
     RayHit hit;
+    const Mesh* m = nullptr;
     if (0.0f <= best.depth) {
         hit.hasContact = true;
         hit.pos = {best.contact.pos[0], best.contact.pos[1], best.contact.pos[2]};
         hit.normal = {best.contact.normal[0], best.contact.normal[1], best.contact.normal[2]};
         // The mesh is whichever geom of the pair is not the ray.
         const dGeomID g = best.contact.g1 == ray_ ? best.contact.g2 : best.contact.g1;
-        const auto* m = static_cast<const Mesh*>(dGeomGetData(g));
+        m = static_cast<const Mesh*>(dGeomGetData(g));
         hit.surface = m ? m->surface : nullptr;
     }
+    if (rayHook) rayHook(from, dir, length, hit, m ? &m->vertices : nullptr, m ? &m->indices : nullptr);
     return hit;
 }
 

@@ -489,6 +489,32 @@ virtualKM += sqrt(slidingVelocityX² + slidingVelocityY²)·dt·tyreConsumptionR
 D = scTM.getStaticDY(load); ndSlip = out.ndSlip
 ```
 
+Checked against the instructions (2026-10-22, 0x14027ee15..0x14027f3ec), the
+grouping of every sum and product included: as written above. The grip's
+parts: `Tyre::getCorrectedD(d, &wearMult)` (0x140280190) =
+`TyreThermalModel::getCorrectedD(d)` (· `thermalMultD` when active) `/
+(|pressureDynamic − idealPressure| · pressureGainD + 1)`, then — when
+`modelData.wearCurve` (Tyre +0xb0; `WEAR_CURVE`, values · 0.01f
+0x3c23d70a at load, Tyre::initCompounds) has points — `· wearCurve(
+(float)status.virtualKM)`, that value also written to `*wearMult`.
+`track.dynamicGripLevel` is `[[[car]+0x138 ksPhysics]+0x198 track]+0x128`
+(1.0 without a car): see `Track::step` below. The ray's contact point and
+normal, and the ray itself, are bit-exact against acs.exe's ODE (oracle op 8).
+
+`Track::step` (0x140278d20), the grip part: dynamic track off and not
+external → `dynamicGripLevel = 1`; on → `Σ cars' laps (+0x204) · gripPerLap +
+baseGrip`, clamped to [0.85 (0x3f59999a), 1] — the clamp's branches as
+the decompiler tangles them; not checked against the instructions. `Track::initDynamicTrack` (0x140278300) from race.ini
+`[DYNAMIC_TRACK]`: `gripPerLap = 0.01 / LAP_GAIN` (0 when LAP_GAIN ≤ 0),
+`sessionStartGrip = SESSION_START · 0.01` (≤ 0.85 → 0.85), `randomGrip =
+RANDOMNESS · 0.01`, `sessionTransfer = SESSION_TRANSFER · 0.01`, `baseGrip =
+(rand · 2⁻¹⁵ (0x38000100) · 2 − 1) · randomGrip + sessionStartGrip`; the
+first session's lambda (0x140277740) recomputes baseGrip the same way and
+prints `First session, resetting dynamic track grip: %f`; a later session
+uses `(dynamicGripLevel − sessionStartGrip) · sessionTransfer +
+sessionStartGrip` as the base. `setGripLevelExternal` (0x140278d00) sets it
+and turns the dynamic track off.
+
 (The input struct is the stack block starting at `local_110`; its fields in
 `TyreModelInput` order are local_110 load, _10c slipAngleRAD, _108 slipRatio,
 _104 camberRAD, _100 speed (= totalHubVelocity), _fc u (= grip), _f8
@@ -511,7 +537,7 @@ cam = −(|camber| with the sign flipped when camber and a disagree)
 no dCamberCurve: c = cam·dcamber0 − cam²·dcamber1; c <= −1 → −0.9;
                  dy = dy + (dy / (c + 1) − dy) · dCamberBlend
 curve: dy · curve(cam · 57.29578) (linear or cubic per useSmoothDCamberCurve)
-sp = sqrtf((speed·sinSA)² + (cosf(slipAngle)·speed·slipRatio)²) · speedSensitivity + 1
+sp = sqrtf((speed·sinSA)² + (cosf(slipAngle)·(speed·slipRatio))²) · speedSensitivity + 1
 dy /= sp;  dx /= sp
 sr = slipRatio > −0.99999 ? slipRatio : −0.99999
 cf = (1 / (((load − Fz0)/Fz0 · (maxSlip1 − maxSlip0) + maxSlip0) · ((u − 1)·0.75 + 1))) · 3 · 78.125
@@ -519,15 +545,23 @@ cf = (1 / (((load − Fz0)/Fz0 · (maxSlip1 − maxSlip0) + maxSlip0) · ((u −
 x = slipRatio / (sr + 1);  y = tanA / (sr + 1)
 s = combinedFactor <= 0 or == 2 ? sqrtf(y² + x²) : powf(powf(|y|, k) + powf(|x|, k), 1/k)
 fx = getPureFY(dx, cf · cfXmult, load, s);  fy = getPureFY(dy, cf, load, s)
-Fy = fy · dy · (y / s) · load;  Fx = (x / s) · fx · dx · load
+Fy = ((fy · dy) · (y / s)) · load;  Fx = ((x / s) · (fx · dx)) · load
 ndSlip = s / (1 / ((cf · 2 · 0.0064) / 3))
 q = clamp(1 − ndSlip · 0.8, 0, 1)
-trail = ((3 − q·2) · q · q · 1.1 − 0.1) · cpLength · 0.12 · clamp(speed, ≤1, ≥0)
+trail = ((3 − q·2) · (q · q) · 1.1 − 0.1) · cpLength · 0.12 · clamp(speed, ≤1, ≥0)
 Dy = dy; Dx = dx; Mz = −(trail · Fy); asy = asySaved
 ```
 
+**The parentheses above are the instructions'** (0x14044be88/be98,
+0x14044c04a/c079, 0x14044c0fa/c10f). The decompilation prints these
+products left to right — `cos·speed·sr`, `(x/s)·fx·dx`, `(3−2q)·q·q` — which
+is not what runs; ported that way, solve differed by 1 ulp (op 7 of the
+oracle, 03-car-at-rest.md eighteenth pass). Now bit-exact against acs.exe's
+own solve.
+
 `getPureFY(d, cf, load, s)` (0x14044ba70): `k = cf · 2 · 0.0064`, `m = 1 / (k / 3)`;
-`s <= m`: `r = s/m`, `(1 − r)² · k · s + (3 − 2r) · r²`; else `1 / ((s − m) ·
+`s <= m`: `r = s/m`, `((1 − r)·(1 − r)) · (k · s) + (3 − 2r) · (r · r)` (grouped
+so by 0x14044babc..bae7); else `1 / ((s − m) ·
 falloffSpeed + 1) · (1 − asy) + asy`. `getStaticDY/DX(load)`: the load curve
 (cubic spline) if it has points, else `load != 0 ? powf(load, lsExp) · lsMult /
 load : 0`.
@@ -1439,7 +1473,11 @@ Still open, in the order the comparison asks for them:
   grain, blister, flat spots, the tyre blankets — the grip factor, the
   performance curve, the reset to ambient and `pressureDynamic` are ported
   (`Tyre::stepThermalModel` below);
-* `Track::step`, `stepWind`, `dynamicGripLevel` (taken as 1 in `tyre.cpp`);
+* `Track::step` (the grip part is read, above — not ported; 1.0 in the
+  measured sessions), `stepWind`;
+* `TyreThermalModel`'s heat flows — **the cause of step 10's difference**
+  (03-car-at-rest.md, eighteenth pass); `stepDirtyLevel`, `stepPuncture`;
+  the virtualKM accumulation (the wear curve stays at its 0-km value);
 * in `Car::forcePosition` (ported, "Placing the car" above): `Car::reset`'s
   water temperature, penalties, KERS/ERS and collisions,
   `TimeTransponder::invalidate`, `evOnForcedPositionCompleted`,

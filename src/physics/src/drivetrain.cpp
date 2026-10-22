@@ -2,6 +2,8 @@
 
 #include "physics/tyre.h"
 
+#include "core/crt.h"
+
 #include <cmath>
 #include <cstdio>
 
@@ -176,7 +178,7 @@ void Drivetrain::step(float dt, const DrivetrainInputs& in) {
     outShaftRF.oldVelocity = outShaftRF.velocity;
     outShaftL.oldVelocity = outShaftL.velocity;
     outShaftR.oldVelocity = outShaftR.velocity;
-    locClutch = std::pow(in.clutch, 1.5f);
+    locClutch = crt::powf(in.clutch, 1.5f); // powf (Drivetrain::step 0x14026b130)
     currentClutchTorque = 0.0f;
     // stepControllers: no dynamic controllers ported.
     step2WD(dt, in);

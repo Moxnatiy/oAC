@@ -15,6 +15,7 @@ any of it into `src/`.
 
 | library | version | licence | where | why this version |
 |---|---|---|---|---|
+| musl libc's `src/math` | 1.2.5 (`musl-1.2.5.tar.gz` from musl.libc.org, sha256 `a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4`; unpacked in `reference/musl`) | **MIT** (`COPYRIGHT`) | the functions that match the bottle go to `third_party/musl` | the original is measured in the CrossOver bottle, whose msvcr120.dll is Wine's builtin; Wine's math is believed to come from musl — each function is checked with `tools/crt_probe` before it is used (decided by the maintainer 2026-10-22: the bottle's math is the reference) |
 | ODE (odedevs/ode) | 0.13.1, commit `8d855267385a1df061edff19e66aabffacc2259f` | dual BSD / LGPL — used under the **BSD** licence (`third_party/ode/LICENSE-BSD.TXT`), compatible with MIT | `third_party/ode`, changes listed in `OPENASETTO_CHANGES.md` | acs.exe is built against 0.13.1 (a source path in the binary; docs/functions/ksPhysicsCoreODE.md) |
 
 Searched (2026-10-21, `gh search repos`): `kn5`, `data.acd assetto`,

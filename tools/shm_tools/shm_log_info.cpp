@@ -90,7 +90,8 @@ int dump(const ShmLog& log, const char* field, double from, int count) {
         if (static_cast<double>(p->qpc - start) / freq < from) continue;
         if (shown++ == count) break;
         std::printf("%d", p->packetId());
-        for (int i = 0; i < info->count; ++i) std::printf(" %.7g", fieldValue(p->bytes, *info, i));
+        // %.9g: every float printed round-trips to its exact bits.
+        for (int i = 0; i < info->count; ++i) std::printf(" %.9g", fieldValue(p->bytes, *info, i));
         std::printf("\n");
     }
     return 0;

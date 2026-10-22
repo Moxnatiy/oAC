@@ -11,6 +11,8 @@
 #include "model/kn5.h"
 #include "physics/core.h"
 
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -71,6 +73,13 @@ public:
 
     // A tyre's ray: PhysicsCore::rayCast with a ray of `length`.
     RayHit rayCast(const core::vec3f& from, const core::vec3f& dir, float length) const;
+
+    // An instrument, not behaviour (tools/ode_oracle op 8): every rayCast
+    // with its result and the hit mesh's vertices and indices (null when
+    // nothing was hit).
+    static inline std::function<void(const core::vec3f& from, const core::vec3f& dir, float length, const RayHit& hit,
+                                     const std::vector<float>* vertices, const std::vector<std::uint16_t>* indices)>
+        rayHook;
 
     std::size_t meshCount() const { return meshes_.size(); }
     std::size_t unmatched() const { return unmatched_; }

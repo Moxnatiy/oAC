@@ -92,8 +92,8 @@ None of these is used in `src/` until it has a source. Each row is a first task.
 | ~~which wins when a car has both `data/` and `data.acd`~~ — **established**: `data.acd` (INIReader ctor, Curve::load) | — |
 | ~~the shared-memory pages and their layouts~~ — **established**: `Local\acpmf_*`, layouts generated from acs.pdb, physics page once per 3 ms step (measured 333.3/s on the original), every physics field's source (docs/functions/acs.md, docs/research/02-measuring-the-original.md) | — |
 | what makes two session starts of the original differ at rest (not bit-reproducible from packet 1; 02-measuring-the-original.md) — a **respawn** (`tools/ac_command.py pit`) is bit-reproducible, within a session and across sessions (03-car-at-rest.md, tenth pass) | what runs from `STARTING PHYSICS ENGINE` to the start's landing that a respawn does not repeat |
-| what differs at step 10 after a respawn, the first with tyres on the ground: steps 0–9 are bit-exact on every published channel (the rear toe setup callbacks, sixteenth pass; the aero, seventeenth pass); at 10 the rear wheels' speed and slip differ by ~20 ulp | the tyre path's CRT calls (`atanf`, `asinf`, `sinf`, `cosf`, `powf`) on that step's inputs through `crt_probe`; the maintainer's choice of the CRT reference (below) |
-| **which C runtime is the reference**: the original in the bottle computes with **Wine's builtin msvcr120.dll** (no native copy in the game or the bottle), whose transcendental functions differ from Apple's libm by 1 ulp on 0.1–13 % of inputs (`tools/crt_probe`, 03-car-at-rest.md seventeenth pass); on Windows it would be Microsoft's | the maintainer's decision; then the matching implementation in `src/core` |
+| step 10 after a respawn (the first with tyres on the ground): steps 0–9 are bit-exact; at 10 the grip `u` given to `SCTM::solve` is ~25 ulp smaller than the original's (`sctm_search`), because **the original's tyre thermal model runs** — the surface temperatures rise ~3e-5 °C per step from the reset's 26 even in the air — and ours keeps them at the reset value (03-car-at-rest.md, eighteenth pass) | `TyreThermalModel` whole (`buildTyre`, `step`, `addThermalInput`, `addThermalCoreInput`, `getIMO`, `getCurrentCPTemp`) and `Tyre::stepThermalModel`'s inputs |
+| the C runtime: **the reference is Wine's builtin msvcr120.dll** in the bottle (decided by the maintainer 2026-10-22). Its math is musl's (`third_party/musl`, through `core/crt.h`) for 22 of 27 functions bit for bit; **`asinf`, `acosf`, `sinf`, `cosf`, `log` differ** by 1 ulp on part of the inputs — Wine changed them | Wine's versions of these five (its source is LGPL — a hint only, permission to download needed; or their behaviour measured with `crt_probe`) |
 | the graphics and static pages' field sources | `SharedMemoryWriter::update`, `writeStatic` |
 | the UDP remote telemetry (port 9996: log.txt prints `RemoteTelemetryUDP :: creating socket on port 9996`) | `RemoteTelemetryUDP` (ctor 0x1401468e0, `listen` 0x140146cc0, `updateRTCarInfo` 0x1401477c0); not `UDPCommandListener`, the remote control on 9666 |
 | what `.fxo` is: bare DXBC or an effect container | the file's header; `KGLShader` |
@@ -283,6 +283,14 @@ the last bit outward, so:
   has FMA everywhere). The 23 ODE functions of `dWorldStep`'s path contain no
   FMA instruction (checked 2026-10-21, `OPENASETTO_CHANGES.md`); Kunos's
   own code is not checked yet — look for `vfmadd*` before assuming;
+* **The decompiler regroups float products** (found 2026-10-22 in
+  `SCTM::solve`): Ghidra prints `a * b * c` left to right where the
+  instructions compute `a * (b * c)` — `(3 − 2q)·(q·q)`, `(x/s)·(fx·dx)`,
+  `cos·(speed·sr)` were all printed ungrouped. Four such slips made
+  `SCTM::solve` differ by 1 ulp. **Take the grouping of every float
+  expression from the disassembly** (`DisassembleByName`), never from the
+  decompilation; code ported from decompilation alone is suspect until an
+  oracle has run it;
 * MSVC also **vectorised some loops** (`_dSolveL1`'s remainder rows: a
   reassociated sum; `_dLDLTRemove`: division by `RCPPS` + Newton–Raphson).
   Scan each function for packed arithmetic, not only for divisions;
@@ -293,7 +301,10 @@ the last bit outward, so:
   **in the bottle that DLL is Wine's builtin**, not Microsoft's (measured
   2026-10-22, `tools/crt_probe`: 1 ulp on 0.1–13 % of inputs against Apple's
   libm for every transcendental function; `sqrt`, `fmod`, `floor`, `ceil`
-  agree). Where the
+  agree). The bottle is the reference (the maintainer, 2026-10-22): **the
+  physics calls `oac::crt::` (`core/crt.h`, musl in `third_party/musl`),
+  never `std::sin` & co.**; check which function acs.exe calls at each site
+  (`sinf` or `sin`) in the disassembly. Where the
   telemetry diff shows a divergence starting at one of them, that is a finding to
   write down, not noise to accept.
 
@@ -410,7 +421,8 @@ never for control flow.
 | `kn5_info`, `acd_list`, `ini_dump`, `lut_dump`, `ksanim_info`, `ai_spline_info` (C++, built with the project) | the formats, each read to its end | to make, one per format, each with a test |
 | `tools/ac_probe/` (Python 3.3 app for the original) | per-frame log of the car-state channels with the step counter | to make |
 | `tools/ac_world_dump` (Windows, `build.sh`) + `tools/ode_oracle/world_diff.py` | the running original's ODE world read from acs.exe's memory (`ReadProcessMemory` only, nothing written, `.bind` untouched — allowed by the maintainer 2026-10-22) as an op-3 case; `world_diff.py` compares it field by field with ours (`rest_probe --world-case <p> --world-step <k>`) | **works**: found the rear steer-link anchors (sixteenth pass) |
-| `tools/crt_probe` — `crt_probe.exe` (Windows, `build.sh`) + `crt_cmp` | the C runtime's math as the bottle resolves acs.exe's `MSVCR120.dll` import, against ours: `crt_cmp gen <cases>`, `crt_probe.exe <cases> <results>` in the bottle, `crt_cmp cmp <cases> <results>` — per function the records that differ and the largest ulp gap | **works**: the bottle's msvcr120 is Wine's builtin; transcendental functions differ from Apple's by 1 ulp |
+| `ode_oracle` ops 7 and 8, `sctm_search` | op 7: acs.exe's `SCTM::solve` on our SCTM and input (`rest_probe --sctm-case <p> --sctm-step k --sctm-tyre i`); op 8: a tyre's ray against the hit mesh's triangles with acs.exe's ODE (`--ray-case <file>`, same step/tyre options); `sctm_search <case> <ndSlip>`: which single solve input, moved by ≤ 400 ulp, gives the original's page `wheelSlip` | **works**: both bit-exact on step 10; the search named the grip input |
+| `tools/crt_probe` — `crt_probe.exe` (Windows, `build.sh`) + `crt_cmp` | the C runtime's math as the bottle resolves acs.exe's `MSVCR120.dll` import, against ours (`core/crt.h`): `crt_cmp gen <cases>`, `crt_probe.exe <cases> <results>` in the bottle, `crt_cmp cmp <cases> <results>` — per function the records that differ and the largest ulp gap | **works**: the bottle's msvcr120 is Wine's builtin; with musl 22 of 27 functions identical |
 | `tools/ac_shm_log` (Windows, `build.sh` with mingw-w64) | per-step log of the original's shared-memory pages, run in the bottle | **works**: 0 of 10001 packets missed at high priority |
 | `tools/ac_command.py` | the original's own remote control (UDP 9666, `UDPCommandListener`): `pit` puts car 0 back on its spot, `restart` restarts the session — repeated starts and landings without relaunching | **works**: a respawn lands inside the page (03-car-at-rest.md, eighth pass) |
 | `shm_log_info`, `telemetry_diff` (C++) | a log's rate and gaps; two logs → the first diverging channel and step, `--summary` per channel, `--offset N` (A's packet N against B's step 0: the original's respawn against `rest_probe --respawn`), `--steps M` | works |

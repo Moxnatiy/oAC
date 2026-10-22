@@ -8,6 +8,7 @@
 // worst distance in ulps and the first few.
 
 #include "oracle_case.h"
+#include "raycast_case.h"
 
 #include <ode/ode.h>
 
@@ -154,6 +155,39 @@ int main(int argc, char** argv) {
             }
         }
         std::printf("body mass: %s\n", diff ? "differs" : "identical bit for bit");
+    } else if (in.op == kOpRaycast) {
+        dAllocateODEDataForThread(dAllocateMaskAll);
+        RayApi api;
+        api.dataCreate = [] { return static_cast<void*>(dGeomTriMeshDataCreate()); };
+        api.buildSingle = [](void* d, const void* v, int vs, int vc, const void* i, int ic, int is) {
+            dGeomTriMeshDataBuildSingle(static_cast<dTriMeshDataID>(d), v, vs, vc, i, ic, is);
+        };
+        api.createTriMesh = [](void* s, void* d, void*, void*, void*) {
+            return static_cast<void*>(dCreateTriMesh(static_cast<dSpaceID>(s), static_cast<dTriMeshDataID>(d), nullptr, nullptr, nullptr));
+        };
+        api.createRay = [](void* s, float l) { return static_cast<void*>(dCreateRay(static_cast<dSpaceID>(s), l)); };
+        api.setFirstContact = [](void* r, int on) { dGeomRaySetFirstContact(static_cast<dGeomID>(r), on); };
+        api.setBackfaceCull = [](void* r, int on) { dGeomRaySetBackfaceCull(static_cast<dGeomID>(r), on); };
+        api.setLength = [](void* r, float l) { dGeomRaySetLength(static_cast<dGeomID>(r), l); };
+        api.set = [](void* r, float px, float py, float pz, float dx, float dy, float dz) {
+            dGeomRaySet(static_cast<dGeomID>(r), px, py, pz, dx, dy, dz);
+        };
+        api.collide = [](void* a, void* b, int f, void* c, int s) {
+            return dCollide(static_cast<dGeomID>(a), static_cast<dGeomID>(b), f, static_cast<dContactGeom*>(c), s);
+        };
+        static_assert(sizeof(dContactGeom) == kContactGeomSize);
+        const Blob ours = runRaycast(in, api);
+        const char* names[] = {"mesh-ray count", "mesh-ray pos normal depth", "ray-mesh count", "ray-mesh pos normal depth"};
+        for (std::size_t a = 0; a < ours.arrays.size(); ++a) diff += compare(names[a], ours.arrays[a], theirs.arrays.at(a));
+        std::printf("raycast: %s\n", diff ? "differs" : "identical bit for bit");
+    } else if (in.op == kOpSctm) {
+        Blob ours;
+        if (argc < 4 || !readBlob(argv[3], ours) || ours.arrays.empty()) {
+            std::fprintf(stderr, "op 7 needs our result: ode_oracle_cmp <case> <oracle result> <ours>\n");
+            return 1;
+        }
+        diff += compare("Fy Fx Mz trail ndSlip Dy Dx", ours.arrays[0], theirs.arrays.at(0));
+        std::printf("SCTM::solve: %s\n", diff ? "differs" : "identical bit for bit");
     } else if (in.op == kOpSuspensionBuild) {
         Blob ours;
         if (argc < 4 || !readBlob(argv[3], ours) || ours.arrays.size() != theirs.arrays.size()) {

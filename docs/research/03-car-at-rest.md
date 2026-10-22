@@ -24,6 +24,54 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Eighteenth pass (2026-10-22): step 10 — the CRT, SCTM, and the thermal model
+
+**The CRT.** The maintainer chose the bottle's math as the reference. musl
+1.2.5 (MIT) reproduces Wine's msvcr120 bit for bit for 22 of 27 functions
+(`tanf`, `atanf`, `atan2f`, `powf`, `expf`, `logf`, `log10f`, `sqrtf`, and
+every double function but `log`) on 100 000 inputs each; `asinf` (8.9 %),
+`acosf` (2.1 %), `sinf`/`cosf` (0.05 %) and `log` (2 inputs) differ by an ulp
+— the same in musl 1.1.24–1.2.5, so Wine changed them; built with FMA
+contraction musl matches *worse*, so Wine's build has none. Vendored in
+`third_party/musl`; the physics calls it through `core/crt.h`. Step 10's own
+calls (`sinf`/`cosf` of its slip and camber, `powf` of its loads) agree with
+the bottle, and the respawn diff did not move: not this step's cause.
+
+**SCTM::solve through the oracle** (op 7, `rest_probe --sctm-case`): on our
+step-10 input acs.exe's own solve differed from ours by 1 ulp in Fx, Mz,
+trail. Reading the *instructions* (not the decompilation) showed four
+products grouped differently from what Ghidra prints: `vx = cosf(sa)·(speed·sr)`,
+`Fx = (x/s)·(fx·dx)·load`, `trail = (3 − 2q)·(q·q)·…`, and `getPureFY`'s
+`((1−r)²)·(k·s) + (3−2r)·(r·r)`. Fixed: identical bit for bit on both rear
+tyres (CLAUDE.md rule 14 now says to take groupings from the disassembly).
+
+**Still step 10.** The ray against the track (op 8: acs.exe's ODE on the hit
+mesh's triangles) is identical bit for bit — pos, normal, depth. Read against
+the instructions as well: `addGroundContact`, `addTyreForcesV10` up to the
+solve, `getCorrectedD`, `ksCalcContactPatchLength`, `vec3f::normalize`,
+`dBodyGetPointVel`, `Suspension::addForceAtPos`. `Track::dynamicGripLevel`
+is exactly 1.0 here (SESSION_START 100 · 0.01f, RANDOMNESS 0, no laps); the
+wear curve at 0 km is 100 · 0.01f = 1.0. Then `sctm_search`: which single
+input of our solve, moved by up to 400 ulp, gives the original's page
+`wheelSlip` exactly — for both rear tyres the grip **u, +23…30 ulp** (the
+other single-input fits disagree between the tyres or are fields the page
+shows equal).
+
+**The cause: the tyre thermal model runs in the original.** The original's
+page: after the respawn every core temperature is 26 and the surface
+temperatures rise by ~3e-5 °C per step (26.0000305, 26.000061, …, 26.00033
+at step 10) even in the air. `u = getCorrectedD(1)·gripMod·grip`, and
+`getCorrectedD` multiplies by `thermalMultD = performanceCurve(practicalTemp)`
+with `practicalTemp = (cpTemp − core)·0.25 + core` — no longer exactly 26 at
+step 10. Ours keeps the temperatures at the reset value (the heat flows are
+not ported). Next: `TyreThermalModel` whole.
+
+Found on the way and ported: `TyreExternalInputs` (Tyre +0x578: when active
+its load and slips replace the tyre's own); our reset zeroed
+`slidingVelocityX/Y` where the original zeroes `rSlidingVelocityX/Y`
+(+0x618/+0x61c, older models' fields) — harmless, corrected. Not ported yet:
+`stepDirtyLevel` and `stepPuncture`, called right after the solve.
+
 ## Seventeenth pass (2026-10-22): the aero — ten steps bit for bit; the CRT
 
 **Step 1.** acs.exe's own `dWorldStep` on our world before step 1

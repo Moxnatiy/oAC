@@ -1,5 +1,7 @@
 #include "physics/aero.h"
 
+#include "core/crt.h"
+
 #include "physics/engine.h"
 #include "physics/rigid_body.h"
 #include "physics/suspension.h"
@@ -153,11 +155,9 @@ void Wing::step(float dt) {
     if (v.z == 0.0f) {
         status.aoa = status.cd = status.yawAngle = status.cl = 0.0f;
     } else {
-        // atanf is MSVCR120's in the original (rule 14): Apple's is not
-        // checked against it.
         const float r = 1.0f / v.z;
-        status.aoa = std::atan(r * v.y) * kRadToDeg;
-        status.yawAngle = std::atan(r * v.x) * kRadToDeg;
+        status.aoa = crt::atanf(r * v.y) * kRadToDeg;
+        status.yawAngle = crt::atanf(r * v.x) * kRadToDeg;
         addDrag(v);
         addLift(v);
     }
@@ -209,8 +209,7 @@ void Wing::addLift(const core::vec3f& v) {
     status.cl = data.lutAOA_CL.getValue(status.angleMult * status.angle + a) * data.clGain;
     if (v.z <= 0.0f && v.z != 0.0f) status.cl = 0.0f; // air from behind
     if (data.yawGain != 0.0f && !vertical) {
-        // sinf is MSVCR120's in the original (rule 14).
-        const float g = std::sin(std::fabs(status.yawAngle) * kDegToRad) * data.yawGain + 1.0f;
+        const float g = crt::sinf(std::fabs(status.yawAngle) * kDegToRad) * data.yawGain + 1.0f;
         float k = 1.0f;
         if (g <= 1.0f) k = g < 0.0f ? 0.0f : g;
         status.cl = k * status.cl;
