@@ -40,26 +40,39 @@ public:
     std::function<void(float)> trackStep;  // Track::step — not reversed yet
     std::function<void(float)> windStep;   // PhysicsEngine::stepWind — not reversed yet
 
-    // PhysicsEngine::ambientTemperature (+0x100): the session's air
-    // temperature (race.ini [TEMPERATURE] AMBIENT in the measured runs; who
-    // copies it in, and its value before that, is not read — the caller must
-    // set it; 0 here is only "unset").
-    float ambientTemperature = 0.0f;
-    // PhysicsEngine::roadTemperature (+0x104): read by
-    // TyreThermalModel::addThermalInput (0x1402ad090). Who writes it is not
-    // read; the measured session's page publishes 32 (`roadTemp`, 0x124).
-    // The caller must set it.
-    float roadTemperature = 0.0f;
+    // The fields PhysicsEngine::PhysicsEngine (0x140262430) sets, in its
+    // order; docs/functions/ksPhysicsAC.md, "PhysicsEngine's constructor".
+    // PhysicsEngine::ambientTemperature (+0x100), roadTemperature (+0x104):
+    // the ctor writes 26 / 32, then, after reading assetto_corsa.ini, 26 /
+    // 30. The session's values (race.ini [TEMPERATURE], read by
+    // RaceManager::initOffline) reach it by a path not read yet — the caller
+    // sets them. roadTemperature is read by TyreThermalModel::addThermalInput
+    // (0x1402ad090).
+    float ambientTemperature = 26.0f;
+    float roadTemperature = 30.0f;
+    float fuelConsumptionRate = 1.0f; // ctor 1.0; assists.ini FUEL_RATE (DrivingAssistManager)
+    float tyreConsumptionRate = 1.0f; // ctor 1.0; assists.ini TYRE_WEAR (DrivingAssistManager)
+    // Force feedback (FF_EXPERIMENTAL in system/cfg/assetto_corsa.ini):
+    // ENABLE_GYRO → gyroWheelGain 0.004 (else 0), spinTorqueGain 0,
+    // DAMPER_MIN_LEVEL, DAMPER_GAIN; flatSpotFFGain 0.05, mzLowSpeedReduction
+    // {3 km/h, 0.5}. Not used yet (the force feedback is not ported).
+    float flatSpotFFGain = 0.05f, gyroWheelGain = 0.0f, spinTorqueGain = 0.0f;
+    float damperMinValue = 0.0f, damperGain = 1.0f;
+    float mzLowSpeedReductionKMH = 3.0f, mzLowSpeedReductionMin = 0.5f;
+    bool isEngineStallEnabled = true;     // ctor: false, then true
+    double lockGearboxAtStartTimeMS = 0.0; // not used yet
+    int allowedTyresOut = -1;             // RaceManager::initOffline → setAllowedTyresOut; not used yet
     // PhysicsEngine::getAirDensity (0x140263a60): 1.2922f (0x1404f5edc) −
     // 0.0041f (0x1404f5ec8) · ambientTemperature.
     float getAirDensity() const { return 1.2922f - ambientTemperature * 0.0041f; }
     // PhysicsEngine::mechanicalDamageRate (+0x108): 1.0 from the ctor
     // (0x140262430); who changes it later is not read.
     float mechanicalDamageRate = 1.0f;
-    // PhysicsEngine::allowTyreBlankets: read by Tyre::stepThermalModel
-    // (0x140284ca0). The session's assists (assists.ini TYRE_BLANKETS) set
-    // it — who copies it in is not read; the caller sets it (off by default).
-    bool allowTyreBlankets = false;
+    // PhysicsEngine::allowTyreBlankets (+0xb8): true from the ctor; read by
+    // Tyre::stepThermalModel (0x140284ca0). DrivingAssistManager's ctor
+    // (the read at 0x1400fc8b8) sets it to cfg/assists.ini [ASSISTS]
+    // TYRE_BLANKETS != 0 — the caller does that.
+    bool allowTyreBlankets = true;
     // Wind::vector (PhysicsEngine::wind +0x158): (0,0,0) from the ctor;
     // written only by setWind (0x1402645a0, prints "Setting wind") and
     // stepWind (from 0.01 km/h up). The measured sessions print no

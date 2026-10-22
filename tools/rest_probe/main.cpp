@@ -195,6 +195,8 @@ int main(int argc, char** argv) {
     // the whole measured session (captures/orig_respawn8x.oacshm,
     // ksPhysics->roadTemperature).
     engine.roadTemperature = 32.0f;
+    // DrivingAssistManager: assists.ini TYRE_BLANKETS=0 in the measured bottle.
+    engine.allowTyreBlankets = false;
     // --build-case: one suspension's construction from attach on as an op-5
     // case (<prefix>.case) and ours (<prefix>.ours).
     if (!buildCasePrefix.empty()) {

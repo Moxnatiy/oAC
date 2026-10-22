@@ -4,6 +4,86 @@ Addresses: acs.exe 1.16.4, sha256 `0df569c8…`, ImageBase 0x140000000
 (docs/research/00-install.md). Decompilation lives in `ghidra_projects/decomp/`
 (not in git); these notes are what was read from it.
 
+## The session's entry: from the splash screen to the first physics step (map, 2026-10-22)
+
+The call order, read from the disassembly (`DisassembleByName`, calls only;
+`ghidra_projects/decomp/start_calls.txt`). Each step's body is still to be
+read unless a note elsewhere says so.
+
+`SplashScreen::postRender` (0x1401a0e50) → **`Sim::Sim`** (0x140192070):
+
+1. `GameObject`, `CommandManager`, `OptionsManager`, the command queue,
+   `INIReader::clearCache`, `DebugTimer`;
+2. **`srand(ksGetSystemTime())`** — the C runtime's generator seeded from
+   the clock: every later `rand`/`ksRand` differs from session to session;
+3. `Sim::createCamera`, `Console`, `ACErrorHandler`, `SharedFileOut`,
+   **`PhysicsAvatar::PhysicsAvatar`** (0x140120930), **`SharedMemoryWriter`**,
+   the GUI, `SkyBox`, `Sim::initSceneGraph`, …, `WeatherManager`,
+   `MicroSectors`, **`RaceManager::RaceManager`**, then
+   **`RaceManager::loadSessions`** (0x14013ecb0): reads `cfg/race.ini` and
+   takes one of `initReplay` (benchmark / replay), `initOnline`,
+   **`initOffline`** (0x14013a6c0);
+   **`PhysicsAvatar::PhysicsAvatar`** (0x140120930), read whole: the
+   GameObject `PHYSICS_AVATAR`; **`PhysicsEngine::PhysicsEngine`**
+   (ksPhysicsAC.md, "PhysicsEngine's constructor"); `occupancy 0`,
+   `cpuTimeMS 1`, `physicsLateLoops 0`, `windData` zero, the command queue
+   (a concurrent queue of `std::function`), **`PhysicsDriveThread`** over the
+   engine, `timeMult 1`, `isPaused` true then false, `temperatureInfo` and
+   `temperatureInfoPT` {26, 32}, a critical section, `dynamicTrackStatus` and
+   `…PT` {off, grip 1}; handlers: `engine.evOnPreStep` (lambda `ac4834ed` —
+   `stepCommandQueue`, docs/research/03-car-at-rest.md),
+   `driveThread.evPhysicsStepCompleted` (`0315ffb6`), `engine.evOnFlagEvent`
+   (`f40c66b6`), `sim.evOnNewSession` (`5253f544`) — their bodies not read;
+   `useMatrixSmoothing` true then false.
+4. `PushToPassManager`, `ReplayManager`, the pause menu, the apps (forms),
+   `PythonInterface`, the game modes (`DragMode`, `DriftMode`, `TimeAttack`,
+   `HotlapMode`, `RaceEvent`), `PluginManager`, `RemoteTelemetryUDP`,
+   `ACCameraManager`, `StartingLights`, `UDPCommandListener`, …;
+5. **`PhysicsAvatar::startPhysics`** (0x1401223a0, the call at 0x140195213):
+   prints `STARTING PHYSICS ENGINE` and starts the drive thread
+   (`PhysicsDriveThread::run`, below, prints `RESET PHYSICS TIMER`).
+
+**`RaceManager::initOffline`** (0x14013a6c0), in order: `initLighting`; the
+race.ini reader (an encrypted race.ini is decrypted with
+`SimpleFileEncrypter`); the sessions (`Session::Session` each);
+**`Sim::loadTrack`**; `TrackAvatar::initRespawnPositionSet`; `ksRand` and
+**`generateWind`**; the slot count (`getMaxSlotsAvailable`, a critical error
+when too few); then per car: `ksRand` (skin choice — `isSkinAvailable`,
+`getModelSkins`), **`Sim::addCar`** (docs/functions/ksPhysicsAC.md, "Who calls
+it"), `armFirstLap`, `setBallastKG`, `setRestrictor`, `setDriverInfo`, for an
+AI car `AIDriver` / `AIDriverDrag` and `setControlsProvider`, a lambda on
+the physics thread (`executeOnPhysicsThread`), `setSpawnPositionIndex`;
+then `initGhostcar`, `setAllowedTyresOut`, the pit and jump-start penalties,
+`RaceTimingServices`, `Sim::applyCustomWeather`, **`setCurrentSession`**,
+and **`DynamicTempData`** built with two `ksRand`·`Curve::addValue` pairs,
+handed to **`PhysicsEngine::setDynamicTempData`**; `resetCurrentLaps`,
+`resetMandatoryPit`.
+
+The open question of 02-measuring-the-original.md (two session starts of the
+original differ, a respawn does not) had a candidate here: the clock-seeded
+`rand`. Read (2026-10-22):
+
+* **`RaceManager::generateWind`** (0x140137ba0) queues a lambda on the
+  physics thread (0x140133ac0): only when `windSettings.baseSpeed`
+  (RaceManager +0xb8, from race.ini `[WIND]`) > 0 — `rand()` for the speed
+  (`Speed::fromKMH`), `rand() · 2⁻¹⁵ (0x38000100) · 40 − 20` degrees added to
+  `baseDirection`, `printf("Generating wind, base …")`, then
+  **`PhysicsEngine::setWind(speed, deg)`** (0x1402645a0): `createFromAxisAngle
+  ((0,1,0), −deg · 0.017453292)`, `wind.vector` = its row 3 · speed,
+  `wind.directionDeg`, `wind.speed`; prints `Setting wind %f kmh direction: %f
+  deg`. Without `[WIND]` there is no wind, and no rand drawn.
+* **`DynamicTempData`** (ctor 0x140132cd0): `temperatureCurve`,
+  `temperatureStartTime` 0, `baseRoad` 26, `baseAir` 26.
+  **`PhysicsEngine::setDynamicTempData`** (0x140141210): when `baseAir` is 0,
+  `baseAir = max(baseAir, 1)`, `baseRoad = max(baseRoad, 1)`; then copies it
+  into `PhysicsEngine::dynamicTemp`. The curve's two random points
+  (initOffline) and who reads `dynamicTemp` during the session: not read.
+* `rand` callers on the physics side (`RefsTo ksRand / rand`):
+  `Suspension::Suspension` (0x1402c08d6: `damageData` +0x4 = ±1 —
+  `rand · 3.0518509e-5 · 100 < 50` → −1, else +1; the damage's side),
+  `SuspensionStrut::SuspensionStrut`, `SuspensionML::SuspensionML`,
+  `Track::initDynamicTrack`, `Car::getPitstopTime`, the AI.
+
 ## `SteamInit` (0x1401a7950) — DLC keys
 
 After `SteamAPI_Init` (failure: `ERROR: Steam init failed`) it prints the Steam

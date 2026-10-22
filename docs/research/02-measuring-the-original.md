@@ -76,6 +76,30 @@ What follows for the comparisons to come:
 * our engine against itself can and must be bit-for-bit (`telemetry_diff`
   with tolerance 0).
 
+## Two race starts (2026-10-22)
+
+race.ini as before (lotus_elise_sc, magione, 26 / 32 °C, no `[WIND]`) plus
+`[SESSION_0] TYPE=3 LAPS=1 SPAWN_SET=START STARTING_POSITION=1` (backup of
+the old file kept). Steam for Windows started in the bottle first (`steam.exe
+-silent`) — without it acs.exe exits. Per run: the logger 4 s before acs.exe,
+60 s, then `ac_key close`; logs `captures/orig_race{1,2}.{oacshm,logger.txt,
+log.txt}`. log.txt: `goToSpawnPosition PIT`, then `START`, then `STARTING
+PHYSICS ENGINE`. Records 17386 / 17414 from packet 0 (26 / 14 gaps).
+
+**They differ from packet 0** (`telemetry_diff orig_race1 orig_race2 --steps
+17000 --summary`): wheel loads up to 19 N, suspension travel 0.2 mm, CG
+height 6e-5 m, heading 2e-4 rad — the spread of the practice starts above.
+`airTemp`, `roadTemp`, `airDensity` are equal. Already at packet 0 the
+heading is 2.59462261 against 2.594625, and run 2's CG height trails run 1's
+by about one step.
+
+What it is not: the wind (no `[WIND]` → `generateWind` draws nothing, no
+`Setting wind` line in either log); the temperatures (equal). Still open:
+how many steps run before packet 0 and on which state (the start's
+catch-up — log.txt `WAS LATE, HAD TO LOOP n times` — and the writer's
+300-call delay); `DynamicTempData`'s curve; the ±1 damage side drawn in
+`Suspension::Suspension` (damage is off here).
+
 ## Not done yet
 
 * Our engine publishes the same pages (`telemetry::ShmLogWriter`-style output

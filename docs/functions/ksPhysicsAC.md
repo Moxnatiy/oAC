@@ -159,6 +159,48 @@ mass plus ballast**. — Corrected (2026-10-21): `Car::Car` sets
 So the update runs at construction: **the body has the sprung mass from the
 start**, never `TOTALMASS` during a step.
 
+## `PhysicsEngine`'s constructor (0x140262430) — read whole 2026-10-22
+
+Built inside `PhysicsAvatar::PhysicsAvatar` (acs.md), first thing after the
+GameObject. In order: the car list, the event queue and events
+(`evOnFlagEvent`, `evOnStepCompleted`, `evOnPreStep`,
+`evOnNewSessionPhysics`); **`allowTyreBlankets = true`**,
+`fuelConsumptionRate = 1`, `tyreConsumptionRate = 1`, `penaltyMode =
+Nothing`, `penaltyRules {eTeleportToPitMode, basePitPenaltyLaps 3}`, the
+slipstreams; `ambientTemperature = 26`, `roadTemperature = 32`,
+`mechanicalDamageRate = 1`; the CPU times 0; `flatSpotFFGain = 0.05`,
+`mzLowSpeedReduction {3 km/h, 0.5}`, `isEngineStallEnabled = false`,
+`gyroWheelGain = 0.05`, `spinTorqueGain = 0.01`, `damperMinValue = 0`,
+`damperGain = 1`; `wind` zero; `sessionInfo` {laps 0, index 0, Undefined,
+startTimeMS 0, timeSecs 0}; `stepCounter = 0`; the providers and the legal
+tyre list empty; `pool = null`; `dynamicTemp` (curve, start 0, road 26, air
+26); `isEngineStallEnabled = true`, `lockGearboxAtStartTimeMS = 0`,
+`allowedTyresOut = −1`.
+
+Then **`system/cfg/assetto_corsa.ini`**: `gyroWheelGain = spinTorqueGain =
+0`; with `[FF_EXPERIMENTAL]`: `ENABLE_GYRO` ≠ 0 → `gyroWheelGain = 0.004`,
+`DAMPER_MIN_LEVEL` → `damperMinValue`, `DAMPER_GAIN` → `damperGain`; with
+`[PHYSICS_THREADING]`: `THREADS` (else −1 = "automatic").
+
+Then **`ambientTemperature = 26`, `roadTemperature = 30`** (again),
+`validated = false`, `printf("******** Kunos Simulazioni Physics Engine
+********")`, `core = ksPhysicsCoreODEFactory::create()`, `track = null`,
+**`physicsTime = ksGetTime()`**, `core->` vtable +0x48 `(this)` (not read),
+`initLowSpeedFF` (0x140263c90, not read). The thread pool:
+`ksGetNumberOfProcessors()` printed (`LOGICAL CPU DETECTED: %d`); < 4 →
+`Multithreading disabled because <4 cores detected`; else unless THREADS is
+0: THREADS = −1 → CPUs / 2; `[THREADING] SET_THREAD_AFFINITY_MASK` (default
+1; on with > 4 CPUs); `INITIALISING PHYSICS THREAD POOL WITH %d THREADS`,
+`pool = new ThreadPool`. **The measured bottle: 8 CPUs, 4 threads**
+(captures/orig_race1.log.txt). What the pool runs in a step — whether it can
+change results — is not read yet (`PhysicsEngine::step`).
+
+Who later overwrites: `allowTyreBlankets`, `fuelConsumptionRate`,
+`tyreConsumptionRate` — `DrivingAssistManager`'s ctor from cfg/assists.ini
+(`TYRE_BLANKETS`, `FUEL_RATE`, `TYRE_WEAR`; online the server's values);
+`allowedTyresOut` — `RaceManager::initOffline`. Ported: `physics/engine.h`
+(the FF and penalty fields not used yet).
+
 ## `Car::Car` (0x14026bf00) — construction order
 
 From the disassembly's call targets (`car_ctor.asm`): component constructors
