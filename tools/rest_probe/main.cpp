@@ -61,6 +61,7 @@ std::optional<model::Kn5File> kn5(const fs::path& p) {
 
 std::string lcpCasePath;      // --lcp-case
 std::string worldCasePrefix;  // --world-case
+int worldStep = 0;            // --world-step
 std::string componentCasePrefix, componentGroup = "suspensions"; // --component-case, --component-group
 int componentStep = 0; // --component-step: which logged step (0 = the first)
 std::string buildCasePrefix; // --build-case
@@ -116,6 +117,7 @@ int main(int argc, char** argv) {
         else if (a == "--respawn") respawn = std::atof(argv[i + 1]);
         else if (a == "--lcp-case") lcpCasePath = argv[i + 1];
         else if (a == "--world-case") worldCasePrefix = argv[i + 1];
+        else if (a == "--world-step") worldStep = std::atoi(argv[i + 1]);
         else if (a == "--component-case") componentCasePrefix = argv[i + 1];
         else if (a == "--component-group") componentGroup = argv[i + 1];
         else if (a == "--component-step") componentStep = std::atoi(argv[i + 1]);
@@ -327,12 +329,17 @@ int main(int argc, char** argv) {
     }
     if (!worldCasePrefix.empty()) {
         core.beforeWorldStep = [](dWorldID w, float dt) {
+            // --world-step k: the k-th logged step (0 = the first).
+            static int seen = 0;
+            if (seen++ < worldStep) return;
             oracle::Blob c;
             if (oracle::snapshotWorld(w, dt, c) && oracle::writeBlob(worldCasePrefix + ".case", c))
                 std::printf("--world-case: %d bodies, %d joints -> %s.case\n", c.arrays[1].i()[0], c.arrays[1].i()[1],
                             worldCasePrefix.c_str());
         };
         core.afterWorldStep = [&core](dWorldID w, float) {
+            static int seen = 0;
+            if (seen++ < worldStep) return;
             oracle::writeBlob(worldCasePrefix + ".ours", oracle::worldAfter(w));
             core.beforeWorldStep = nullptr;
             core.afterWorldStep = nullptr;

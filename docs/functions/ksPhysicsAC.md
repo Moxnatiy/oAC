@@ -1179,9 +1179,26 @@ Called from `Car::stepComponents` after `CarColliderManager::step`. For every
 item (`std::_For_each`, lambda at 0x140288b20): `v = newValue · multiplier`;
 **if `attached` and `v != *connectedFloat`**: `waitTime = maxWaitTime`,
 `printf("Setup change for Car: %S [%d] Changing: %S from %f to %f\n")`,
-`*connectedFloat = v`, `onValueChanged(item)` if set. Then the rules check
+`*connectedFloat = v`, `onValueChanged(item)` if set (the `std::function` at
+item +0x60, called through its callable's vtable +0x10 with `&item`). Then the rules check
 (`checkRules`, `waitTime`, `isSetupRespectingRules` → `RaceEngineer::evalRideHeight`
 against `minimumHeight_m`).
+
+**The items with an `onValueChanged`** (every `operator=` onto
+`onValueChanged` in `initItems`, 0x140289570) — three lambdas:
+
+| item | lambda | its `_Do_call` | what it does |
+|---|---|---|---|
+| `TOE_OUT_LR` | `9e268089de1929c8defee489cd2e1760` | 0x140288f00 | `car->suspensions[2]` (vector at Car+0x2c88, element +0x10) → ISuspension vtable +0x28 `setSteerLengthOffset(0.0f)` |
+| `TOE_OUT_RR` | `643ff623e989af34b15064dd5501c8a2` | 0x140288ee0 | the same on `suspensions[3]` (+0x18) |
+| `INTERNAL_GEAR_n` | `c6e5c16161e19af8f01f2216d281b893` | not read | captures the Sim and the gear index; gearbox, not ported |
+
+The front toe items have none: `SteeringSystem::step` reseats the front
+links every step. The rear links are reseated **only** here — at session
+start, when the setup screen's value is written (it differs from the
+data's in the last bits even when the log prints the same number). Without
+it the rear anchors keep their construction values and step 0 after a
+respawn differs (03-car-at-rest.md, sixteenth pass).
 
 ### The setup screen (`SetupScreen`, ksGame) — who attaches and what it writes
 

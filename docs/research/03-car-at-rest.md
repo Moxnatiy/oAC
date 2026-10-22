@@ -24,6 +24,53 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Sixteenth pass (2026-10-22): the original's own world — step 0 bit for bit
+
+**The instrument.** `tools/ac_world_dump` (Windows, `build.sh`; allowed by
+the maintainer 2026-10-22: it only reads acs.exe's memory with
+`ReadProcessMemory`, writes nothing, never touches `.bind`). It finds the
+world by scanning the game's writable memory for `dxBody`'s vtable
+(0x140512760) whose `dObject::world` points at a `dxWorld` (vtable
+0x140512cb8), walks `firstbody`/`firstjoint` and writes the world as an op-3
+case (`captures/worlds/orig_rest.case`, taken at rest; the world is read
+twice and torn records reported). `tools/ode_oracle/world_diff.py` compares
+two such cases field by field — ours from `rest_probe --world-case <p>
+--world-step <k>` (`--world-step` new: the k-th logged step instead of the
+first).
+
+**What it showed.** Bodies, masses, inertias, flags, damping, the world's
+gravity/ERP/CFM, the tank's fixed joint, all 20 links' ERP/CFM and target
+distances: identical. The only parameters that differ are the **steer
+links' anchors** (joints 5, 10, 15, 20). The front ones are reseated every
+step from the current pose (`SteeringSystem::step`), so they follow the
+state; but the **rear** ones (15, 20) are asymmetric in the original
+(anchor1 x 0.397040516 against −0.397035927) where ours kept the symmetric
+construction values (±0.39703998).
+
+**The cause.** `SetupItem::onValueChanged` (acs.pdb +0x60). `initItems`
+gives `TOE_OUT_LR` a lambda (`_Do_call` 0x140288f00) calling
+`car->suspensions[2]->setSteerLengthOffset(0)` and `TOE_OUT_RR` one
+(0x140288ee0) on `suspensions[3]`; `SetupManager::step`'s per-item lambda
+(0x140288b20) calls it right after writing a changed value. At session start
+the setup screen attaches the toe items and the first step "changes"
+`TOE_OUT_LR` from 0.000300 to 0.000300 (log.txt: the float differs in its
+last bits), so the rear links are reseated once from the pose of that step.
+Ported (src/physics/src/setup.cpp; test_setup).
+
+**Result.** The rear anchors now equal the original's bit for bit
+(`world_diff.py` against `orig_rest.case`: only the front steer links
+differ, which follow the state). The respawn's first step,
+`telemetry_diff captures/orig_respawn8x.oacshm <rest_probe --respawn 45>
+--offset 10758 --steps 1`: **every channel we publish is identical bit for
+bit** (the remaining entries — temperatures, wear, aids, `accG`,
+`cgHeight`, `rideHeight` — are fields our page does not fill yet). The first
+divergence moved to **step 1**: `velocity` x and z by **1 ulp** (2.3e-10 at
+0.0038 m/s); `localAngularVel` from step 3, `camberRAD` from step 4. It is
+amplified as before (5e-8 by step 20).
+
+The third `onValueChanged` lambda (`c6e5c161…`) belongs to the
+`INTERNAL_GEAR_n` items (gearbox; not created yet).
+
 ## Fifteenth pass (2026-10-22): what force would explain step 0
 
 **The wrench.** `tools/ode_oracle/inverse.cpp` (`ode_inverse`): the step is

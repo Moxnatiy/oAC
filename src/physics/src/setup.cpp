@@ -45,6 +45,17 @@ void SetupManager::initItems(Suspension* const suspensions[4], Tyre* const tyres
         items_.emplace_back("CAMBER_" + w, t.staticCamber, "deg", attached, camberMult, 0.1f);
         // 1e-5f (0x3727c5ac).
         items_.emplace_back("TOE_OUT_" + w, t.toeOutLinear, "", attached, 0.00001f, 1.0f);
+        // The rear toe items reseat their steer link when the value changes:
+        // TOE_OUT_LR's lambda (_Do_call 0x140288f00) calls
+        // car->suspensions[2]->setSteerLengthOffset(0.0f), TOE_OUT_RR's
+        // (0x140288ee0) suspensions[3] — ISuspension vtable +0x28. The front
+        // ones have none (SteeringSystem::step reseats them every step). This
+        // is what moves the rear steer-link anchors off their construction
+        // values at session start (03-car-at-rest.md, sixteenth pass).
+        if (i >= 2) {
+            Suspension* s = suspensions[i];
+            items_.back().onValueChanged = [s](SetupItem*) { s->setSteerLengthOffset(0.0f); };
+        }
         // 0.001f (0x3a83126f).
         items_.emplace_back("PACKER_RANGE_" + w, t.packerRange, "mm", attached, 0.001f, 1.0f);
     }
@@ -66,6 +77,8 @@ void SetupManager::step() {
             std::printf("Setup change for Car: %s [%d] Changing: %s from %f to %f\n", carName.c_str(), 0, item.name.c_str(),
                         static_cast<double>(*item.connectedFloat), static_cast<double>(v));
             *item.connectedFloat = v;
+            // The rules' waitTime = maxWaitTime comes before the printf; not ported.
+            if (item.onValueChanged) item.onValueChanged(&item);
         }
     }
 }

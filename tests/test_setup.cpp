@@ -98,5 +98,24 @@ int main() {
         CHECK(b == 5.0f);
     }
 
+    // onValueChanged: called after the write, only when the write happens
+    // (0x140288b20).
+    {
+        float a = 0.0f;
+        int calls = 0;
+        float seen = 0.0f;
+        SetupManager m;
+        m.items().emplace_back("TOE_OUT_LR", &a, "", true, 0.00001f, 1.0f);
+        m.items()[0].newValue = 30.0f;
+        m.items()[0].onValueChanged = [&](SetupItem* it) {
+            ++calls;
+            seen = *it->connectedFloat;
+        };
+        m.step(); // a write and a call, the callback seeing the new value
+        CHECK(calls == 1 && seen == 30.0f * 0.00001f && a == seen);
+        m.step(); // now equal: no write, no call
+        CHECK(calls == 1);
+    }
+
     return CHECK_RESULT();
 }

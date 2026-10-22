@@ -5,6 +5,7 @@
 // connects a float of the car to a value in setup units; SetupManager::step
 // writes the value back into the car every physics step when it differs.
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,11 @@ struct SetupItem {
     float newValue = 0.0f;
     bool attached = false;
     float labelMultiplier = 1.0f;
+    // onValueChanged (acs.pdb, +0x60): called by SetupManager::step right
+    // after the new value is written (0x140288b20). initItems gives one to
+    // TOE_OUT_LR/RR (reseat the rear steer link) and INTERNAL_GEAR_n (not
+    // created yet); every other item has none.
+    std::function<void(SetupItem*)> onValueChanged;
 
     // SetupItem::SetupItem (0x1402cb170): newValue = *connectedFloat / multiplier.
     SetupItem(std::string name, float* target, std::string units, bool attached, float multiplier, float labelMultiplier);
