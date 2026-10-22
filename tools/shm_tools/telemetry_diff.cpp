@@ -2,7 +2,7 @@
 // of either) → the first step and channel where they part.
 //
 //   telemetry_diff <a.oacshm> <b.oacshm> [--tolerance 0] [--skip field,field]
-//                  [--by-order] [--offset N] [--steps M] [--summary]
+//                  [--by-order] [--offset N] [--steps M] [--summary] [--drop-a p1,p2] [--tolerate-stale]
 //
 // Physics pages are aligned by order from each log's first packet (step k of
 // A against step k of B); a log with missed packets is reported, not
@@ -61,20 +61,35 @@ int main(int argc, char** argv) {
     // with --by-order, by position from each log's start instead. --offset N
     // pairs A's packetId p with B's p − N (a respawn at A's packet N against
     // B's step 0); --steps M stops after M pairs.
+    // --drop-a p1,p2: A's packets left out of the pairs — torn reads, a page
+    // the logger caught while the game was writing it (part of it from the
+    // next step, the rest from the step before; 03-car-at-rest.md,
+    // nineteenth pass). Each one is printed, never dropped silently.
     bool byOrder = false;
     long long offset = 0, maxSteps = -1;
+    std::set<long long> dropA;
     for (int i = 3; i < argc; ++i) {
         const std::string opt = argv[i];
         byOrder |= opt == "--by-order";
         if (opt == "--offset" && i + 1 < argc) offset = std::atoll(argv[i + 1]);
         if (opt == "--steps" && i + 1 < argc) maxSteps = std::atoll(argv[i + 1]);
+        if (opt == "--drop-a" && i + 1 < argc) {
+            std::stringstream ss(argv[i + 1]);
+            std::string id;
+            while (std::getline(ss, id, ',')) dropA.insert(std::atoll(id.c_str()));
+        }
     }
+    for (long long id : dropA) std::printf("dropped: A's packet %lld\n", id);
     std::vector<std::pair<const ShmRecord*, const ShmRecord*>> pairs;
     if (byOrder) {
         for (std::size_t k = 0; k < pa.size() && k < pb.size(); ++k) pairs.emplace_back(pa[k], pb[k]);
     } else {
         std::size_t i = 0, j = 0;
         while (i < pa.size() && j < pb.size()) {
+            if (dropA.count(pa[i]->packetId())) {
+                ++i;
+                continue;
+            }
             const long long ia = static_cast<long long>(pa[i]->packetId()) - offset;
             const long long jb = pb[j]->packetId();
             if (ia < jb) ++i;
@@ -84,8 +99,15 @@ int main(int argc, char** argv) {
     }
     if (maxSteps >= 0 && pairs.size() > static_cast<std::size_t>(maxSteps)) pairs.resize(static_cast<std::size_t>(maxSteps));
     std::printf("compared steps: %zu (%s)\n", pairs.size(), byOrder ? "by order" : "by packetId");
+    // --tolerate-stale: A's element also counts as equal when it is the
+    // previous step's value in both logs — what a torn read of A's page shows
+    // (the logger caught the page while the game was writing it: part from
+    // this step, part still from the one before). Counted and printed.
+    bool tolerateStale = false;
+    for (int i = 3; i < argc; ++i) tolerateStale |= std::string(argv[i]) == "--tolerate-stale";
     const std::size_t n = pairs.size();
-    std::size_t diverged = 0;
+    std::size_t diverged = 0, stale = 0;
+    std::set<int> stalePackets;
     bool first = true;
     for (std::size_t k = 0; k < n; ++k) {
         const ShmRecord* ra = pairs[k].first;
@@ -97,6 +119,12 @@ int main(int argc, char** argv) {
                 const double vb = fieldValue(rb->bytes, f, i);
                 const bool same = (std::isnan(va) && std::isnan(vb)) || std::fabs(va - vb) <= tolerance;
                 if (same) continue;
+                if (tolerateStale && k > 0 && va == fieldValue(pairs[k - 1].first->bytes, f, i) &&
+                    va == fieldValue(pairs[k - 1].second->bytes, f, i)) {
+                    ++stale;
+                    stalePackets.insert(ra->packetId());
+                    continue;
+                }
                 ++diverged;
                 if (first) {
                     std::printf("first divergence: pair %zu (packetId A %d, B %d), %s[%d]: A %.9g  B %.9g\n", k, ra->packetId(),
@@ -106,6 +134,7 @@ int main(int argc, char** argv) {
             }
         }
     }
+    if (tolerateStale) std::printf("stale elements tolerated: %zu, in %zu of A's packets\n", stale, stalePackets.size());
     if (first) std::printf("no divergence over %zu steps (tolerance %g)\n", n, tolerance);
     else std::printf("%zu differing field elements in %zu steps\n", diverged, n);
 

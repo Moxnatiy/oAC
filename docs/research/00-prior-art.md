@@ -9,6 +9,7 @@ any of it into `src/`.
 |---|---|---|---|---|
 | [gro-ove/actools](https://github.com/gro-ove/actools) (Content Manager) | `e5e5c94b8dee7511def0b670bfd5dbb233831c11` | **Ms-PL** (`LICENSE.txt`) — weak copyleft; source must stay under Ms-PL, so not mixable into MIT `src/` | kn5 reader/writer, `data.acd` reader, ini/lut readers, ksanim, AI spline, car/track data | hints for where to look in the binary; layouts verified against `KN5IO` etc. |
 | [mdjarv/assettocorsasharedmemory](https://github.com/mdjarv/assettocorsasharedmemory) | `dc39bfacf0a70e415eaefdfc4743780e12b9f2f4` | MIT | C# structs of the `acpmf_*` pages | a cross-check of the layouts acs.pdb gives `SharedMemoryWriter` |
+| [Wine](https://gitlab.winehq.org/wine/wine) (`reference/wine`, sparse: `dlls/msvcrt`) | `840a939ee526137639665ff5f587224d6a36403f` (2026-10-19; upstream, not CrossOver 26.3's exact tree) | **LGPL-2.1-or-later** (`LICENSE`, `COPYING.LIB`) — not mixable into MIT `src/` | `msvcrt/math.c`: Wine's msvcr120 math, which equals Microsoft's msvcr120.dll bit for bit on every input measured (03-car-at-rest.md, nineteenth pass) | allowed by the maintainer 2026-10-22 **only as a hint for `asinf`, `acosf`, `sinf`, `cosf`, `log`**; our code is written from the behaviour and verified with `crt_probe`, nothing copied |
 | [RaduMC/kn5-converter](https://github.com/RaduMC/kn5-converter) | `79c126a07d8307d8477a99a1df241d1434838dc3` | **none** (no licence file: all rights reserved) | a C# kn5 → obj/fbx converter | hints only |
 
 ## Dependencies (code that is built into OpenAsetto)

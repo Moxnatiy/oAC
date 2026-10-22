@@ -30,3 +30,8 @@
 #define sqrt oac_musl_sqrt
 #define fabs oac_musl_fabs
 #define scalbn oac_musl_scalbn
+#define __rem_pio2f oac_musl___rem_pio2f
+/* OpenAsetto: msvcr120 (x86-64) has no FMA path: musl's __FP_FAST_FMA branches
+   (log.c, pow.c) are taken only where the compiler defines it, e.g. arm64. */
+#undef __FP_FAST_FMA
+#undef __FP_FAST_FMAF

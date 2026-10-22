@@ -89,6 +89,37 @@ the same `0.0338196978`. So the five functions where musl differs are MSVC's
 behaviour that Wine reproduces (the eighteenth pass's "Wine changed them"
 was wrong), and the bottle is as good a reference as Windows for the CRT.
 
+**The CRT closed.** With Wine's source as a hint (maintainer's permission,
+00-prior-art.md), the four functions are written in
+`src/core/src/msvcrt_math.cpp` from the behaviour: `sinf`/`cosf` keep
+musl's octants and `__rem_pio2f` but use Taylor kernels in double (the
+doubles nearest ±1/3!…1/9!, ±1/2!…1/10!, with a one-term shortcut below
+|x| ≈ 0.0078); `asinf`/`acosf` use another float rational approximation
+(degree-4 numerator), `asinf` above 0.5 splits `sqrt(z)` into a 16-bit head
+and a tail. `log` needed no Wine code: musl takes an FMA branch where the
+compiler defines `__FP_FAST_FMA` (arm64), x86-64's msvcr120 has none;
+`oac_musl_prefix.h` undefines it. **All 27 functions now equal Microsoft's
+msvcr120 on all 2 700 000 records** (`crt_cmp cmp cases.bin
+results_native.bin`: 0 differ).
+
+**Step 39 passes, and the rest is the instrument.** The next "divergence",
+step 52, is a **torn read** of the original's page: packet 10810 has the
+front suspension of step 52 and everything else of step 51 (bit-equal to
+packet 10809); from 53 on the original equals ours again. More follow
+(11007, 11035, 11040 — even within one vec3, `localVelocity` z stale while x,
+y are new): `ac_shm_log` copies the page while `SharedMemoryWriter` is
+writing it. 94 packets of 16 000 repeat `localVelocity` whole; the partial
+ones are more. `telemetry_diff --tolerate-stale` counts an element of A as
+equal when it is the previous step's value in both logs (printed: 2 543
+elements in 448 packets), and `--drop-a` leaves named packets out.
+
+With `--tolerate-stale`, **the respawn is bit-exact on every published
+channel for 13 360 steps** (40 s, packets 10758…24118); at 13 361 the
+original's `rpms` falls from 850 to 2 — the capture's next respawn, not a
+physics difference (not checked further). The logger should be fixed so
+that no tolerance is needed: copy the page until two consecutive copies are
+byte-identical, and recapture.
+
 ## Eighteenth pass (2026-10-22): step 10 — the CRT, SCTM, and the thermal model
 
 **The CRT.** The maintainer chose the bottle's math as the reference. musl
