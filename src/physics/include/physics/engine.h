@@ -22,6 +22,15 @@ public:
     virtual void step(float dt) = 0;
 };
 
+// SessionInfo (acs.pdb): what PhysicsEngine knows of the session.
+struct SessionInfo {
+    int type = 0;              // SessionType; Undefined (0) from the ctor
+    double startTimeMS = 0.0;
+    double timeSecs = 0.0;     // DURATION_MINUTES · 60 (0x42700000)
+    int laps = 0;
+    int index = 0;
+};
+
 class PhysicsEngine {
 public:
     explicit PhysicsEngine(PhysicsCore& core) : core_(core) {}
@@ -37,6 +46,19 @@ public:
     // The engine's car count — Car::Car takes it as its physicsGUID
     // (0x14026c87b) before the car is added.
     std::size_t carCount() const { return cars_.size(); }
+
+    // The new session on the physics thread: PhysicsAvatar's evOnNewSession
+    // handler (lambda 5253f544, 0x140121220) queues lambda 910a5785
+    // (0x1401213f0), which prints `PhysicsAvatar:: SESSION INFO RECEIVED`,
+    // calls setSessionInfo (0x140264560: the info copied, then
+    // core->resetCollisions()), runs the evOnNewSessionPhysics handlers
+    // (Car::onNewSession 0x140274c30: isRetired, the black flag, the
+    // performance meter — nothing of the step's state; not ported), and
+    // ends with core->setNoCollisionSteps(250) (0xfa).
+    void onNewSession(const SessionInfo& info);
+    const SessionInfo& sessionInfo() const { return sessionInfo_; }
+    // hasSessionStarted (0x140263c70): t + startTimeMS < physicsTime.
+    bool hasSessionStarted(double t) const { return t + sessionInfo_.startTimeMS < physicsTime_; }
 
     std::vector<std::function<void(double)>> onPreStep;      // evOnPreStep
     std::vector<std::function<void(double)>> onStepCompleted; // evOnStepCompleted (with physicsTime)
@@ -89,6 +111,7 @@ public:
 private:
     PhysicsCore& core_;
     std::vector<ICarStep*> cars_;
+    SessionInfo sessionInfo_;
     double physicsTime_ = 0.0;
     double gameTime_ = 0.0;
     std::uint32_t stepCounter_ = 0;

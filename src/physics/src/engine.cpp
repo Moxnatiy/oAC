@@ -1,6 +1,15 @@
 #include "physics/engine.h"
 
+#include <cstdio>
+
 namespace oac::physics {
+
+void PhysicsEngine::onNewSession(const SessionInfo& info) {
+    std::printf("PhysicsAvatar:: SESSION INFO RECEIVED\n");
+    sessionInfo_ = info;
+    core_.resetCollisions();
+    core_.setNoCollisionSteps(250);
+}
 
 void PhysicsEngine::step(float dt, double physicsTime, double gameTime) {
     gameTime_ = gameTime;

@@ -100,6 +100,16 @@ catch-up — log.txt `WAS LATE, HAD TO LOOP n times` — and the writer's
 300-call delay); `DynamicTempData`'s curve; the ±1 damage side drawn in
 `Suspension::Suspension` (damage is off here).
 
+**Ours against them (2026-10-23).** `rest_probe --race-ini <the race.ini>
+--seconds 55` runs the queue's order (PIT spawn, `onNewSession` with 250
+steps without collisions, START spawn). Ours logs from its first step, the
+original from ~300 writer calls later; with ours' packet N against the
+original's packet 0 (`telemetry_diff ours orig_race1 --offset N`), N = 250…
+400: rear wheel load up to 20–26 N, heading 3.2e-4 rad — the order of the
+original's own spread (19 N, 2e-4). Not bit-for-bit; the original is not
+either. The original's engine idles at ~808 rpm on the grid, ours is off
+(rpms 2): the engine start at a session is not ported.
+
 ## Not done yet
 
 * Our engine publishes the same pages (`telemetry::ShmLogWriter`-style output

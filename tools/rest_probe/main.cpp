@@ -261,18 +261,44 @@ int main(int argc, char** argv) {
     // no step runs between them: --between defaults to 0. Any other count
     // gives the same pages step for step (docs/research/03-car-at-rest.md,
     // "Ninth pass"); the option stays to show it.
-    double t = 0.0;
-    for (int k = 0; k < 2; ++k) {
-        std::printf("goToSpawnPosition PIT\n");
-        c.forceRotation({-pit.M31, -pit.M32, -pit.M33});
-        c.forcePosition({pit.M41 + shift, pit.M42, pit.M43 + shift}, true);
-        if (k == 0) {
-            for (long s = 0; s < between; ++s) {
-                t += 3.0;
-                engine.step(0.003f, t, t);
-            }
+    // The first pre-step drains the queue in the order it was filled
+    // (docs/functions/acs.md, "The session's entry"): Sim::addCar's
+    // goToSpawnPosition("PIT"); the session's lambda (RaceManager::
+    // setCurrentSession → PhysicsAvatar's handler → PhysicsEngine::
+    // onNewSession: resetCollisions, 250 steps without collisions); then
+    // CarAvatar::onNewSession's goToSpawnPosition(the session's SPAWN_SET).
+    // With --race-ini the session is [SESSION_0] (TYPE, LAPS,
+    // DURATION_MINUTES · 60, SPAWN_SET); without it a practice from the PIT
+    // set, as measured before.
+    physics::SessionInfo session;
+    std::string spawnSet = "PIT";
+    if (!raceIniPath.empty()) {
+        if (const auto race = config::Ini::load(raceIniPath)) {
+            session.type = race->getInt("SESSION_0", "TYPE").value_or(0);
+            session.laps = race->getInt("SESSION_0", "LAPS").value_or(0);
+            session.timeSecs = static_cast<double>(race->getFloat("SESSION_0", "DURATION_MINUTES").value_or(0.0f) * 60.0f);
+            const std::string s = race->getString("SESSION_0", "SPAWN_SET");
+            if (!s.empty()) spawnSet = s;
         }
     }
+    const auto sessionSet = physics::spawnPositionSet(trackSurfaces, modelPtrs, spawnSet);
+    if (sessionSet.empty()) {
+        std::fprintf(stderr, "no AC_%s_0 in the track\n", spawnSet.c_str());
+        return 1;
+    }
+    const core::mat44f second = sessionSet[0];
+    double t = 0.0;
+    std::printf("goToSpawnPosition PIT\n");
+    c.forceRotation({-pit.M31, -pit.M32, -pit.M33});
+    c.forcePosition({pit.M41 + shift, pit.M42, pit.M43 + shift}, true);
+    for (long s = 0; s < between; ++s) {
+        t += 3.0;
+        engine.step(0.003f, t, t);
+    }
+    engine.onNewSession(session);
+    std::printf("goToSpawnPosition %s\n", spawnSet.c_str());
+    c.forceRotation({-second.M31, -second.M32, -second.M33});
+    c.forcePosition({second.M41 + shift, second.M42, second.M43 + shift}, true);
     // The setup screen as the session loads (the original's player car in
     // the pits): only when the car has a setup.ini.
     if (setupIni) c.applySetupScreen(*setupIni, *ti);

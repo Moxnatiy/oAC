@@ -34,6 +34,12 @@ public:
     void step(float dt);
     // setNoCollisionSteps (+0x98): skip the collision pass for n steps.
     void setNoCollisionSteps(int n) { noCollisionCounter_ = n; }
+    // resetCollisions (IPhysicsCore +0x0, 0x1402cd570): empties both contact
+    // groups (contactGroupDynamic, then contactGroup).
+    void resetCollisions() {
+        dJointGroupEmpty(contactGroupDynamic_);
+        dJointGroupEmpty(contactGroup_);
+    }
 
     dWorldID world() const { return world_; }
     dSpaceID staticSpace() const { return spaceStatic_; }

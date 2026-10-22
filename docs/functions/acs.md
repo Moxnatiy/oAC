@@ -133,6 +133,37 @@ mesh = **root->nodes[0]->nodes[0]** (RTTI-cast to Mesh), `makeBodyMatrix(
 identity)` and **`Car::initColliderMesh(mesh, matrix)`** (ksPhysicsAC.md),
 the mesh compiled with `MESH_COLLIDER_MATERIAL` (a debug view).
 
+**The new session** (read 2026-10-23). `RaceManager::setCurrentSession(0)`
+(in initOffline) fires `Sim::evOnNewSession`; two handlers act on the
+physics, each by queueing onto the physics thread:
+
+* `PhysicsAvatar`'s (lambda `5253f544`, 0x140121220 — registered in
+  PhysicsAvatar's ctor, so first) queues lambda `910a5785` (0x1401213f0):
+  `PhysicsAvatar:: SESSION INFO RECEIVED`; `SessionInfo {index, startTimeMS =
+  session.startTime, type, timeSecs = durationMinutes · 60 (0x42700000),
+  laps}` → **`PhysicsEngine::setSessionInfo`** (0x140264560: the copy, then
+  `core->resetCollisions()` — IPhysicsCore +0x0, 0x1402cd570:
+  `dJointGroupEmpty(contactGroupDynamic)`, `dJointGroupEmpty(contactGroup)`);
+  the `evOnNewSessionPhysics` handlers (`Car::onNewSession` 0x140274c30:
+  `isRetired = false`, a black flag cleared with an `evOnFlagEvent`,
+  `PerformanceMeter::reset` — none touches the step's state); then
+  **`core->setNoCollisionSteps(250)`** (IPhysicsCore +0x98, 0xfa):
+  `PhysicsCore::step` skips the collision pass for the next 250 steps.
+* `CarAvatar::onNewSession` (0x1400d91c0): `goToSpawnPosition(the current
+  session's spawnSet)` — `START` for a race — and, with a physics car,
+  lambda `0d49ab5f` (the transponder reset).
+
+`PhysicsEngine::hasSessionStarted(t)` (0x140263c70) = `t + startTimeMS <
+physicsTime`; `setCurrentSessionStartTime` (0x140264590) writes
+`startTimeMS`.
+
+**`PhysicsAvatar::startPhysics`** (0x1401223a0): `STARTING PHYSICS ENGINE`;
+`PhysicsDriveThread::start` unless already started. The first step's
+`evOnPreStep` drains the queue in its order: the PIT spawn of `addCar`, the
+session lambda, the session's spawn, the transponder reset. Ported:
+`PhysicsEngine::onNewSession`, `PhysicsCore::resetCollisions`; `rest_probe`
+runs that order (the session from `--race-ini`'s `[SESSION_0]`).
+
 Ported: `physics/session_setup` (`applyRaceIni`: FIXED_SETUP, TEMPERATURE,
 the WIND settings without their random draw, PENALTIES).
 
