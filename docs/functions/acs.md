@@ -59,6 +59,50 @@ and **`DynamicTempData`** built with two `ksRand`·`Curve::addValue` pairs,
 handed to **`PhysicsEngine::setDynamicTempData`**; `resetCurrentLaps`,
 `resetMandatoryPit`.
 
+**`RaceManager::loadSessions`** (0x14013ecb0), read 2026-10-22: `cfg/race.ini`
+through `INIReaderDocuments` (verbose; missing → `race.ini not found`,
+critical error); `[BENCHMARK] ACTIVE` → `Sim::benchmarkMode` (prints
+`BENCHMARK MODE`); `[REPLAY] ACTIVE` or benchmark → `initReplay`; else
+`[REMOTE] ACTIVE` or `Sim::forceOnline` → `initOnline`; else **`initOffline`**.
+Then per car a `RaceStatusCarDesc` and a `RealTimeCarDesc`, and
+`leaderboardHistory` sized to the session count (offline: `sessions`;
+online: `ACClient::getSessionCount`).
+
+**`initOffline`'s keys, in order** (read 2026-10-22): `[RACE] AI_LEVEL`;
+`[HEADER] VERSION`, `[SPECIAL_EVENT] GUID` (an official special event's
+encrypted race.ini — `ARUMBA_<guid>`); the whole race.ini printed between
+`-----------PRINTING RACE INI-----------` and `END RACE INI`; per
+`[SESSION_n]`: `NAME`, `TYPE`, `DURATION_MINUTES`, `LAPS`,
+`ADDITITIONAL_LAP` (sic), `STARTING_POSITION`, `SPAWN_SET` (with `[RACE]
+CARS`, `STARTING_POSITION`); `[RACE] TRACK`, `CONFIG_TRACK` →
+`Sim::loadTrack`; **`[RACE] FIXED_SETUP`** → `fixedSetup = > 0`;
+**`[TEMPERATURE] AMBIENT`, `ROAD`** (when the section exists) **written
+straight into `sim->physicsAvatar->engine.ambientTemperature` /
+`roadTemperature`**; `[WIND] SPEED_KMH_MIN`, `SPEED_KMH_MAX` (each clamped to
+[0, 40]), `ksRand(min, max)` → `Speed::fromKMH`, `DIRECTION_DEG` (< 0 →
+`ksRand(0, 360)`), stored in `windSettings` {baseDirection, baseSpeed},
+`generateWind`; `[RACE] CARS` = max(1, ·), min with the track's `PIT` slots
+(0 → `CANNOT HAVE 0 CARS IN RACE.INI`); `[RACE] MODEL`, `MODEL_CONFIG`; per
+car `[CAR_n] MODEL` (`-` = the race's), `MODEL_CONFIG`, `SKIN` (missing →
+`Skin %S not available, selecting random skin`, `ksRand`), `AI_LEVEL`,
+`AI_AGGRESSION`, `Sim::addCar`, `armFirstLap`, `BALLAST` (`Setting ballast for
+car %d to %f`), `RESTRICTOR`, `DRIVER_NAME`, `NATION_CODE`; an AI car gets,
+queued on the physics thread, lambda `88e36c2d` (0x140133e00): `level =
+(AI_LEVEL ≠ 0 ? AI_LEVEL · 0.01 · global : global) · 0.01`, `new AIDriver`,
+`basePush = clamp(level, 0, 1)`, `aggression`, `AI AGGRESSION: %f`,
+`setControlsProvider`; `setSpawnPositionIndex("START", …)`;
+**`[RACE] PENALTIES`** < 1 → `setAllowedTyresOut(−1)`, `penaltiesEnabled =
+false`, else `2`, true; `JUMP_START_PENALTY` (drive-through with too few
+pit laps → teleport); `RaceTimingServices`; `[WEATHER] NAME` →
+`applyCustomWeather`; `setCurrentSession(0)`; **`DynamicTempData`**:
+`baseAir/baseRoad` = the engine's temperatures, `n = (int)ksRand(4, 10)`,
+the curve's points (0, 0) and, for i = 1..n, `(i · 7.2e8 / n, ksRand(−20,
+20))` (7.2e8 = 0x4e2ba950), then `setDynamicTempData`; `POWER CLASS INDEX`
+printed per car; `resetCurrentLaps`, `resetMandatoryPit`.
+
+Ported: `physics/session_setup` (`applyRaceIni`: FIXED_SETUP, TEMPERATURE,
+the WIND settings without their random draw, PENALTIES).
+
 The open question of 02-measuring-the-original.md (two session starts of the
 original differ, a respawn does not) had a candidate here: the clock-seeded
 `rand`. Read (2026-10-22):

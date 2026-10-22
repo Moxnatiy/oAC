@@ -22,6 +22,7 @@
 #include "physics/car.h"
 #include "physics/core.h"
 #include "physics/engine.h"
+#include "physics/session_setup.h"
 #include "physics/track_surfaces.h"
 #include "telemetry/pages.h"
 #include "telemetry/shm_log_format.h"
@@ -106,9 +107,14 @@ int main(int argc, char** argv) {
     int ulpDir = 0, ulpDirY = 0, ulpDirZ = 0; // --ulp-dir/-y/-z n: the respawn's facing direction moved by n float steps (idem)
     long between = 0;   // physics steps between the two spawns
     double respawn = 0.0; // seconds before a respawn; the log starts at the respawn (0: no respawn)
+    // --race-ini <file>: the session's race.ini through applyRaceIni
+    // (RaceManager::initOffline's [TEMPERATURE], PENALTIES, [WIND]) instead
+    // of the measured runs' 26 / 32 set by hand.
+    std::string raceIniPath;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--root") root = argv[i + 1];
+        else if (a == "--race-ini") raceIniPath = argv[i + 1];
         else if (a == "--car") car = argv[i + 1];
         else if (a == "--track") track = argv[i + 1];
         else if (a == "--seconds") seconds = std::atof(argv[i + 1]);
@@ -195,6 +201,18 @@ int main(int argc, char** argv) {
     // the whole measured session (captures/orig_respawn8x.oacshm,
     // ksPhysics->roadTemperature).
     engine.roadTemperature = 32.0f;
+    if (!raceIniPath.empty()) {
+        const auto race = config::Ini::load(raceIniPath);
+        if (!race) {
+            std::fprintf(stderr, "cannot read %s\n", raceIniPath.c_str());
+            return 1;
+        }
+        engine.ambientTemperature = 26.0f; // the engine's own values before initOffline (0x140262430)
+        engine.roadTemperature = 30.0f;
+        physics::applyRaceIni(*race, engine);
+        std::printf("race.ini: ambient %.1f, road %.1f\n", static_cast<double>(engine.ambientTemperature),
+                    static_cast<double>(engine.roadTemperature));
+    }
     // DrivingAssistManager: assists.ini TYRE_BLANKETS=0 in the measured bottle.
     engine.allowTyreBlankets = false;
     // --build-case: one suspension's construction from attach on as an op-5
