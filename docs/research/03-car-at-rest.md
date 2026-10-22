@@ -56,7 +56,38 @@ Step 10 is gone from the diff. The first differences now:
 | 13 | `heading` (1 ulp) | not looked at yet — read after the dirt, which may feed it |
 | 20 | `velocity`, `localVelocity`, `localAngularVel` | downstream |
 
-Next: `stepDirtyLevel` (and whether the dirt reaches the grip), then step 13.
+**Then the dirt and step 13.** `Tyre::stepDirtyLevel` ported (ksPhysicsAC.md,
+"Dirt"): the rear tyres stand on a surface with `DIRT_ADDITIVE`, so the
+dirt grows from step 11 — and the dirt scales `Fx`/`Fy`. The page's
+`tyreDirtyLevel` now matches. Step 13's `heading` was **the instrument's**:
+`rest_probe` computed heading/pitch/roll with `std::atan2`/`std::asin`, the
+original with MSVCR120's `atan2f`/`asinf`; through `core/crt.h` it matches.
+
+**Step 39: Wine's `asinf`.** Everything is bit-exact through step 38. At 39
+the page's `wheelSlip[2]` and `camberRAD[2]` part by 1 ulp. `SCTM::solve`
+on our step-39 input (op 7) is identical to acs.exe's, and `sctm_search`
+fits the original's `wheelSlip` with the camber 1…28 ulp off. The camber is
+`−asinf(s)` (`ksCalcCamberRAD`, 0x1402cafe0); `rest_probe --sctm-case`
+now prints `s` exactly, and `crt_cmp one … asinf 0x1.14ff86p-5` through the
+bottle gives `0.0338196978` against musl's `0.0338196941`: **one of the inputs
+where Wine's `asinf` differs from musl's**. `(float)asin((double)x)` is not
+Wine's rule either (6.6 % of the recorded inputs differ). Blocked on Wine's
+`asinf` (and `acosf`, `sinf`, `cosf`, `log`): its source is LGPL — a hint
+that needs the maintainer's permission to read (rule 4).
+
+**Microsoft's own msvcr120.dll gives the same.** The game's
+`Steamworks Shared/_CommonRedist/vcredist/2013/vcredist_x64.exe` (sha256
+e554425243e3…) holds Microsoft's x64 runtime 12.0.21005 (cabinet `a2`, file
+`F_CENTRAL_msvcr120_x64`, sha256 ad32240bb1de…), taken out with
+`cabextract` into the scratchpad and placed beside a copy of `crt_probe.exe`
+in `build/windows/native/` (not in git). Run with
+`WINEDLLOVERRIDES="msvcr120=n"` for that process only — the bottle's
+settings are not changed — `crt_probe` reports the native DLL loaded. On all
+2 700 000 records of `captures/crt/cases.bin` its results are **identical
+bit for bit to Wine's builtin**, and on step 39's camber argument it gives
+the same `0.0338196978`. So the five functions where musl differs are MSVC's
+behaviour that Wine reproduces (the eighteenth pass's "Wine changed them"
+was wrong), and the bottle is as good a reference as Windows for the CRT.
 
 ## Eighteenth pass (2026-10-22): step 10 — the CRT, SCTM, and the thermal model
 
@@ -65,7 +96,7 @@ Next: `stepDirtyLevel` (and whether the dirt reaches the grip), then step 13.
 (`tanf`, `atanf`, `atan2f`, `powf`, `expf`, `logf`, `log10f`, `sqrtf`, and
 every double function but `log`) on 100 000 inputs each; `asinf` (8.9 %),
 `acosf` (2.1 %), `sinf`/`cosf` (0.05 %) and `log` (2 inputs) differ by an ulp
-— the same in musl 1.1.24–1.2.5, so Wine changed them; built with FMA
+— the same in musl 1.1.24–1.2.5 (not a Wine change: Microsoft's own DLL gives the same, nineteenth pass); built with FMA
 contraction musl matches *worse*, so Wine's build has none. Vendored in
 `third_party/musl`; the physics calls it through `core/crt.h`. Step 10's own
 calls (`sinf`/`cosf` of its slip and camber, `powf` of its loads) agree with

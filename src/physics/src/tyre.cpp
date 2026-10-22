@@ -329,6 +329,31 @@ float Tyre::getCorrectedD(float d) const {
     return v;
 }
 
+void Tyre::stepDirtyLevel(float dt, float speed, const SurfaceDef* surface) {
+    // Tyre::stepDirtyLevel (0x1402843d0). The original reads surfaceDef
+    // without a check (it is set on this path); null here is a caller's bug.
+    const float dirtK = surface ? surface->dirtAdditiveK : 0.0f;
+    // Below 5.0f (0x141419708): dirt += speed · DIRT_ADDITIVE · 0.03f
+    // (0x1404f8d80) · dt.
+    if (status_.dirtyLevel < 5.0f) status_.dirtyLevel = speed * dirtK * 0.03f * dt + status_.dirtyLevel;
+    // On a clean surface: dirt −= speed · 0.015f (0x1404f8d7c) · dt, floored at 0.
+    if (dirtK == 0.0f) {
+        if (0.0f < status_.dirtyLevel) status_.dirtyLevel = status_.dirtyLevel - speed * 0.015f * dt;
+        if (status_.dirtyLevel < 0.0f) status_.dirtyLevel = 0.0f;
+    }
+    // The grip loss: x = dirt · 0.05f (0x1404abaec), m = 1 − clamp(x, 0, 1),
+    // not below 0.8f (0x1404abaf8); applied to Mz, Fx, Fy when aiMult == 1.
+    const float x = status_.dirtyLevel * 0.05f;
+    const float c = x > 1.0f ? 1.0f : (!(x >= 0.0f) ? 0.0f : x);
+    float m = 0.8f;
+    if (0.8f < 1.0f - c) m = 1.0f - c;
+    if (1.0f == aiMult_) {
+        status_.Mz = m * status_.Mz;
+        status_.Fx = m * status_.Fx;
+        status_.Fy = m * status_.Fy;
+    }
+}
+
 void Tyre::stepThermalModel(float dt) {
     // Tyre::stepThermalModel (0x140284ca0). Groupings from the disassembly.
     // The friction heat: (sqrt(svX² + svY²) · ((D · load) · thermalFrictionK))
@@ -507,6 +532,11 @@ void Tyre::addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, co
     status_.Dx = out.Dx;
     status_.Fy = out.Fy * aiMult_;
     status_.Fx = -out.Fx;
+    // stepDirtyLevel(dt, |effectiveRadius · angularVelocity|) between Fx and
+    // Mz (0x14027ed60's call at 0x1402843d0): it scales the Mz still left
+    // from Tyre::step's clearing, which out.Mz then overwrites.
+    stepDirtyLevel(dt, std::fabs(status_.effectiveRadius * status_.angularVelocity), surface);
+    // stepPuncture (0x1402849b0): not ported.
     status_.Mz = out.Mz;
     const core::vec3f F{status_.Fy * roadRight_.x + status_.Fx * roadHeading_.x, status_.Fy * roadRight_.y + status_.Fx * roadHeading_.y,
                         status_.Fy * roadRight_.z + status_.Fx * roadHeading_.z};

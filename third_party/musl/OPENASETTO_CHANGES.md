@@ -24,6 +24,6 @@ is in `shim/`.
 
 | identical bit for bit | differ |
 |---|---|
-| `tanf`, `atanf`, `atan2f`, `powf`, `expf`, `logf`, `log10f`, `sqrtf`; `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `exp`, `pow`, `sqrt` (and `fmodf`, `floor(f)`, `ceil(f)` from the platform) | `asinf` 8 923, `acosf` 2 094, `sinf` 58, `cosf` 53, `log` 2 — each by 1 ulp; the same files in musl 1.1.24, 1.2.0, 1.2.2, 1.2.3, 1.2.4, so Wine changed these |
+| `tanf`, `atanf`, `atan2f`, `powf`, `expf`, `logf`, `log10f`, `sqrtf`; `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `exp`, `pow`, `sqrt` (and `fmodf`, `floor(f)`, `ceil(f)` from the platform) | `asinf` 8 923, `acosf` 2 094, `sinf` 58, `cosf` 53, `log` 2 — each by 1 ulp; the same files in musl 1.1.24, 1.2.0, 1.2.2, 1.2.3, 1.2.4; Microsoft's own msvcr120.dll gives the same results as Wine (docs/research/03-car-at-rest.md, nineteenth pass), so these are MSVC's behaviour |
 
 Not measured: `atan2`, `log10` (double; acs.exe does not import them).

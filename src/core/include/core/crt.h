@@ -52,9 +52,11 @@ inline double atan(double x) { return oac_musl_atan(x); }
 inline double exp(double x) { return oac_musl_exp(x); }
 inline double pow(double x, double y) { return oac_musl_pow(x, y); }
 
-// NOT yet identical: Wine changed these from musl; they differ from the
-// bottle by 1 ulp on part of the inputs (sinf 0.06 %, cosf 0.05 %, asinf
-// 8.9 %, acosf 2.1 %, log 2 of 100 000). musl's until Wine's is known.
+// NOT yet identical: these differ from the bottle by 1 ulp on part of the
+// inputs (sinf 0.06 %, cosf 0.05 %, asinf 8.9 %, acosf 2.1 %, log 2 of
+// 100 000). The bottle's (Wine's) results equal Microsoft's own msvcr120.dll
+// bit for bit on every recorded input, so this is MSVC's behaviour, not a
+// Wine change. musl's until that rule is known.
 inline float sinf(float x) { return oac_musl_sinf(x); }
 inline float cosf(float x) { return oac_musl_cosf(x); }
 inline float asinf(float x) { return oac_musl_asinf(x); }

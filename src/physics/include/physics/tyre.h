@@ -143,6 +143,7 @@ private:
     float getDynamicK() const;          // 0x140280560
     float getCorrectedD(float d) const; // 0x140280190
     void stepThermalModel(float dt);    // 0x140284ca0
+    void stepDirtyLevel(float dt, float speed, const SurfaceDef* surface); // 0x1402843d0
 
     TyreThermalModel thermal_;
     // TyreData's thermal keys of the current compound.

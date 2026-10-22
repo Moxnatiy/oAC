@@ -16,6 +16,7 @@
 // log: telemetry_diff / shm_log_info.
 
 #include "config/ini.h"
+#include "core/crt.h"
 #include "model/kn5.h"
 #include "model/kn5_flatten.h"
 #include "physics/car.h"
@@ -348,9 +349,15 @@ int main(int argc, char** argv) {
     if (!sctmCasePrefix.empty()) {
         static int step = -1;
         engine.onPreStep.push_back([](double) { ++step; });
-        physics::SCTM::solveHook = [](const physics::SCTM& s, const physics::SCTM::Input& in, const physics::SCTM::Output* out) {
+        physics::SCTM::solveHook = [&c](const physics::SCTM& s, const physics::SCTM::Input& in, const physics::SCTM::Output* out) {
             if (step != sctmStep || in.tyreIndex != sctmTyre) return;
             if (!out) {
+                // The camber's asinf argument (ksCalcCamberRAD, 0x1402cafe0:
+                // the hub's first row against the contact normal), exactly,
+                // for `crt_cmp one` against the bottle's asinf.
+                const core::mat44f m = c.suspension(sctmTyre).getHubWorldMatrix();
+                const core::vec3f n = c.tyre(sctmTyre).contactNormal();
+                std::printf("--sctm-case: camber asinf argument %a\n", static_cast<double>(m.M12 * n.y + m.M11 * n.x + m.M13 * n.z));
                 if (oracle::writeBlob(sctmCasePrefix + ".case", oracle::sctmCase(s, in)))
                     std::printf("--sctm-case: tyre %d, step %d -> %s.case\n", sctmTyre, sctmStep, sctmCasePrefix.c_str());
             } else {
@@ -516,14 +523,16 @@ int main(int argc, char** argv) {
         {
             // heading, pitch, roll from body->getWorldMatrix() (updatePhysics;
             // docs/functions/acs.md, the physics page).
+            // The original calls MSVCR120's asinf / atan2f: through core/crt.h
+            // (the bottle's math), not std::.
             const auto m = c.body().getWorldMatrix();
-            p.pitch = std::asin(std::fmin(std::fmax(m.M32, -1.0f), 1.0f));
+            p.pitch = oac::crt::asinf(std::fmin(std::fmax(m.M32, -1.0f), 1.0f));
             if (m.M12 == 0.0f && m.M22 == 0.0f) {
                 p.heading = 0.0f;
-                p.roll = std::atan2(m.M21, m.M11);
+                p.roll = oac::crt::atan2f(m.M21, m.M11);
             } else {
-                p.heading = std::atan2(-m.M31, m.M33);
-                p.roll = std::atan2(-m.M12, m.M22);
+                p.heading = oac::crt::atan2f(-m.M31, m.M33);
+                p.roll = oac::crt::atan2f(-m.M12, m.M22);
             }
         }
         p.brake = c.controls.brake;

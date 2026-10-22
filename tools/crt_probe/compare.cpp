@@ -127,6 +127,25 @@ int gen(const char* path, int per) {
     return 0;
 }
 
+// crt_cmp one <cases> <function> <a> [<b>]: a case of one record — a value
+// taken from a run (strtod reads %a hex floats exactly).
+int one(const char* path, const std::string& name, double a, double b) {
+    for (int f = 0; f < kFunctionCount; ++f) {
+        if (name != kFunctions[f].name) continue;
+        const Record r{static_cast<std::uint32_t>(f), 0, a, b};
+        FILE* o = std::fopen(path, "wb");
+        if (!o) return 1;
+        const std::uint32_t n = 1;
+        std::fwrite("OACRTC01", 1, 8, o);
+        std::fwrite(&n, 4, 1, o);
+        std::fwrite(&r, sizeof(Record), 1, o);
+        std::fclose(o);
+        return 0;
+    }
+    std::fprintf(stderr, "unknown function %s\n", name.c_str());
+    return 2;
+}
+
 int cmp(const char* casesPath, const char* resultsPath) {
     FILE* in = std::fopen(casesPath, "rb");
     FILE* rs = std::fopen(resultsPath, "rb");
@@ -180,6 +199,8 @@ int cmp(const char* casesPath, const char* resultsPath) {
 int main(int argc, char** argv) {
     if (argc >= 3 && std::string(argv[1]) == "gen") return gen(argv[2], argc > 3 ? std::atoi(argv[3]) : 100000);
     if (argc == 4 && std::string(argv[1]) == "cmp") return cmp(argv[2], argv[3]);
-    std::fprintf(stderr, "usage: crt_cmp gen <cases> [count] | crt_cmp cmp <cases> <results>\n");
+    if ((argc == 5 || argc == 6) && std::string(argv[1]) == "one")
+        return one(argv[2], argv[3], std::strtod(argv[4], nullptr), argc == 6 ? std::strtod(argv[5], nullptr) : 0.0);
+    std::fprintf(stderr, "usage: crt_cmp gen <cases> [count] | crt_cmp cmp <cases> <results> | crt_cmp one <cases> <function> <a> [<b>]\n");
     return 2;
 }

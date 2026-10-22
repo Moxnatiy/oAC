@@ -683,6 +683,23 @@ Measured: the original's `pressureDynamic` at rest is 26.0014 (front) /
 and `tyreCoreTemperature` match the original bit for bit for 51 steps on all
 four tyres (03-car-at-rest.md, nineteenth pass).
 
+### Dirt: `Tyre::stepDirtyLevel(dt, speed)` (0x1402843d0)
+
+Called by `addTyreForcesV10` right after `Fy`/`Fx` are written and before
+`Mz = out.Mz`, with `speed = |effectiveRadius · angularVelocity|` (so its
+scaling of `Mz` hits the value `Tyre::step` cleared, and is overwritten).
+`surfaceDef` is read without a null check.
+
+* `dirtyLevel < 5.0f` (0x141419708): `dirtyLevel = speed · DIRT_ADDITIVE ·
+  0.03f (0x1404f8d80) · dt + dirtyLevel`.
+* `DIRT_ADDITIVE == 0`: `dirtyLevel > 0` → `− speed · 0.015f (0x1404f8d7c)
+  · dt`; below 0 → 0.
+* `x = dirtyLevel · 0.05f` (0x1404abaec), `c = x > 1 ? 1 : (x ≥ 0 ? x : 0)`,
+  `m = max over 0.8f (0x1404abaf8): 1 − c > 0.8 ? 1 − c : 0.8`; when `aiMult
+  == 1`: `Mz, Fx, Fy *= m` (`m · field`).
+
+Ported 2026-10-22; the page's `tyreDirtyLevel` matches after a respawn.
+
 ### Wheel spin: `updateAngularSpeed` (0x140284fa0), `updateLockedState` (0x140285070)
 
 `updateLockedState`: when locked, it stays locked only if `|loadedRadius · Fx|
@@ -1533,9 +1550,7 @@ Still open, in the order the comparison asks for them:
   ported, `Tyre::stepThermalModel` above);
 * `Track::step` (the grip part is read, above — not ported; 1.0 in the
   measured sessions), `stepWind`;
-* `stepDirtyLevel` — **the next first difference after a respawn** (the
-  page's `tyreDirtyLevel`, step 11; 03-car-at-rest.md, nineteenth pass),
-  `stepPuncture`;
+* `stepPuncture` (0x1402849b0);
   the virtualKM accumulation (the wear curve stays at its 0-km value);
 * in `Car::forcePosition` (ported, "Placing the car" above): `Car::reset`'s
   water temperature, penalties, KERS/ERS and collisions,
