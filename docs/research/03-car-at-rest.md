@@ -24,6 +24,34 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Twentieth pass (2026-10-22): the logger fixed — every respawn bit-exact
+
+**The tear.** `SharedMemoryWriter::updatePhysics` (0x140185f20) builds the
+page locally and copies it into the mapping front to back, `packetId`
+first. `ac_shm_log` kept a page when two consecutive copies agreed — but
+under Wine the physics thread can be pre-empted inside that copy, and both
+copies then see the same half-written page. **Fix**: copy continuously; for
+packet N keep the latest copy after which `packetId` still reads N (a copy
+overlapping the start of N+1 fails the re-read, since `packetId` is written
+first); write it when N+1 appears — the writer of N+1 cannot start before the
+copy of N has ended.
+
+**The capture.** `captures/orig_respawn8x_v2.oacshm`, the same scenario
+(Steam in the bottle, `acs.exe` directly, the logger for 375 s, `ac_command.py
+pit` eight times 40 s apart from 45 s): 123 047 records; 4 349 copies
+rejected for overlapping the next packet, 40 packets missed (32 of them only
+ever seen overlapping). Respawns (first all-zero-load packet): 11633, 25001,
+38366, 51736, 65089, 78454, 91812, 105170. (In the old capture, step 13 361's
+`rpms` 850 → 2 is the next respawn at 24119.)
+
+**Result.** `telemetry_diff captures/orig_respawn8x_v2.oacshm <rest_probe
+--respawn 45> --offset <respawn> --steps 13300`, tolerance 0, no
+`--tolerate-stale`, skipping only the channels ours does not publish
+(`tyreWear, tc, cgHeight, abs, autoShifterOn, rideHeight, airDensity,
+brakeTemp, brakeBias, currentMaxRpm, accG, finalFF`): **no divergence over
+13 300 steps, for each of the eight respawns.** The car at rest after a
+respawn — 40 s of it — is the original's bit for bit.
+
 ## Nineteenth pass (2026-10-22): the tyre thermal model
 
 **Measure.** The respawn diff (`telemetry_diff captures/orig_respawn8x.oacshm

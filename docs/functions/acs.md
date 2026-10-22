@@ -112,7 +112,12 @@ every call:
 
 What this means for measuring: the physics page is a **per-step** record (one
 `packetId` per 3 ms step), so a reader that polls fast enough sees every step;
-a reader must re-check `packetId` after copying to reject torn pages; the
+a reader must re-check `packetId` after copying to reject torn pages — and
+two identical copies in a row are not enough: under Wine the physics thread
+can be pre-empted inside the copy, leaving a half-written page for a while
+(hundreds of torn packets in `captures/orig_respawn8x`). `ac_shm_log` keeps,
+for packet N, the latest copy after which `packetId` still reads N, and
+writes it when N+1 appears (03-car-at-rest.md, twentieth pass); the
 first 0.9 s of a session are not published.
 
 ### `update(float)` (0x140186230) — graphics, once per frame

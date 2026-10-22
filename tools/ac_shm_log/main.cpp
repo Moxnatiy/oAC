@@ -5,9 +5,18 @@
 //   ac_shm_log.exe <out.oacshm> [seconds=30]
 //
 // The physics page changes once per 3 ms step (SharedMemoryWriter::
-// updatePhysics, acs.md), so the loop spins on packetId. A page is kept only
-// when two consecutive copies are identical — the writer copies 0x250 bytes
-// non-atomically. Static is logged once, graphics on every packetId change.
+// updatePhysics, 0x140185f20, acs.md): built locally, then copied into the
+// mapping front to back with 8-byte moves, packetId first. Two identical
+// consecutive copies are NOT proof of a whole page: under Wine the physics
+// thread can be pre-empted in the middle of that copy, and both copies see the
+// same half-written page (measured: hundreds of torn packets in
+// captures/orig_respawn8x, 03-car-at-rest.md, nineteenth pass). So the reader
+// copies continuously and keeps, for packet N, the latest copy after which
+// packetId still reads N (a copy overlapping the start of N+1 fails that
+// check, since packetId is written first); that copy is written out once
+// packetId moves on — the writer of N+1 cannot start before the copy of N
+// has ended (one thread). Static is logged once, graphics on every packetId
+// change.
 // Format: src/telemetry/include/telemetry/shm_log_format.h.
 
 #include "telemetry/pages.h"
@@ -106,27 +115,40 @@ int main(int argc, char** argv) {
     SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 
-    std::vector<unsigned char> page(0x400), scratch(0x400);
-    std::int32_t lastPhysics = INT32_MIN, lastGraphics = INT32_MIN;
+    std::vector<unsigned char> page(0x400), scratch(0x400), copy(0x400), held(0x400);
+    std::int32_t lastPhysics = INT32_MIN, lastGraphics = INT32_MIN, heldId = INT32_MIN;
     bool staticDone = false;
-    unsigned long long physicsRecords = 0, graphicsRecords = 0, gaps = 0, unstable = 0;
+    unsigned long long physicsRecords = 0, graphicsRecords = 0, gaps = 0, unstable = 0, unconfirmed = 0;
+    // Writes the held copy of a packet (see the top of the file).
+    auto emitHeld = [&]() {
+        if (heldId == INT32_MIN) return;
+        if (lastPhysics != INT32_MIN && heldId > lastPhysics + 1) gaps += static_cast<unsigned long long>(heldId - lastPhysics - 1);
+        lastPhysics = heldId;
+        writeRecord(f, PageKind::Physics, held.data(), sizeof(SPageFilePhysics));
+        ++physicsRecords;
+    };
+    bool heldConfirmed = false;
 
     QueryPerformanceCounter(&start);
     for (;;) {
         QueryPerformanceCounter(&now);
         if (static_cast<double>(now.QuadPart - start.QuadPart) / static_cast<double>(freq.QuadPart) > seconds) break;
 
-        const std::int32_t pid = packetIdOf(phys.view);
-        if (pid != lastPhysics) {
-            if (stableCopy(phys.view, page.data(), scratch.data(), sizeof(SPageFilePhysics))) {
-                const std::int32_t got = packetIdOf(page.data());
-                if (lastPhysics != INT32_MIN && got > lastPhysics + 1) gaps += static_cast<unsigned long long>(got - lastPhysics - 1);
-                lastPhysics = got;
-                writeRecord(f, PageKind::Physics, page.data(), sizeof(SPageFilePhysics));
-                ++physicsRecords;
-            } else {
-                ++unstable;
-            }
+        std::memcpy(copy.data(), phys.view, sizeof(SPageFilePhysics));
+        const std::int32_t copied = packetIdOf(copy.data());
+        if (copied != heldId) {
+            // A new packet: the held one is final. A packet only ever seen in
+            // copies that failed the re-check below is counted, not written.
+            if (heldConfirmed) emitHeld();
+            else if (heldId != INT32_MIN) ++unconfirmed;
+            heldId = copied;
+            heldConfirmed = false;
+        }
+        if (packetIdOf(phys.view) == copied) {
+            std::memcpy(held.data(), copy.data(), sizeof(SPageFilePhysics));
+            heldConfirmed = true;
+        } else {
+            ++unstable;
         }
         if (graph.view) {
             const std::int32_t gid = packetIdOf(graph.view);
@@ -145,8 +167,10 @@ int main(int argc, char** argv) {
         }
         YieldProcessor();
     }
+    // The last packet is left out: its writer may not have finished.
     std::fclose(f);
-    std::printf("physics records %llu (packet gaps %llu, unstable reads %llu), graphics records %llu, static %s\n",
-                physicsRecords, gaps, unstable, graphicsRecords, staticDone ? "yes" : "no");
+    std::printf("physics records %llu (packet gaps %llu, copies overlapping the next packet %llu, packets never confirmed %llu), "
+                "graphics records %llu, static %s\n",
+                physicsRecords, gaps, unstable, unconfirmed, graphicsRecords, staticDone ? "yes" : "no");
     return 0;
 }
