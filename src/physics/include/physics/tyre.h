@@ -72,6 +72,7 @@ struct TyreCompound {
     float thermalFrictionK = 0.03f;      // FRICTION_K (0x3cf5c28f)
     float thermalRollingK = 0.5f;        // ROLLING_K (0x3f000000)
     float thermalRollingSurfaceK = 0.0f; // SURFACE_ROLLING_K, VERSION > 5
+    float optimumTemp = 80.0f;           // TyreData +0x3c: ctor 80 (0x42a00000); from PERFORMANCE_CURVE
     TyrePatchData thermalPatchData;      // TyreCompoundDef +0x35c
     // TyreModelData
     float Fz0 = 0, relaxationLength = 0, rr0 = 0, rr1 = 0, rrSA = 0, rrSR = 0, rrSlip = 0;
@@ -117,6 +118,7 @@ public:
     float absOverride() const { return absOverride_; }
 
     const TyreStatus& status() const { return status_; }
+    bool driven() const { return driven_; } // Tyre::driven (read by TractionControl::step)
     const TyreThermalModel& thermalModel() const { return thermal_; }
     float thermalInput() const { return thermalInput_; } // TyreStatus::thermalInput
     const core::vec3f& contactPoint() const { return contactPoint_; }
@@ -143,15 +145,20 @@ private:
     float getDynamicK() const;          // 0x140280560
     float getCorrectedD(float d) const; // 0x140280190
     void stepThermalModel(float dt);    // 0x140284ca0
+    void stepThermalFlows(float dt);    // stepThermalModel's part under the finite-input check
     void stepDirtyLevel(float dt, float speed, const SurfaceDef* surface); // 0x1402843d0
 
     TyreThermalModel thermal_;
+    const PhysicsEngine* physics_ = nullptr; // Tyre::car->ksPhysics
+    const float* carSpeed_ = nullptr;        // Car::getSpeed; null without a car
     // TyreData's thermal keys of the current compound.
     float thermalFrictionK_ = 0, thermalRollingK_ = 0, thermalRollingSurfaceK_ = 0;
     float thermalInput_ = 0.0f;              // TyreStatus::thermalInput (+0x48)
     const SurfaceDef* surfaceDef_ = nullptr; // Tyre::surfaceDef: cleared by step, the hit's surface
     float pressureTemperatureGain_ = 0.16f; // Tyre ctor; [ADDITIONAL1] PRESSURE_TEMPERATURE_GAIN
-    float blanketTemperature_ = 80.0f;      // Tyre ctor; [ADDITIONAL1] BLANKETS_TEMP (blankets not ported)
+    float blanketTemperature_ = 80.0f;      // Tyre ctor; [ADDITIONAL1] BLANKETS_TEMP
+    float optimumTemp_ = 80.0f;             // TyreData::optimumTemp of the compound
+    bool tyreBlanketsOn_ = true;            // Tyre::tyreBlanketsOn: true after reset
     Suspension& hub_;
     const TrackSurfaces& track_;
     int index_;

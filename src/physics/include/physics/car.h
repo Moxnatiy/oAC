@@ -27,6 +27,7 @@
 #include "physics/setup_screen.h"
 #include "physics/steering.h"
 #include "physics/suspension.h"
+#include "physics/traction_control.h"
 #include "physics/tyre.h"
 
 #include <functional>
@@ -44,6 +45,7 @@ struct CarFiles {
     const config::Ini* engine;       // engine.ini
     CurveReader curves;              // the car's .lut files (data.acd or data/)
     const config::Ini* aero = nullptr; // aero.ini
+    const config::Ini* electronics = nullptr; // electronics.ini (TractionControl, ABS)
 };
 
 // The driver's inputs the ported components read (Car::controls; acs.pdb
@@ -121,6 +123,7 @@ private:
     float damageZoneLevel_[5] = {};
     AeroCar aeroCar_;
     AeroMap aero_; // Car::aeroMap
+    TractionControl tractionControl_; // Car::tractionControl
     // [CONTROLS] STEER_LOCK, STEER_RATIO (Car::initCarData; Car 0x174,
     // 0x178) and Car::step's finalSteerAngleSignal (0x8).
     float steerLock_ = 0.0f, steerRatio_ = 0.0f, finalSteerAngleSignal_ = 0.0f;

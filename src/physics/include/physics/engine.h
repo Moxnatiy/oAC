@@ -56,6 +56,10 @@ public:
     // PhysicsEngine::mechanicalDamageRate (+0x108): 1.0 from the ctor
     // (0x140262430); who changes it later is not read.
     float mechanicalDamageRate = 1.0f;
+    // PhysicsEngine::allowTyreBlankets: read by Tyre::stepThermalModel
+    // (0x140284ca0). The session's assists (assists.ini TYRE_BLANKETS) set
+    // it — who copies it in is not read; the caller sets it (off by default).
+    bool allowTyreBlankets = false;
     // Wind::vector (PhysicsEngine::wind +0x158): (0,0,0) from the ctor;
     // written only by setWind (0x1402645a0, prints "Setting wind") and
     // stepWind (from 0.01 km/h up). The measured sessions print no

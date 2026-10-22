@@ -76,8 +76,40 @@ none checked yet:
 After ~3 s the car is far off the recorded line (and later off the track),
 so the comparison there means nothing yet.
 
+## Second pass (2026-10-22): assists, TC, blankets
+
+**The replay holds no assist state.** The frame's `status` bits
+(`recordFrame`): 0x1 actions bit 20, 0x2 `statusBytes & 4` (DRS active), 0x4
+`statusBytes & 1` (lights), 0x8 actions bit 6, 0x10 / 0x20 actions bits 0 /
+1 (look left / right), 0x40 / 0x80 actions bits 8 / 7, 0x200 gear grinding,
+0x400 drift valid, 0x800 lap start, 0x1000 actions bit 10, 0x2000 KERS
+charging. `statusBytes` (`Car::getPhysicsState`): 1 lights, 2 DRS available,
+4 DRS active. So which assists the recorded session ran is not known.
+
+**TractionControl** ported (`physics/traction_control`, ksPhysicsAC.md
+"TractionControl"): mercedes_sls_gt3's `electronics.ini` has TC present and
+active, 0.10 slip ratio limit, 130 Hz, from 40 km/h. With it the rpm above
+40 km/h comes down to the recording's neighbourhood; below 40 km/h the
+wheelspin stays.
+
+**Tyre blankets** ported (`Tyre::stepTyreBlankets` 0x140284f10; `optimumTemp`
+from the performance curve). `replay_drive --blankets` (the session's
+`allowTyreBlankets` assumed on — not read from the replay): **the launch
+wheelspin is gone** — position error 0.07 m at 0.3 s, 0.61 m at 1.2 s, 4.7 m
+at 3 s, 15 m at 6 s; across the heading 0.2 m at 1.2 s.
+
+**The next difference: the gearing.** The recorded rpm / speed is ~1.2× ours
+in every gear (1st at 1.2 s: 79.5 against 66.2 rpm per km/h; 2nd, 3rd the
+same), and our car accelerates less. The recorded car's setup (final drive,
+gear set) is not in the replay; ours is the default. Candidates: the setup's
+gearing, the tyres' rolling radius. Not settled — finding the recorded
+setup (or a recording made with a known setup) comes first.
+
+The limiter: engine.ini `LIMITER=7000`, `LIMITER_HZ=25`, ported before
+(`ACEngine`); the earlier ~6900 plateau was it, with the wheels spinning.
+
 ## Next
 
-Read which assists the benchmark replay ran (the frame's `status` bits,
-race.ini of the benchmark session if any), then `TractionControl` and the
-limiter, and rerun.
+The gearing: a recording of our own with a known setup (the original's own
+replay of a session we drive or an AI drives), or the benchmark car's setup
+from elsewhere.

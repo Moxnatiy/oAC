@@ -246,6 +246,8 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
     // Tyre::init: TyreThermalModel::init(&thermalModel, 0xc, 3, car) — 12
     // elements, 3 stripes (immediates).
     thermal_.init(12, 3, carSpeed ? &physics : nullptr, carSpeed);
+    physics_ = &physics;
+    carSpeed_ = carSpeed;
     // initCompounds: [ADDITIONAL1] (when present), then the wheel's section,
     // then <section>_1, _2, … while the section exists (the name built with a
     // stringstream, "_" and the index only for n > 0); the thermal section
@@ -286,7 +288,19 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
             if (5 < version_) c.thermalRollingSurfaceK = getF(ini, ts, "SURFACE_ROLLING_K");
             const std::string file = ini.getString(ts, "PERFORMANCE_CURVE");
             if (!file.empty()) {
-                if (auto curve = curves(file)) c.performanceCurve = *curve;
+                if (auto curve = curves(file)) {
+                    c.performanceCurve = *curve;
+                    // TyreData::optimumTemp (initCompounds 0x140282d60): from
+                    // the curve's last point down to index 1, the x of the
+                    // first point whose y ≥ 1.0f; none → the default 80.
+                    for (int k = c.performanceCurve.getCount() - 1; k >= 1; --k) {
+                        const auto p = c.performanceCurve.getPairAtIndex(k);
+                        if (p.second >= 1.0f) {
+                            c.optimumTemp = p.first;
+                            break;
+                        }
+                    }
+                }
                 else std::printf("WARNING: tyre performance curve %s not found\n", file.c_str());
             }
         }
@@ -317,7 +331,7 @@ void Tyre::reset() {
     status_.feedbackTorque = 0.0f;
     absOverride_ = 1.0f;
     thermal_.reset();
-    // tyreBlanketsOn = true: blankets not ported.
+    tyreBlanketsOn_ = true;
 }
 
 float Tyre::getCorrectedD(float d) const {
@@ -364,8 +378,21 @@ void Tyre::stepThermalModel(float dt) {
     const float slide = std::sqrt(slidingVelocityX_ * slidingVelocityX_ + slidingVelocityY_ * slidingVelocityY_);
     thermalInput_ = slide * (status_.D * status_.load * thermalFrictionK_) * dynamicGrip;
     if (surfaceDef_) thermalInput_ = thermalInput_ * surfaceDef_->gripMod;
-    // _fdtest(thermalInput) > 0 (NaN or infinite): nothing more this step.
-    if (!std::isfinite(thermalInput_)) return;
+    // _fdtest(thermalInput) > 0 (NaN or infinite): no heat flows this step;
+    // the blankets below still run.
+    if (std::isfinite(thermalInput_)) stepThermalFlows(dt);
+    // Tyre::stepTyreBlankets (0x140284f10), with a car and
+    // ksPhysics->allowTyreBlankets: while tyreBlanketsOn (set by reset),
+    // switched off once Car::getSpeed · 3.6f (0x40666666) > 10.0f
+    // (0x41200000); every call (that one too) sets every patch and the core
+    // to min(optimumTemp, blanketTemperature).
+    if (carSpeed_ && physics_->allowTyreBlankets && tyreBlanketsOn_) {
+        if (10.0f < *carSpeed_ * 3.6f) tyreBlanketsOn_ = false;
+        thermal_.setTemperature(optimumTemp_ <= blanketTemperature_ ? optimumTemp_ : blanketTemperature_);
+    }
+}
+
+void Tyre::stepThermalFlows(float dt) {
     // The rolling heat: rollingK, times (ideal / pDyn − 1) · pressureRRGain + 1
     // when pressureDynamic ≥ 0; · angularVelocity · load · 0.001f (0x1404abae0).
     const float pDyn = status_.pressureDynamic;
@@ -381,9 +408,6 @@ void Tyre::stepThermalModel(float dt) {
     // VERSION > 4: the rolling heat goes to the core.
     if (4 < version_) thermal_.addThermalCoreInput(rolling * status_.angularVelocity * status_.load * 0.001f);
     thermal_.step(dt, status_.angularVelocity, status_.camberRAD);
-    // Tyre blankets (stepTyreBlankets 0x140284f10, when
-    // ksPhysics->allowTyreBlankets): not ported — off in the measured runs
-    // (assists.ini TYRE_BLANKETS=0).
 }
 
 void Tyre::setCompound(int index) {
@@ -420,6 +444,7 @@ void Tyre::setCompound(int index) {
     thermalRollingK_ = c.thermalRollingK;
     thermalRollingSurfaceK_ = c.thermalRollingSurfaceK;
     thermal_.patchData = c.thermalPatchData;
+    optimumTemp_ = c.optimumTemp;
     thermal_.performanceCurve = c.performanceCurve;
     thermal_.reset();
 }

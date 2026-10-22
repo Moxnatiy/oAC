@@ -1568,3 +1568,52 @@ Still open, in the order the comparison asks for them:
 
 `Track::step`, `stepWind`, `Car::Car` beyond initCarData (the suspensions'
 construction, the fuel tank body and joint), the components (block D).
+
+## `TractionControl` (0xa8) — ported 2026-10-22
+
+Fields: `isPresent` +0x0, `isActive` +0x1, `slipRatioLimit` +0x4,
+`isInAction` +0x8, `frequency` +0xc, `car` +0x10, `minSpeedMS` +0x18,
+`timeAccumulator` +0x1c, `currentMode` +0x20, `lastValue` +0x24 (purpose not
+established), `valueCurve` +0x28.
+
+**`init(car)`** (0x14028fa40): `timeAccumulator 0`, `currentMode 0`,
+`slipRatioLimit 0.2`, present, active, not in action, `frequency 0.05`; then,
+when the car's `data/electronics.ini` is there, `[TRACTION_CONTROL]`
+`SLIP_RATIO_LIMIT`, `MIN_SPEED_KMH` (→ `Speed::fromKMH`, `· 0.2777778`
+0x3e8e38e4), `CURVE` (non-empty: loaded from the car's data; `currentMode` =
+the last point index whose value equals the limit), `PRESENT`, `ACTIVE`,
+`RATE_HZ` (`frequency = 1 / RATE_HZ` when non-zero). Called in `Car::Car`
+after `buildARBS` and `ABS::init`.
+
+**`step(dt)`** (0x140290200), from the disassembly; in `stepComponents`
+after `Drivetrain::step`, the antiroll bars and `ABS::step`:
+
+```
+if !isPresent: isInAction = isActive = false; return
+if !(|Car::getVelocity()| ≥ minSpeedMS): isInAction = false; timeAccumulator = 0; return
+timeAccumulator += dt
+if timeAccumulator < frequency:
+    if isInAction: acEngine.electronicOverride = 0      (car +0x5e8)
+    return
+timeAccumulator = 0
+if isActive and 1.0f < Car::getSpeed():
+    m = max(0, slipRatio of each driven tyre)
+    if m > slipRatioLimit: acEngine.electronicOverride = 0
+isInAction = electronicOverride != 1.0f
+```
+
+The engine multiplies the gas by `electronicOverride` and resets it to 1
+after its step (`ACEngine`), so a cut lands in the next step.
+
+## Tyre blankets — ported 2026-10-22
+
+`Tyre::stepThermalModel` ends, with a car and
+`PhysicsEngine::allowTyreBlankets`, in `stepTyreBlankets` (0x140284f10):
+while `tyreBlanketsOn` (set by `Tyre::reset`): off once `Car::getSpeed ·
+3.6f > 10.0f`; on every such call `TyreThermalModel::setTemperature(min(
+data.optimumTemp, blanketTemperature))`. It runs whether or not the heat
+flows ran (the finite-input check guards only them). `data.optimumTemp`
+(`initCompounds` 0x140282d60): the performance curve scanned from its last
+point down to index 1, the x of the first point with y ≥ 1.0f; default 80
+(`TyreCompoundDef` ctor, 0x42a00000). `blanketTemperature`: `[ADDITIONAL1]
+BLANKETS_TEMP` (ctor 80).

@@ -65,9 +65,11 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     antirollBars_[1].init(*body_, *suspensions_[2], *suspensions_[3]);
     antirollBars_[0].k = files.suspensions->getFloat("ARB", "FRONT").value_or(0.0f);
     antirollBars_[1].k = files.suspensions->getFloat("ARB", "REAR").value_or(0.0f);
-    // ABS, TC, LapInvalidator init (not ported), then updateBodyMass: with
+    // ABS::init (not ported), TractionControl::init (electronics.ini),
+    // LapInvalidator init (not ported), then updateBodyMass: with
     // lastBodyMassUpdateTime at −1e8 it runs now — the body takes its sprung
     // mass at construction, not after the first second of physics.
+    tractionControl_.init(files.electronics, files.curves);
     updateBodyMass();
     // SetupManager::init, near the end of Car::Car (after updateBodyMass and
     // CarColliderManager::init).
@@ -245,7 +247,21 @@ void Car::step(float dt) {
     stage("antirollBars", false);
     for (auto& arb : antirollBars_) arb.step(dt);
     stage("antirollBars", true);
-    // ABS, TC, … (not ported), CarColliderManager, then:
+    // ABS::step (not ported), then TractionControl::step: its cut lands in
+    // the engine's next step (ACEngine::electronicOverride).
+    stage("tractionControl", false);
+    {
+        TractionControlInputs in;
+        in.velocity = body_->getVelocity();
+        in.speed = speed_;
+        for (int i = 0; i < 4; ++i) {
+            in.driven[i] = tyres_[i]->driven();
+            in.slipRatio[i] = tyres_[i]->status().slipRatio;
+        }
+        tractionControl_.step(dt, in, drivetrain_->acEngine.electronicOverride);
+    }
+    stage("tractionControl", true);
+    // SpeedLimiter (not ported), CarColliderManager, then:
     setupManager_->step();
 }
 

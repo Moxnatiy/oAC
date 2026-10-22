@@ -104,11 +104,16 @@ int main(int argc, char** argv) {
     float clutch = 1.0f;
     // --trace n: the body and the tyres for the first n physics steps.
     int traceSteps = 0;
+    // --blankets: the session allowed tyre blankets (PhysicsEngine::
+    // allowTyreBlankets) — an assumption about the recorded session, not read
+    // from the replay.
+    bool blankets = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--root" && i + 1 < argc) root = argv[++i];
         else if (a == "--clutch" && i + 1 < argc) clutch = std::strtof(argv[++i], nullptr);
         else if (a == "--trace" && i + 1 < argc) traceSteps = std::atoi(argv[++i]);
+        else if (a == "--blankets") blankets = true;
         else if (a == "--car" && i + 1 < argc) carIndex = std::atoi(argv[++i]);
         else if (a == "--frames" && i + 1 < argc) frames = std::atoi(argv[++i]);
         else if (a == "--every" && i + 1 < argc) every = std::atoi(argv[++i]);
@@ -153,6 +158,10 @@ int main(int argc, char** argv) {
                di = carIni(data, "drivetrain.ini"), bi = carIni(data, "brakes.ini"), ei = carIni(data, "engine.ini");
     const auto setupIni = carIni(data, "setup.ini");
     const auto aeroIni = carIni(data, "aero.ini");
+    // electronics.ini: the car's TC as the file sets it (PRESENT / ACTIVE) —
+    // which assists the recorded session ran is not in the replay (the
+    // frame's status bits carry the lights and the DRS, not TC/ABS).
+    const auto electronicsIni = carIni(data, "electronics.ini");
     if (!ci || !si || !ti || !di || !bi || !ei) {
         std::fprintf(stderr, "car data missing\n");
         return 1;
@@ -167,8 +176,10 @@ int main(int argc, char** argv) {
     // rest runs (26 / 32) — not the benchmark session's (not measured).
     engine.ambientTemperature = 26.0f;
     engine.roadTemperature = 32.0f;
+    engine.allowTyreBlankets = blankets;
     physics::Car c(core, engine, track,
-                   {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves, aeroIni ? &*aeroIni : nullptr});
+                   {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves, aeroIni ? &*aeroIni : nullptr,
+                    electronicsIni ? &*electronicsIni : nullptr});
     c.setupManager().carName = rc.model;
     engine.addCar(&c);
     const float steerLock = ci->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
