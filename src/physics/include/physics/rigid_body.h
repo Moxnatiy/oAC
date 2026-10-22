@@ -37,6 +37,11 @@ public:
     core::vec3f worldToLocal(const core::vec3f& p) const;           // dBodyGetPosRelPoint
     core::vec3f getPointVelocity(const core::vec3f& worldP) const;  // dBodyGetPointVel
     core::vec3f getAngularVelocity() const;                         // dBodyGetAngularVel
+    core::vec3f worldToLocalNormal(const core::vec3f& v) const;     // 0x1402ceb70: dBodyVectorFromWorld
+    // 0x1402ce520: worldToLocalNormal(getVelocity()) through the vtable
+    // (+0x78, then +0x68).
+    core::vec3f getLocalVelocity() const;
+    void addLocalForce(const core::vec3f& f);                       // 0x1402cdf80: dBodyAddRelForceAtRelPos(f, 0)
     void addForceAtPos(const core::vec3f& f, const core::vec3f& p); // dBodyAddForceAtPos
     void addTorque(const core::vec3f& t);                           // dBodyAddTorque
 

@@ -120,6 +120,11 @@ public:
     const core::vec3f& contactPoint() const { return contactPoint_; }
     const core::vec3f& contactNormal() const { return contactNormal_; }
     const core::vec3f& roadHeading() const { return roadHeading_; }
+    // Tyre::unmodifiedContactPoint: the ray's hit point, written in
+    // Tyre::step (0x140283800) only on contact with M22 > 0.35, before the
+    // normal's correction and the surface's sine; (0,0,0) from the ctor.
+    // Read by Car::getGroundWindVector (0x140270c00).
+    const core::vec3f& unmodifiedContactPoint() const { return unmodifiedContactPoint_; }
 
 private:
     void addGroundContact(const core::vec3f& contact, const core::vec3f& n);                  // 0x14027d980
@@ -151,6 +156,7 @@ private:
     TyreStatus status_;
     core::mat44f worldRotation_;
     core::vec3f worldPosition_, contactPoint_, contactNormal_, roadRight_, roadHeading_;
+    core::vec3f unmodifiedContactPoint_{};
     float absOverride_ = 1.0f, aiMult_ = 1.0f, localMX_ = 0, oldAngularVelocity_ = 0;
     float slidingVelocityX_ = 0, slidingVelocityY_ = 0, roadVelocityX_ = 0, totalHubVelocity_ = 0;
     float brakeTorque_ = 0, handBrakeTorque_ = 0, electricTorque_ = 0;

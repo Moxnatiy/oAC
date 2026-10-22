@@ -1,6 +1,7 @@
 #include "physics/car.h"
 
 #include <cmath>
+#include <cstdio>
 
 namespace oac::physics {
 
@@ -35,6 +36,20 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
         const bool rear = i >= 2;
         const bool driven = (traction == "RWD" && rear) || (traction == "FWD" && !rear) || traction == "AWD";
         tyres_[i] = std::make_unique<Tyre>(*suspensions_[i], track, *files.tyres, i, driven, engine, files.curves);
+    }
+    // initHeaveSprings (not ported), Car::initAeroMap (0x140272a80) →
+    // AeroMap::init with aero.ini.
+    aeroCar_.body = body_.get();
+    aeroCar_.engine = &engine_;
+    aeroCar_.damageZoneLevel = damageZoneLevel_;
+    for (int i = 0; i < 4; ++i) {
+        aeroCar_.tyres[i] = tyres_[i].get();
+        aeroCar_.suspensions[i] = suspensions_[i].get();
+    }
+    if (files.aero) {
+        aero_.init(aeroCar_, *files.aero, files.curves);
+    } else {
+        std::fprintf(stderr, "car: no aero.ini — the aero is not built\n");
     }
     // Drivetrain::init (Engine::init inside), after Tyre::init and the
     // steering (Car::Car's order, docs/functions/ksPhysicsAC.md).
@@ -163,6 +178,13 @@ void Car::step(float dt) {
     }
     // fuelTankJoint->setERPCFM(erp, -1): only the ERP (cfm <= 0 is skipped).
     if (0.0f < erp) dJointSetFixedParam(fuelTankJoint_, dParamERP, erp);
+    // pollControls, the lights, the black flag: not ported. Then
+    // Car::updateAirPressure (0x140276ae0): PhysicsEngine::getAirDensity,
+    // scaled by the other cars' slip streams when slipStreamEffectGain > 0.
+    // With one car the loop skips its own stream and the result is
+    // (ρ − 1·ρ)·k + 1·ρ = ρ bit for bit, so only ρ is ported.
+    aero_.airDensity = engine_.getAirDensity();
+    // Fuel consumption: not ported.
     updateBodyMass();
     // Car::step 7a (0x140276250): (steerLock · controls.steer) / steerRatio,
     // a DIVSS; _fdtest > 0 (infinite or NaN) gives 0.
@@ -208,8 +230,11 @@ void Car::step(float dt) {
     stage("tyres", false);
     for (auto& ty : tyres_) ty->step(dt);
     stage("tyres", true);
-    // HeaveSpring, DRS, AeroMap, Kers, ERS (not ported), then
-    // SteeringSystem::step — the front steer links reseated every step.
+    // HeaveSpring, DRS (not ported), AeroMap::step, Kers, ERS (not ported),
+    // then SteeringSystem::step — the front steer links reseated every step.
+    stage("aero", false);
+    aero_.step(dt);
+    stage("aero", true);
     stage("steering", false);
     steering_.step(finalSteerAngleSignal_, *suspensions_[0], *suspensions_[1]);
     stage("steering", true);

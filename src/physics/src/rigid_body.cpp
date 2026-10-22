@@ -152,6 +152,16 @@ void RigidBody::addLocalForceAtLocalPos(const core::vec3f& f, const core::vec3f&
 
 void RigidBody::addLocalTorque(const core::vec3f& t) { dBodyAddRelTorque(id_, t.x, t.y, t.z); }
 
+core::vec3f RigidBody::worldToLocalNormal(const core::vec3f& v) const {
+    dVector3 r = {0, 0, 0, 0};
+    dBodyVectorFromWorld(id_, v.x, v.y, v.z, r);
+    return {r[0], r[1], r[2]};
+}
+
+core::vec3f RigidBody::getLocalVelocity() const { return worldToLocalNormal(getVelocity()); }
+
+void RigidBody::addLocalForce(const core::vec3f& f) { dBodyAddRelForceAtRelPos(id_, f.x, f.y, f.z, 0.0f, 0.0f, 0.0f); }
+
 void RigidBody::setEnabled(bool enabled) {
     if (enabled) {
         dBodyEnable(id_);

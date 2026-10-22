@@ -505,6 +505,7 @@ void Tyre::step(float dt) {
     const RayHit hit = track_.rayCast({worldPosition_.x, worldPosition_.y + 2.0f, worldPosition_.z}, {0.0f, -1.0f, 0.0f}, 3.0f);
     if (hit.hasContact && 0.35f < worldRotation_.M22) {
         contact = true;
+        unmodifiedContactPoint_ = hit.pos; // Tyre::step (0x140283800): the hit point as it comes
         core::vec3f n = hit.normal;
         const core::vec3f up{worldRotation_.M21, worldRotation_.M22, worldRotation_.M23};
         const float cosA = n.y * up.y + n.x * up.x + n.z * up.z;

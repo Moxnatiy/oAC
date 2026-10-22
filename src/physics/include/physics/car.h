@@ -10,11 +10,14 @@
 // bars (physics/antiroll_bar.h). Placing the car: forceRotation and
 // forcePosition.
 //
-// Not reversed yet, so absent: AWD, gear changes, heave springs, aero,
-// steering, the controls provider (CarControls is set by the caller),
+// The aerodynamics: AeroMap and its wings (physics/aero.h).
+//
+// Not reversed yet, so absent: AWD, gear changes, heave springs, DRS, the
+// dynamic wing controllers, the controls provider (CarControls is set by the caller),
 // electronics, the thermal model's heat flows, the fuel consumption.
 
 #include "config/ini.h"
+#include "physics/aero.h"
 #include "physics/antiroll_bar.h"
 #include "physics/brakes.h"
 #include "physics/car_body.h"
@@ -40,6 +43,7 @@ struct CarFiles {
     const config::Ini* setup;        // setup.ini, or null when the car has none
     const config::Ini* engine;       // engine.ini
     CurveReader curves;              // the car's .lut files (data.acd or data/)
+    const config::Ini* aero = nullptr; // aero.ini
 };
 
 // The driver's inputs the ported components read (Car::controls; acs.pdb
@@ -113,6 +117,10 @@ private:
     std::unique_ptr<Drivetrain> drivetrain_;
     AntirollBar antirollBars_[2]; // Car::antirollBars: front (hubs 0, 1), rear (2, 3)
     SteeringSystem steering_;
+    // Car::damageZoneLevel (+0x3de0, float[5]): damage is not ported, so 0.
+    float damageZoneLevel_[5] = {};
+    AeroCar aeroCar_;
+    AeroMap aero_; // Car::aeroMap
     // [CONTROLS] STEER_LOCK, STEER_RATIO (Car::initCarData; Car 0x174,
     // 0x178) and Car::step's finalSteerAngleSignal (0x8).
     float steerLock_ = 0.0f, steerRatio_ = 0.0f, finalSteerAngleSignal_ = 0.0f;

@@ -165,6 +165,7 @@ int main(int argc, char** argv) {
     const auto ci = carIni(data, "car.ini"), si = carIni(data, "suspensions.ini"), ti = carIni(data, "tyres.ini"),
                di = carIni(data, "drivetrain.ini"), bi = carIni(data, "brakes.ini"), ei = carIni(data, "engine.ini");
     const auto setupIni = carIni(data, "setup.ini");
+    const auto aeroIni = carIni(data, "aero.ini");
     if (!ci || !si || !ti || !di || !bi || !ei) {
         std::fprintf(stderr, "car data missing\n");
         return 1;
@@ -194,7 +195,8 @@ int main(int argc, char** argv) {
         };
     }
     physics::Car c(core, engine, trackSurfaces,
-                   {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves});
+                   {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves,
+                    aeroIni ? &*aeroIni : nullptr});
     c.setupManager().carName = car;
     // The inputs, measured on the original at rest in the pits: brake = 1,
     // gas = clutch = steer = 0 on every step of both rest runs (the physics

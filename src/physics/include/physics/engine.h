@@ -4,6 +4,7 @@
 // the order of one physics step. Track, wind and the car's internals are
 // later blocks; their places in the order are fixed here.
 
+#include "core/math.h"
 #include "physics/core.h"
 
 #include <cstdint>
@@ -47,6 +48,14 @@ public:
     // PhysicsEngine::getAirDensity (0x140263a60): 1.2922f (0x1404f5edc) −
     // 0.0041f (0x1404f5ec8) · ambientTemperature.
     float getAirDensity() const { return 1.2922f - ambientTemperature * 0.0041f; }
+    // PhysicsEngine::mechanicalDamageRate (+0x108): 1.0 from the ctor
+    // (0x140262430); who changes it later is not read.
+    float mechanicalDamageRate = 1.0f;
+    // Wind::vector (PhysicsEngine::wind +0x158): (0,0,0) from the ctor;
+    // written only by setWind (0x1402645a0, prints "Setting wind") and
+    // stepWind (from 0.01 km/h up). The measured sessions print no
+    // "Setting wind", so it stays zero; setWind/stepWind are not ported.
+    core::vec3f windVector{};
 
     double physicsTime() const { return physicsTime_; }
     double gameTime() const { return gameTime_; }

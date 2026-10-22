@@ -1278,6 +1278,138 @@ Not read yet: the exact physics step at which these land (they are queued
 from the UI thread while the session loads), the read-only ("fixed setup")
 path, `SetupScreen::loadSetupAbsolutePath`.
 
+## `AeroMap` (0x70) and `Wing` (0x310) — aero.ini
+
+Ported in `src/physics/src/aero.cpp`; decompilations in
+`ghidra_projects/decomp/aero/`. Layouts (acs.pdb): `AeroMap` —
+`referenceArea` 0x0, `CD` 0x4, `CL` 0x8, `frontShare` 0xc, `CDX` 0x10, `CDY`
+0x14, `CDA` 0x18, `carBody` 0x20, `dynamicCD` 0x28, `dynamicCL` 0x2c,
+`airDensity` 0x30, `wings` 0x38 (vector<Wing>), `frontApplicationPoint` 0x50,
+`rearApplicationPoint` 0x5c, `car` 0x68. `Wing` — `data` (`WingData`, 0x250:
+`name` 0x0, `chord` 0x20, `span` 0x24, `position` 0x28, `lutAOA_CL` 0x38,
+`lutAOA_CD` 0xb8, `lutGH_CL` 0x138, `lutGH_CD` 0x1b8, `clGain` 0x238, `cdGain`
+0x23c, `hasController` 0x240, `yawGain` 0x244, `area` 0x248, `isVertical`
+0x24c), `status` (`WingState`, 0x44: `aoa` 0, `cd` 4, `cl` 8, `angle` 0xc,
+`inputAngle` 0x10, `groundHeight` 0x14, `frontShare` 0x18, `dragKG` 0x1c,
+`liftKG` 0x20, `angleMult` 0x24, `groundEffectLift` 0x28, `groundEffectDrag`
+0x2c, `yawAngle` 0x30, `isVertical` 0x34, `liftVector` 0x38) at 0x250,
+`dynamicControllers` 0x298, `car` 0x2b0, `engineer` (`RaceEngineer`) 0x2b8,
+`damageCL[5]` 0x2d0, `damageCD[5]` 0x2e4, `hasDamage` 0x2f8, `overrideStatus`
+(`WingOverrideDef`: `overrideAngle`, `isActive`) 0x2fc, `SPEED_DAMAGE_COEFF`
+0x304, `SURFACE_DAMAGE_COEFF` 0x308.
+
+**Construction.** `Car::initAeroMap` (0x140272a80), after `initHeaveSprings`:
+`AeroMap::init(car, frontBase, rearBase, carDataPath)` (0x1402b5ca0) — the two
+base positions (suspensions 0 and 2, x = y = 0) are **not stored** (no write
+to +0x50/+0x5c in the disassembly); the application points stay (0,0,0)
+from Car's ctor. Defaults: area 1, CD = CL = CDX = CDY = 0, frontShare 0.5
+(0x3f000000), CDA 0.1 (0x3dcccccd), airDensity 1.221 (0x3f9c49ba). Then
+`loadINI` (0x1402b5d50) on `aero.ini`:
+1. `[SLIPSTREAM]` (if present): `EFFECT_GAIN_MULT`, `SPEED_FACTOR_MULT` →
+   `car->slipStream` (not ported).
+2. `Wing(car, ini, i, false)` while `[WING_i]` exists (i from 0), then
+   `Wing(car, ini, i, true)` while `[FIN_i]`.
+3. No wings: `[DATA]` must exist (else `ERROR: aero.ini does not contain
+   WINGS nor DATA in …` and `ksGenerateCrash`) — `REFERENCE_AREA`, `CD`, `CL`,
+   `FRONT_SHARE`, `CDX`, `CDY`. Wings **and** `[DATA]`: `…contains DATA with
+   WINGS, which is redundant.` and a crash.
+4. `[DYNAMIC_CONTROLLER_i]` while it exists: `WING` (int) < wing count → a
+   `DynamicWingController(car, ini, section)` pushed on that wing and its
+   `hasController = true`; else `ERROR: DYNAMIC CONTROLLER %S WING OUT OF
+   RANGE %u`. (Not ported.)
+
+`Wing::Wing` (0x1402b1340): section `WING_<n>` or `FIN_<n>` (`isVertical`).
+`NAME`, `CHORD`, `SPAN` → `area = chord · span`, `POSITION` (getVector3),
+`LUT_AOA_CL`, `LUT_AOA_CD` (`Curve::load` of `content/cars/<car>/data/` +
+name through `Car::getConfigPath` — `data_<configName>/` when a config is
+set), `LUT_GH_CL`, `LUT_GH_CD` — **loaded only when `Path::fileExists`**
+(0x1402305e0: `FolderEncrypter::fileExists` 0x14023c390 on `data.acd` —
+walks the entries, exact case-sensitive wide-string compare — else an
+`ifstream` open; an empty key names the folder and loads nothing), `CD_GAIN`,
+`CL_GAIN`, `ANGLE` → `status.angle` and `inputAngle`, `status.frontShare =
+RaceEngineer::getPointFrontShare(position)`. `[HEADER] VERSION > 1`:
+`ZONE_<FRONT|REAR|LEFT|RIGHT>_CD` → `damageCD[i]`, `_CL` → `damageCL[i]` (the
+loop runs 4 times though a CENTER name is built and the arrays have 5),
+`hasDamage = true`. `VERSION > 2`: `YAW_CL_GAIN` → `yawGain`. Ctor defaults:
+`status` zero but `angleMult` 1; `SPEED_DAMAGE_COEFF` = `SURFACE_DAMAGE_COEFF`
+= 300.
+
+Over the install (178 aero.ini): every one has wings and none `[DATA]`;
+VERSION 2 ×108, 3 ×70; 113 name a GH table, 73 `YAW_CL_GAIN`, 67 have
+dynamic controllers, 14 fins.
+
+**Every step.** `Car::step` 4 → `Car::updateAirPressure` (0x140276ae0):
+`ρ = PhysicsEngine::getAirDensity()` (1.2922 − 0.0041·T); when
+`slipStreamEffectGain > 0` every other car's `SlipStream::getSlipEffect` at
+this body's position gives `m = min(clamp(1 − effect·gain, 0, 1))`, and
+`ρ = (ρ − m·ρ)·(0.75 / gain) + m·ρ`; with no other car m = 1 and ρ is
+unchanged bit for bit. Then `aeroMap.airDensity = ρ`.
+
+`stepComponents` → `AeroMap::step(dt)` (0x1402b7150), after `DRS::step`:
+without wings `addDrag(v)`, `addLift(v)` with `v = body->getLocalVelocity()`
+(IRigidBody +0xb8 = `worldToLocalNormal(getVelocity())`); then every
+`Wing::step(dt)`.
+
+`Wing::step` (0x1402b2bc0):
+1. `stepDynamicControllers(dt)` unless `overrideStatus.isActive` (0x1402b2dd0:
+   for each controller `step`, then `inputAngle` combined `+`/`·` with its
+   `outputAngle` per `combinatorMode`, clamped to `[downLimit, upLimit]`;
+   `status.angle` = the result — only when there are controllers).
+2. `v = body->getLocalPointVelocity(position)` (+0x100, `dBodyGetRelPointVel`:
+   the **world** velocity of the local point) `+ Car::getGroundWindVector()`,
+   then `body->worldToLocalNormal(v)` (+0x68, `dBodyVectorFromWorld`).
+3. `status.groundHeight = RaceEngineer::getPointGroundHeight(
+   body->localToWorld(position))` (+0x50, `dBodyGetRelPointPos`).
+4. The override's angle replaces `status.angle` for the step (restored at
+   the end).
+5. `v.z == 0`: aoa, cd, yawAngle, cl = 0, no force. Else `r = 1/v.z`, `aoa =
+   atanf(r·v.y)·57.29578` (0x42652ee1), `yawAngle = atanf(r·v.x)·57.29578`,
+   `addDrag(v)`, `addLift(v)`.
+
+`Wing::addDrag(v)` (0x1402b2420): `a` = yawAngle for a fin, else aoa; `v² =
+x²+y²+z²`; `n = v / |v|` (one reciprocal); `cd = lutAOA_CD(angleMult·angle + a)
+· cdGain`; with `hasDamage` and `mechanicalDamageRate > 0`: `m = max_i
+300·damageCD[i]·((1/300)·damageZoneLevel[i])²` (the square by the CRT's
+integer-power loop, `1·(s·s)`), `cd = (clamp(m, 0, 1) + 1)·cd`; a GH table:
+`groundEffectDrag = lutGH_CD(groundHeight)`, `cd ·= it`. `F = v²·cd·ρ·area·0.5`,
+`dragKG = F·0.10197838` (0x3dd0da0b); `v² ≠ 0` → `addLocalForceAtLocalPos(n·(−F),
+position)` (+0xf0).
+
+`Wing::addLift(v)` (0x1402b2730): `a` as above; `v² = q² + z²` with q = x for
+a fin, y for a wing; `cl = lutAOA_CL(angleMult·angle + a)·clGain`, 0 when `z <
+0`; `yawGain ≠ 0` on a wing: `cl ·= clamp(sinf(|yaw|·0.017453) ·yawGain + 1,
+0, 1)` (0x3c8ef998); GH table: `groundEffectLift`, `cl ·= it`; damage: `m`
+over damageCL, a wing with `cl > 0` → `cl = (1 − clamp(m,0,1))·cl` (m > 1 →
+`(1−1)·cl`), a fin → `(1 − clamp(m,0,1))·cl` whatever the sign. `L =
+v²·cl·ρ·area·0.5`, `liftKG = L·0.10197838`; `v² ≠ 0` → the unit air direction
+crossed with the span axis, the products by 0 kept (wing: `(y·0 − z·0, z −
+x·0, x·0 − y)`; fin: `(y·0 − z, z·0 − x·0, x − y·0)`), times `−L` →
+`status.liftVector`, `addLocalForceAtLocalPos(liftVector, position)`.
+
+`AeroMap::addDrag(v)` (0x1402b5860, no wings): `v² ≠ 0`; `n = v/|v|` (|v| summed
+y²+x²+z²); `dynamicCD = |n.x|·CD·CDX + CD + |n.y|·CD·CDY`; `addLocalForce(n ·
+−(dynamicCD·v²·ρ·referenceArea·0.5))` (+0xd8); then `w = getAngularVelocity()`
+(+0xa8, world), `w² ≠ 0` → `addLocalTorque(ŵ · (−w²) · CDA)` (+0xe0).
+`AeroMap::addLift(v)` (0x1402b5a90): `L = z²·CL·ρ·referenceArea·0.5`; `z² ≠ 0`
+→ `(0, −L·frontShare, 0)` at `frontApplicationPoint` and `(0,
+−(1−frontShare)·L, 0)` at `rearApplicationPoint` (+0xf0) — both (0,0,0).
+
+Helpers: `Car::getGroundWindVector` (0x140270c00) — the plane of tyres 0–2's
+`unmodifiedContactPoint` (the ray's hit point, written by `Tyre::step` only
+on contact with `M22 > 0.35`), `(wind − (wind·n)·n)·0.44` (0x3ee147ae);
+`PhysicsEngine::wind.vector` is (0,0,0) from the ctor (0x140262430) and
+written only by `setWind` (0x1402645a0, which prints `Setting wind`) and
+`stepWind` (0x140265380, from 0.01 km/h). `RaceEngineer::getPointGroundHeight`
+(0x14027c550): planes (tyres 0,1,2) and (0,1,3) of `contactPoint`; each
+`h = −((p·n + d) / (n·(0,−1,0)))·(−1) + p.y` (0 when the plane is
+vertical); the result `((p.y − h₂) + (p.y − h₁))·0.5`.
+`RaceEngineer::getPointFrontShare` (0x14027c4d0): `1 − (p.z − f.z)/(r.z − f.z)`
+with suspensions 0 and 2's `getBasePosition` (ISuspension +0x50).
+`plane4f::plane4f(p1, p2, p3)` (0x140117ed0): `n = (p3−p1)×(p2−p1)`, `l² =
+n.y²+n.x²+n.z²`; `l² ≤ 0` → n = 0, d = 0; else `n ·= 1/√l²`, `d = −(n.y·p1.y +
+n.x·p1.x + n.z·p1.z)`. `PhysicsEngine::mechanicalDamageRate` is 1.0 from the
+ctor.
+
 ## Not read yet (block D continues)
 
 Read since (above): `addTyreForcesV10`, `SCTM`, `updateAngularSpeed`,
@@ -1314,6 +1446,8 @@ Still open, in the order the comparison asks for them:
   `SplineLocator::reset`, `setDamageLevel`, `resetSuspensionDamageLevel`;
   what runs between the two `goToSpawnPosition PIT` calls and for how many
   steps (docs/research/03-car-at-rest.md, sixth pass);
+* `DynamicWingController` (67 cars), `SlipStream`, `DRS`, the damage
+  zones' levels (`Car::damageZoneLevel`);
 * the anti-roll bars' `DynamicController` (`ctrl_arb_*.ini`) and setup
   items; heave springs; the tyre's normal rotation when `cosA <= 0.96`;
   the wear curve; the surface's damping force on the body.

@@ -24,6 +24,42 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Seventeenth pass (2026-10-22): the aero — ten steps bit for bit; the CRT
+
+**Step 1.** acs.exe's own `dWorldStep` on our world before step 1
+(`rest_probe --world-case … --world-step 1`, the oracle's op 3): identical bit
+for bit. So the 1-ulp `velocity` x/z of step 1 came from a force our step
+did not apply. At step 0 the car is still (aero is zero at zero airspeed); at
+step 1 it moves at ~0.004 m/s, and a drag of ~1e-5 N is enough to move a
+horizontal velocity that small by an ulp, while the larger vertical one does
+not move — the pattern seen. `AeroMap`/`Wing` were not ported: they are now,
+whole (docs/functions/ksPhysicsAC.md, "AeroMap and Wing"), with
+`Car::updateAirPressure`, `Tyre::unmodifiedContactPoint` and the wind vector.
+
+**Result.** The respawn's steps **0–9 match the original bit for bit** on
+every channel we publish. The first divergence is **step 10**, the first step
+with the rear tyres on the ground (wheel loads 757 and 755 N): the rear
+wheels' `wheelAngularSpeed` and `wheelSlip` (~20 ulp), `velocity` z by an ulp.
+
+**The C runtime is not the same.** The tyre path calls `atanf`, `asinf`,
+`sinf`, `cosf`, `powf` (and the wings `atanf`). `tools/crt_probe` compares
+them: `crt_probe.exe` runs in the bottle with `msvcr120.dll` loaded by name,
+as acs.exe's import resolves there, on 100 000 inputs per function from
+`crt_cmp gen`; `crt_cmp cmp` compares with Apple's libm. **The bottle's
+msvcr120.dll is Wine's builtin** (`C:\windows\system32\msvcr120.dll`,
+"Wine builtin DLL"; the game ships no native copy; CrossOver 26.3), not
+Microsoft's. Against Apple's libm: `sqrtf`, `fmodf`, `floorf`, `ceilf` and
+their double forms identical; every transcendental function differs by
+**1 ulp** on 0.1–13 % of inputs (`atan2f` 13 %, `acosf` 8 %, `tanf` 7.5 %,
+`asinf` 6.8 %, `atanf` 2.5 %, `sinf` 1.9 %, `powf` 0.6 %; double `tan` up to
+3 ulp). Not yet shown: that step 10's divergence starts at one of these calls
+(the inputs of that step are not captured yet).
+
+What the measured original computes with is therefore Wine's math, not
+Microsoft's MSVCR120 — the instrument's own limit (rule 13): on Windows the
+same acs.exe would compute other last bits. Which of the two is the
+reference is the maintainer's decision.
+
 ## Sixteenth pass (2026-10-22): the original's own world — step 0 bit for bit
 
 **The instrument.** `tools/ac_world_dump` (Windows, `build.sh`; allowed by
