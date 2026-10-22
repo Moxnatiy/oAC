@@ -3,12 +3,32 @@
 #include "config/ini.h"
 #include "vfs/car_data.h"
 
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <vector>
 
 namespace oac::app {
+
+namespace {
+
+std::optional<config::Ini> readCarIni(const vfs::CarData& data, const char* name) {
+    const auto b = data.read(name);
+    if (!b) return std::nullopt;
+    return config::Ini::parse(std::string(b->begin(), b->end()), name);
+}
+
+// The replay's pose (ReplayRecorder::getPhysicsState 0x14015d850):
+// createFromEuler of the frame's worldOrientation / worldTranslation; the
+// blend between frames and createFromEulerSafe's clamp are not ported.
+core::mat44f replayWorld(const replay::ReplayFrameV15& f) {
+    const core::vec3f e{replay::halfToFloat(f.worldOrientation[0]), replay::halfToFloat(f.worldOrientation[1]),
+                        replay::halfToFloat(f.worldOrientation[2])};
+    return replay::fromEuler(e, f.worldTranslation);
+}
+
+} // namespace
 
 std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root, const std::filesystem::path& acr,
                                                int frame, const std::filesystem::path& onboardIni,
@@ -20,41 +40,48 @@ std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root
         *error = acr.string() + ": " + parsed.error;
         return std::nullopt;
     }
-    BenchmarkView v{std::move(*parsed.replay), {}};
+    BenchmarkView v{std::move(*parsed.replay), {}, {}};
     if (v.replay.cars.empty() || frame < 0 || static_cast<std::size_t>(frame) >= v.replay.cars[0].frames.size()) {
         *error = "no such car 0 frame";
         return std::nullopt;
     }
-    const replay::Car& car = v.replay.cars[0];
+
+    // Every car's car.ini and lods.ini, and its body matrix at the frame.
+    struct CarSetup {
+        std::optional<config::Ini> car, lods;
+        core::mat44f body;
+    };
+    std::vector<CarSetup> setups;
+    for (const replay::Car& c : v.replay.cars) {
+        const auto data = vfs::CarData::open(root / "content" / "cars" / c.model, dlcKeys);
+        CarSetup s{readCarIni(data, "car.ini"), readCarIni(data, "lods.ini"), {}};
+        if (!s.car || !s.lods) {
+            *error = "no car.ini / lods.ini for " + c.model;
+            return std::nullopt;
+        }
+        if (static_cast<std::size_t>(frame) >= c.frames.size()) {
+            *error = c.model + ": no such frame";
+            return std::nullopt;
+        }
+        // CarAvatar::makeBodyMatrix (0x1400d8ec0) with [BASIC] GRAPHICS_OFFSET
+        // and GRAPHICS_PITCH_ROTATION (degrees · 0.017453292, initCommon).
+        s.body = gfx::makeBodyMatrix(replayWorld(c.frames[static_cast<std::size_t>(frame)]),
+                                     s.car->getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{}),
+                                     s.car->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453292f);
+        setups.push_back(std::move(s));
+    }
+
     // Sim::getFocusedCarIndex: car 0 is assumed focused — which car the
     // benchmark focuses is not read (the original's screenshot names
     // mercedes_sls_gt3, car 0's model).
-    const auto data = vfs::CarData::open(root / "content" / "cars" / car.model, dlcKeys);
-    const auto bytesIni = data.read("car.ini");
-    if (!bytesIni) {
-        *error = "no car.ini for " + car.model;
-        return std::nullopt;
-    }
-    const config::Ini carIni = config::Ini::parse(std::string(bytesIni->begin(), bytesIni->end()), "car.ini");
-    const config::Ini* ini = &carIni;
-    if (ini->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) != 0.0f) {
-        *error = "GRAPHICS_PITCH_ROTATION is not ported";
-        return std::nullopt;
-    }
+    const config::Ini& car0 = *setups[0].car;
     gfx::OnBoardInputs in;
-    // The replay's pose (ReplayRecorder::getPhysicsState 0x14015d850):
-    // createFromEuler of the frame's worldOrientation / worldTranslation; the
-    // blend between frames and createFromEulerSafe's clamp are not ported.
-    const replay::ReplayFrameV15& f = car.frames[static_cast<std::size_t>(frame)];
-    const core::vec3f e{replay::halfToFloat(f.worldOrientation[0]), replay::halfToFloat(f.worldOrientation[1]),
-                        replay::halfToFloat(f.worldOrientation[2])};
-    const core::mat44f world = replay::fromEuler(e, f.worldTranslation);
-    in.bodyMatrix = gfx::makeBodyMatrix(world, ini->getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{}));
-    in.driverEyesPosition = ini->getVector3("GRAPHICS", "DRIVEREYES").value_or(core::vec3f{});
+    in.bodyMatrix = setups[0].body;
+    in.driverEyesPosition = car0.getVector3("GRAPHICS", "DRIVEREYES").value_or(core::vec3f{});
     // ON_BOARD_PITCH_ANGLE in degrees · 0.017453292 (0x3c8ef998). The
     // user's cfg/cars/<car>/view.ini can override it and DRIVEREYES — absent
     // in the measured bottle.
-    in.pitchRad = ini->getFloat("GRAPHICS", "ON_BOARD_PITCH_ANGLE").value_or(0.0f) * 0.017453292f;
+    in.pitchRad = car0.getFloat("GRAPHICS", "ON_BOARD_PITCH_ANGLE").value_or(0.0f) * 0.017453292f;
     if (!onboardIni.empty()) {
         if (const auto ob = config::Ini::load(onboardIni.string())) {
             const float fov = ob->getFloat("MODE", "FOV").value_or(0.0f);
@@ -63,8 +90,39 @@ std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root
         }
     }
     v.camera = gfx::onBoardCamera(in);
-    std::printf("benchmark: car 0 %s frame %d, eyes at %.3f %.3f %.3f, fov %.1f, pitch %.4f rad\n", car.model.c_str(), frame,
-                v.camera.matrix.M41, v.camera.matrix.M42, v.camera.matrix.M43, in.fov, in.pitchRad);
+    std::printf("benchmark: car 0 %s frame %d, eyes at %.3f %.3f %.3f, fov %.1f, pitch %.4f rad\n",
+                v.replay.cars[0].model.c_str(), frame, v.camera.matrix.M41, v.camera.matrix.M42, v.camera.matrix.M43, in.fov,
+                in.pitchRad);
+
+    // CarLodManager::updateLodVisibility (0x1400e5810): d' = |camera −
+    // bodyMatrix translation| · fov · 0.016666668 (0x3c888889) /
+    // lodDistDivisor (1.0, 0x141516e80; · 10 for the track camera, eTrack);
+    // the LOD with IN ≤ d' < OUT is shown. d' > [COCKPIT_HR]
+    // DISTANCE_SWITCH (CarLodManager ctor) shows COCKPIT_LR / STEER_LR
+    // instead of the HR nodes. lods.ini read as the ctor reads it: LOD_0,
+    // LOD_1, … FILE / IN / OUT.
+    for (std::size_t i = 0; i < setups.size(); ++i) {
+        const core::mat44f& b = setups[i].body;
+        const float dx = v.camera.matrix.M41 - b.M41, dy = v.camera.matrix.M42 - b.M42, dz = v.camera.matrix.M43 - b.M43;
+        const float sq = dy * dy + dx * dx + dz * dz;
+        const float dist = sq != 0.0f ? std::sqrt(sq) : 0.0f;
+        const float d = (dist * v.camera.fov * 0.016666668f) / 1.0f;
+        const config::Ini& lods = *setups[i].lods;
+        const float hrSwitch = lods.getFloat("COCKPIT_HR", "DISTANCE_SWITCH").value_or(0.0f);
+        for (int n = 0; lods.hasSection("LOD_" + std::to_string(n)); ++n) {
+            const std::string s = "LOD_" + std::to_string(n);
+            const float lo = lods.getFloat(s, "IN").value_or(0.0f), hi = lods.getFloat(s, "OUT").value_or(0.0f);
+            if (d < lo || hi <= d) continue;
+            BenchmarkCar bc;
+            bc.kn5 = "content/cars/" + v.replay.cars[i].model + "/" + lods.getString(s, "FILE");
+            bc.bodyMatrix = b;
+            bc.lodDistance = d;
+            if (hrSwitch <= d && d != hrSwitch) bc.hidden = {"COCKPIT_HR", "STEER_HR"};
+            else bc.hidden = {"COCKPIT_LR", "STEER_LR"};
+            std::printf("benchmark: car %2zu %-20s d' %8.2f -> %s\n", i, v.replay.cars[i].model.c_str(), d, bc.kn5.c_str());
+            v.cars.push_back(std::move(bc));
+        }
+    }
     return v;
 }
 

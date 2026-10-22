@@ -153,7 +153,9 @@ int main(int argc, char** argv) {
         }
         const auto file = loadKn5(trackDir / models->getString(section, "FILE"), dlcKeys);
         if (!file) return 1;
-        model::flattenKn5(*file, core::mat44f{}, geometry, stats);
+        model::FlattenOptions trackOptions;
+        trackOptions.skipAlphaBlended = bench.has_value();
+        model::flattenKn5(*file, core::mat44f{}, geometry, stats, trackOptions);
         // AC_PIT_0 is where the debug view puts the car — the engine's spawn
         // rule is not reversed (log.txt even says "NO POSITION DATA FOUND").
         if (!haveSpawn) haveSpawn = model::findNodeWorld(*file, "AC_PIT_0", spawn);
@@ -161,8 +163,21 @@ int main(int argc, char** argv) {
 
     // The car: content/cars/<model>/<model>.kn5 — the path log.txt shows the
     // original loading first for the car.
-    // (The benchmark view draws the track only so far.)
-    if (!bench) {
+    if (bench) {
+        // Every replay car's LOD kn5 under its body matrix (CarLodManager::
+        // loadLod 0x1400e4370 hangs it under CarAvatar::bodyTransform). The
+        // wheels and suspensions stay where the kn5 puts them — the replay's
+        // suspension/tyre transforms are not applied yet; the driver
+        // (driver.kn5) is not drawn.
+        for (const auto& c : bench->cars) {
+            const auto file = loadKn5(opt.root / c.kn5, dlcKeys);
+            if (!file) return 1;
+            model::FlattenOptions carOptions;
+            carOptions.hidden = &c.hidden;
+            carOptions.skipAlphaBlended = true;
+            model::flattenKn5(*file, c.bodyMatrix, geometry, stats, carOptions);
+        }
+    } else {
         const auto carFile = loadKn5(opt.root / "content" / "cars" / car / (car + ".kn5"), dlcKeys);
         if (!carFile) return 1;
         model::flattenKn5(*carFile, spawn, geometry, stats);

@@ -13,9 +13,18 @@
 
 namespace oac::app {
 
+// One car as CarLodManager::updateLodVisibility (0x1400e5810) would show it.
+struct BenchmarkCar {
+    std::string kn5;            // content/cars/<model>/<lods.ini LOD_n FILE>
+    core::mat44f bodyMatrix;    // CarAvatar::bodyMatrix; the LOD kn5 hangs under bodyTransform
+    std::set<std::string> hidden; // COCKPIT_LR/STEER_LR or COCKPIT_HR/STEER_HR
+    float lodDistance = 0.0f;   // d' of the formula
+};
+
 struct BenchmarkView {
     replay::Replay replay;
     gfx::Camera camera;
+    std::vector<BenchmarkCar> cars;
 };
 
 // Reads the replay, car 0's car.ini (data.acd) for DRIVEREYES,

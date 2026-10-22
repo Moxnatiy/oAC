@@ -13,6 +13,7 @@
 #include "model/kn5.h"
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -33,11 +34,23 @@ struct FlattenStats {
     std::size_t meshesSkippedInactive = 0;
     std::size_t meshesSkippedInvisible = 0;
     std::size_t skinnedSkipped = 0;
+    std::size_t blendedSkipped = 0;
+};
+
+struct FlattenOptions {
+    // Nodes skipped with their subtree — the engine's per-node visibility
+    // flag (Node +0xd8), e.g. CarLodManager's COCKPIT_LR / STEER_LR.
+    const std::set<std::string>* hidden = nullptr;
+    // Meshes whose material is alpha-blended (Kn5Material alphaBlend without
+    // alphaTested → eAlphaBlend) left out: glass the debug view cannot blend
+    // would hide what is behind it.
+    bool skipAlphaBlended = false;
 };
 
 // Appends `file`'s meshes, placed by `placement` (applied after the file's own
 // root), to `out`.
-void flattenKn5(const Kn5File& file, const core::mat44f& placement, FlatGeometry& out, FlattenStats& stats);
+void flattenKn5(const Kn5File& file, const core::mat44f& placement, FlatGeometry& out, FlattenStats& stats,
+                const FlattenOptions& options = {});
 
 // The world matrix of the first node with this name, or nullptr-like false.
 bool findNodeWorld(const Kn5File& file, const std::string& name, core::mat44f& world);

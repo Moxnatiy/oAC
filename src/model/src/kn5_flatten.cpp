@@ -21,9 +21,22 @@ core::vec3f normalized(core::vec3f v) {
     return v;
 }
 
-void walk(const Kn5Node& n, const core::mat44f& parentWorld, FlatGeometry& out, FlattenStats& stats) {
-    if (!n.isActive) {
-        stats.meshesSkippedInactive += countMeshes(n);
+struct Context {
+    const Kn5File& file;
+    FlatGeometry& out;
+    FlattenStats& stats;
+    const FlattenOptions& options;
+};
+
+bool isBlended(const Context& c, const Kn5Node& n) {
+    if (n.materialId < 0 || static_cast<std::size_t>(n.materialId) >= c.file.materials.size()) return false;
+    const Kn5Material& m = c.file.materials[static_cast<std::size_t>(n.materialId)];
+    return m.alphaBlend != 0 && m.alphaTested == 0; // eAlphaBlend (alphaTested wins)
+}
+
+void walk(const Context& c, const Kn5Node& n, const core::mat44f& parentWorld) {
+    if (!n.isActive || (c.options.hidden && c.options.hidden->count(n.name))) {
+        c.stats.meshesSkippedInactive += countMeshes(n);
         return;
     }
     // Only eTransform carries a matrix; the others keep the identity they are
@@ -31,25 +44,27 @@ void walk(const Kn5Node& n, const core::mat44f& parentWorld, FlatGeometry& out, 
     const core::mat44f world = n.nodeClass == Kn5NodeClass::eTransform ? core::mul(n.matrix, parentWorld) : parentWorld;
 
     if (n.nodeClass == Kn5NodeClass::eSkinnedMesh) {
-        ++stats.skinnedSkipped;
+        ++c.stats.skinnedSkipped;
     } else if (n.nodeClass == Kn5NodeClass::eMesh) {
         if (!n.isVisible || (n.isRenderable && *n.isRenderable == 0)) {
-            ++stats.meshesSkippedInvisible;
+            ++c.stats.meshesSkippedInvisible;
+        } else if (c.options.skipAlphaBlended && isBlended(c, n)) {
+            ++c.stats.blendedSkipped;
         } else {
-            ++stats.meshesDrawn;
-            const auto base = static_cast<std::uint32_t>(out.vertices.size());
-            out.vertices.reserve(out.vertices.size() + n.vertices.size());
+            ++c.stats.meshesDrawn;
+            const auto base = static_cast<std::uint32_t>(c.out.vertices.size());
+            c.out.vertices.reserve(c.out.vertices.size() + n.vertices.size());
             for (const auto& v : n.vertices) {
-                out.vertices.push_back({core::transformPoint(v.pos, world), normalized(core::transformVector(v.normal, world))});
+                c.out.vertices.push_back({core::transformPoint(v.pos, world), normalized(core::transformVector(v.normal, world))});
             }
-            out.indices.reserve(out.indices.size() + n.indices.size());
+            c.out.indices.reserve(c.out.indices.size() + n.indices.size());
             for (const auto i : n.indices) {
-                out.indices.push_back(base + i);
+                c.out.indices.push_back(base + i);
             }
         }
     }
     for (const auto& child : n.children) {
-        walk(child, world, out, stats);
+        walk(c, child, world);
     }
 }
 
@@ -67,8 +82,9 @@ bool find(const Kn5Node& n, const core::mat44f& parentWorld, const std::string& 
 
 } // namespace
 
-void flattenKn5(const Kn5File& file, const core::mat44f& placement, FlatGeometry& out, FlattenStats& stats) {
-    walk(file.root, placement, out, stats);
+void flattenKn5(const Kn5File& file, const core::mat44f& placement, FlatGeometry& out, FlattenStats& stats,
+                const FlattenOptions& options) {
+    walk(Context{file, out, stats, options}, file.root, placement);
 }
 
 bool findNodeWorld(const Kn5File& file, const std::string& name, core::mat44f& world) {

@@ -62,8 +62,10 @@ struct OnBoardInputs {
 Camera onBoardCamera(const OnBoardInputs& in);
 
 // CarAvatar::makeBodyMatrix (0x1400d8ec0): worldMatrix with its translation
-// moved by graphicsOffset in the car's frame; GRAPHICS_PITCH_ROTATION ≠ 0 is
-// not ported (refused by the caller).
-core::mat44f makeBodyMatrix(const core::mat44f& world, const core::vec3f& graphicsOffset);
+// moved by graphicsOffset in the car's frame, then, when
+// graphicsPitchRotation ≠ 0, an X rotation applied in the car's frame.
+// graphicsPitchRotation = car.ini [BASIC] GRAPHICS_PITCH_ROTATION ·
+// 0.017453292 (CarAvatar::initCommon).
+core::mat44f makeBodyMatrix(const core::mat44f& world, const core::vec3f& graphicsOffset, float pitchRad = 0.0f);
 
 } // namespace oac::gfx

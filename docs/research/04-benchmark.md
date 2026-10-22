@@ -141,6 +141,41 @@ Left over, and why: a few pixels — the frame blend (~0.3 frame, ~0.15 m),
 the g-force offset and the shake (not ported), and the original's own
 image (JPEG, post-processing).
 
+## The cars and the cockpit in the frame (2026-10-22)
+
+**LOD.** `CarLodManager` (acs.pdb 0xb0; lods per `CarLodDef` {filename,
+in, out, index, nodes, cockpitHR/LR, steerHR/LR}). The ctor reads the car's
+`data/lods.ini`: `[LOD_n] FILE, IN, OUT`, `[COCKPIT_HR] DISTANCE_SWITCH`,
+`[DRIVER_HR] DISTANCE_SWITCH`. `loadLod` (0x1400e4370) loads
+`content/cars/<car>/<FILE>` with the skin's texture folder, hangs it under
+`CarAvatar::bodyTransform`, and finds the nodes `COCKPIT_HR`, `COCKPIT_LR`,
+`STEER_HR`, `STEER_LR` (and `REAR_AXLE` via suspensions.ini).
+`updateLodVisibility` (0x1400e5810): `d' = |sceneCamera position −
+bodyMatrix translation| · camera.fov · 0.016666668 (0x3c888889) /
+lodDistDivisor` — `lodDistDivisor` is 1.0 (0x141516e80, read only), · 10 in
+the track camera mode; every LOD's nodes visible iff `IN ≤ d' < OUT`
+(`currentLod`); `d' > COCKPIT_HR DISTANCE_SWITCH` shows `COCKPIT_LR` /
+`STEER_LR` and hides the HR ones, otherwise the reverse. Visibility is the
+node's flag at +0xd8.
+
+**`GRAPHICS_PITCH_ROTATION`** (ferrari_458_gt2 has one): `[BASIC]` degrees ·
+0.017453292 (`CarAvatar::initCommon`); `makeBodyMatrix` then does `body =
+createFromAxisAngle(X, pitch) · body` (the rotation is the left operand).
+
+**Ours** (`openasetto --benchmark …`): all 15 cars at frame 350 with their
+LOD (car 0 LodA d' 1.1 with the HR cockpit; the nearest others BMW Z4 LOD
+A at d' 7.5–11.7, the rest B/C), the track; alpha-blended meshes (glass:
+`Kn5Material` alphaBlend without alphaTested) left out, since the debug
+view cannot blend them.
+
+**Compared** (`overlay_350.png`): the cars ahead and to the left, the
+A-pillars, the windscreen frame, the dashboard's top, the vents, the mirror
+and the switch panel lie on the original's edges. Not matching yet, each a
+known gap: **the steering wheel** (the original's is turned — `STEER_HR`
+animated by the replay's `steer`, not ported), **the driver's hands and
+arms** (`driver.kn5`, skinned, not drawn), the displays' contents, the
+mirror's image, and everything shaded.
+
 ## Not established yet
 
 * which car the benchmark focuses (car 0 assumed: the capture's file name

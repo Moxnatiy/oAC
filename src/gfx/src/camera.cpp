@@ -75,11 +75,14 @@ core::mat44f Camera::getViewMatrix() const {
 void Camera::rotateHeading(float angle) { matrix = core::mul(createFromAxisAngle({0, 1, 0}, angle), matrix); }
 void Camera::rotatePitch(float angle) { matrix = core::mul(createFromAxisAngle({1, 0, 0}, angle), matrix); }
 
-core::mat44f makeBodyMatrix(const core::mat44f& w, const core::vec3f& o) {
+core::mat44f makeBodyMatrix(const core::mat44f& w, const core::vec3f& o, float pitchRad) {
     core::mat44f b = w;
     b.M41 = o.y * w.M21 + o.x * w.M11 + o.z * w.M31 + w.M41;
     b.M42 = o.x * w.M12 + o.y * w.M22 + o.z * w.M32 + w.M42;
     b.M43 = o.x * w.M13 + o.y * w.M23 + o.z * w.M33 + w.M43;
+    // graphicsPitchRotation ≠ 0: body = createFromAxisAngle((1,0,0), pitch) ·
+    // body (the rotation is XMMatrixMultiply's left operand, in XMM0–3).
+    if (pitchRad != 0.0f) b = core::mul(createFromAxisAngle({1, 0, 0}, pitchRad), b);
     return b;
 }
 
