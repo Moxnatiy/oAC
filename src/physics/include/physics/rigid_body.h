@@ -27,6 +27,8 @@ public:
 
     void setPosition(const core::vec3f& p);     // 0x1402ce9e0
     void setRotation(const core::mat44f& m);    // 0x1402cea00: transposed into ODE's R
+    void setVelocity(const core::vec3f& v);        // RigidBodyODE::setVelocity 0x1402ceab0: dBodySetLinearVel
+    void setAngularVelocity(const core::vec3f& w); // RigidBodyODE::setAngularVelocity 0x1402ce820: dBodySetAngularVel
     core::mat44f getWorldMatrix() const;        // 0x1402ce6c0
     core::vec3f getVelocity() const;            // 0x1402ce680: dBodyGetRelPointVel(0,0,0)
     core::vec3f getLocalPointVelocity(const core::vec3f& p) const; // 0x1402ce4e0

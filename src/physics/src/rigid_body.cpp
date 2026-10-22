@@ -51,6 +51,10 @@ float RigidBody::getMass() const {
 
 void RigidBody::setPosition(const core::vec3f& p) { dBodySetPosition(id_, p.x, p.y, p.z); }
 
+void RigidBody::setVelocity(const core::vec3f& v) { dBodySetLinearVel(id_, v.x, v.y, v.z); }
+
+void RigidBody::setAngularVelocity(const core::vec3f& w) { dBodySetAngularVel(id_, w.x, w.y, w.z); }
+
 void RigidBody::setRotation(const core::mat44f& m) {
     dMatrix3 r;
     dRSetIdentity(r);

@@ -65,6 +65,7 @@ add_subdirectory(src/gfx)
 add_subdirectory(src/app)
 add_subdirectory(tools/kn5_info)
 add_subdirectory(tools/acr_info)
+add_subdirectory(tools/replay_drive)
 add_subdirectory(tools/acd_list)
 
 if(OAC_BUILD_TESTS)
