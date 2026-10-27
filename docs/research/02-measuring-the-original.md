@@ -107,8 +107,18 @@ original from ~300 writer calls later; with ours' packet N against the
 original's packet 0 (`telemetry_diff ours orig_race1 --offset N`), N = 250…
 400: rear wheel load up to 20–26 N, heading 3.2e-4 rad — the order of the
 original's own spread (19 N, 2e-4). Not bit-for-bit; the original is not
-either. The original's engine idles at ~808 rpm on the grid, ours is off
-(rpms 2): the engine start at a session is not ported.
+either.
+
+**The rpm fixes the alignment** (2026-10-23). The engine is not "off" in
+ours: from the spawn it climbs from 2 rpm to the 850 idle as the original's
+does (the Engine's idle torque, ksPhysicsAC.md "Engine"); at ours' step 300
+it reads 808, 811, 813, 816, 819, 821 — **the original's packets 0…5 in
+both runs** (orig_race1 and orig_race2 alike). With `--offset 300` the
+`rpms` channel matches bit for bit over 2000 steps. So **the original's
+packet 0 is exactly the 300th physics step after the session's spawns, in
+both runs** — the step count before packet 0 does not vary, and the
+run-to-run differences (heading at packet 0 2.59462261 against 2.594625)
+come from something else that differs between two starts. Still open.
 
 ## Not done yet
 
