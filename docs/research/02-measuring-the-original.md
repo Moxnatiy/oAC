@@ -120,6 +120,25 @@ both runs** — the step count before packet 0 does not vary, and the
 run-to-run differences (heading at packet 0 2.59462261 against 2.594625)
 come from something else that differs between two starts. Still open.
 
+**The ODE world of two starts** (2026-10-28). Two more race starts
+(`captures/orig_race_w{1,2}.{case,dump.txt,log.txt}`), each dumped with
+`ac_world_dump` 15 s after `TIME TO INIT` (the car at rest), compared with
+`world_diff.py` (static fields only): 6 bodies and 21 joints in both; the
+masses, inertias, every joint's axes and every anchor are **identical bit
+for bit**, except joints 5 and 10 (anchor1/anchor2, ~1e-6). The joints are
+in creation order — 0 the fuel tank, then five per suspension (1–5 front
+left, 6–10 front right, 11–15 rear left, 16–20 rear right) — so 5 and 10 are
+the **front steer links**, which `SteeringSystem::step` reseats every step
+from the current pose: they follow the state. (Every `anchor[3]` "difference"
+is the unused fourth float of a `dVector3`.) The rear steer links, reseated
+once by the setup screen's TOE_OUT change (03-car-at-rest.md, sixteenth
+pass), are equal — so that reseat happened on the same pose in both runs.
+
+So **the construction is the same in both starts**: what differs is state
+only. Not checked yet: the physics thread pool (4 threads here) and what
+it runs per step; anything the first 300 steps read from outside the
+physics (the controls, the clock).
+
 ## Not done yet
 
 * Our engine publishes the same pages (`telemetry::ShmLogWriter`-style output
