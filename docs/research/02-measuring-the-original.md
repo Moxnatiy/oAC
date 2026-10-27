@@ -166,7 +166,29 @@ PRESSURE, CAMBER, TOE_OUT), then `WAS LATE, HAD TO LOOP n times` (n = 4, 5,
 (`applySetupScreen`: compound `[COMPOUND_DEFAULT] INDEX=1`, fuel 30), on
 step 0. Which physics step each of the original's queued changes lands on
 is decided by when the main thread queues it — a candidate for the
-run-to-run difference, not measured: the log has no step number.
+run-to-run difference.
+
+**Measured: they land on the same step** (2026-10-28). `tools/
+ac_setup_probe` (reads acs.exe's memory only, like ac_world_dump) finds the
+`Car` by its vtable and polls `PhysicsEngine::stepCounter` with the fuel,
+tyre 0's compound and static pressure and suspension 0's static camber,
+printing every change with the counters around it. Two race starts
+(`captures/orig_race_p{1,2}.probe.txt`), identical:
+
+| step counter | fuel | compound | pressure LF | camber LF |
+|---|---|---|---|---|
+| 0 (built, before the first step) | 30 | 0 | 26 | 0.0122171 |
+| 1 | 30 | **1** | **25** (the compound's) | |
+| 1 | | | **26** (PRESSURE_LF) | **0.010471975** (CAMBER_LF) |
+
+The fuel is 30 from construction on; the compound and the setup items are
+all in place while the counter reads 1 — within the first step (its
+pre-step queue, then `SetupManager::step`), in both runs. So the setup
+screen's changes do not explain the run-to-run difference either: the
+construction, the controls, the clock, the thread pool and the setup
+changes are the same in both starts, and the state still differs at step
+300. Not yet compared: the state itself between steps 1 and 300 — the next
+probe reads the body's pose each step of the landing.
 
 ## Not done yet
 
