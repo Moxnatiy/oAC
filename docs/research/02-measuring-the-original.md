@@ -135,9 +135,12 @@ once by the setup screen's TOE_OUT change (03-car-at-rest.md, sixteenth
 pass), are equal — so that reseat happened on the same pose in both runs.
 
 So **the construction is the same in both starts**: what differs is state
-only. Not checked yet: the physics thread pool (4 threads here) and what
-it runs per step; anything the first 300 steps read from outside the
-physics (the controls, the clock).
+only. The physics thread pool is ruled out: with one car it gets no task,
+and ODE is stepped single-threaded (ksPhysicsAC.md, `PhysicsEngine::step`
+step 6). Not checked yet: anything the first 300 steps read from outside
+the physics — the controls polled before each step (acs.md), and the clock
+(`physicsTime` starts at `ksGetTime()`, so its absolute value differs per
+run).
 
 ## Not done yet
 

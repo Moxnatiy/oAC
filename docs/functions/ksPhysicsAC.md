@@ -24,7 +24,15 @@ Called by `PhysicsDriveThread::run` (acs.md) once per 3 ms step with
      The pool is created with 4 threads in the measured run (`INITIALISING
      PHYSICS THREAD POOL WITH 4 THREADS`, log.txt). Whether cars read each
      other's state during `Car::step` (and so whether this order matters) is
-     not established.
+     not established. **With one car** (2026-10-28): `k = 1 / 4 + 1 = 1`, so
+     car 0 runs on this thread and no task reaches the pool — the pool does
+     nothing in a one-car session. ODE itself is not stepped threaded:
+     `PhysicsCore::initMultithreading` (IPhysicsCore +0x8, 0x1402ccc60) only
+     calls `dAllocateODEDataForThread(~0)` and is referenced from the vtable
+     only; `dWorldSetStepThreadingImplementation` and
+     `dThreadingAllocateMultiThreadedImplementation` are not in the binary
+     (`RefsTo`: not found). So threading cannot make two one-car starts
+     differ.
 7. `physicsCPUTimes.carStep = ksGetQPTTime() - t0`.
 8. **`core->step(dt)`** (IPhysicsCore vtable +0x10 = `PhysicsCore::step`: the
    collision half for this parity, then `dWorldStep` — ksPhysicsCoreODE.md).
