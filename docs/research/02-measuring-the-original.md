@@ -137,10 +137,36 @@ pass), are equal — so that reseat happened on the same pose in both runs.
 So **the construction is the same in both starts**: what differs is state
 only. The physics thread pool is ruled out: with one car it gets no task,
 and ODE is stepped single-threaded (ksPhysicsAC.md, `PhysicsEngine::step`
-step 6). Not checked yet: anything the first 300 steps read from outside
-the physics — the controls polled before each step (acs.md), and the clock
-(`physicsTime` starts at `ksGetTime()`, so its absolute value differs per
-run).
+step 6).
+
+**The clock and the controls are ruled out too** (2026-10-28):
+
+* every read of `physicsTime` in the 3416 physics functions
+  (`ghidra_projects/decomp/physics_all.c`): differences of two times
+  (`updateBodyMass`'s 1000 ms, collisions, gear changes, the AI), the
+  session start (`stepWind`, `hasSessionStarted`, the transponder), and
+  three absolute ones — `Car::pollControls`' `ksSquareWave(physicsTime,
+  100)` (the controller's vibration while ABS acts, an output, not physics
+  state), `Engine::step`'s `sin(physicsTime · 0.001 · overlapFreq · rpm ·
+  …)` (only when `overlapGain ≠ 0`; lotus_elise_sc's engine.ini has no
+  overlap: 0), and `Car::step`'s `lockControlsTime` compare (a race's
+  locked controls, both sides on the same clock). `PhysicsEngine::gameTime`
+  — the wall time `PhysicsDriveThread::run` passes — is written by the step
+  and read by no physics function;
+* the controls on every published page of both starts: gas 0, brake 1,
+  clutch 0, steer 0, identical.
+
+**What the start does that a respawn does not**, from log.txt (identical
+order in all three race logs): after `SESSION INFO RECEIVED`, `Car::
+setRequestedFuel: 30` three times and two rounds of `Changing Car:0 tyre:N
+compoundindex:1` (lambda `6045af83`, `_Do_call` 0x1400d075c — queued by the
+setup screen on the main thread), then the setup items (`Setup change …`
+PRESSURE, CAMBER, TOE_OUT), then `WAS LATE, HAD TO LOOP n times` (n = 4, 5,
+4 — the catch-up after the load). Ours applies the same values
+(`applySetupScreen`: compound `[COMPOUND_DEFAULT] INDEX=1`, fuel 30), on
+step 0. Which physics step each of the original's queued changes lands on
+is decided by when the main thread queues it — a candidate for the
+run-to-run difference, not measured: the log has no step number.
 
 ## Not done yet
 
