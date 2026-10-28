@@ -84,7 +84,13 @@ void Drivetrain::loadINI(const config::Ini& ini, Tyre* const tyres[4]) {
     if (gearUpTime == 0.0) gearUpTime = 0.1;
     autoCutOffTime = static_cast<double>(ini.getFloat("GEARBOX", "AUTO_CUTOFF_TIME").value_or(0.0f)) * 0.001;
     isShifterSupported = ini.getInt("GEARBOX", "SUPPORTS_SHIFTER").value_or(0) != 0;
-    // [DOWNSHIFT_PROTECTION]: not ported (gear changes are not).
+    // [DOWNSHIFT_PROTECTION], only when the car has no H shifter.
+    if (ini.hasSection("DOWNSHIFT_PROTECTION") && !isShifterSupported) {
+        downshiftProtection.isActive = ini.getInt("DOWNSHIFT_PROTECTION", "ACTIVE").value_or(0) != 0;
+        downshiftProtection.isDebug = ini.getInt("DOWNSHIFT_PROTECTION", "DEBUG").value_or(0) != 0;
+        downshiftProtection.overrev = ini.getInt("DOWNSHIFT_PROTECTION", "OVERREV").value_or(0);
+        downshiftProtection.lockN = ini.getInt("DOWNSHIFT_PROTECTION", "LOCK_N").value_or(0) != 0;
+    }
     clutchMaxTorque = static_cast<double>(ini.getFloat("CLUTCH", "MAX_TORQUE").value_or(0.0f));
     if (clutchMaxTorque == 0.0) clutchMaxTorque = 450.0;
     validShiftRPMWindow = static_cast<double>(ini.getFloat("GEARBOX", "VALID_SHIFT_RPM_WINDOW").value_or(0.0f));
@@ -105,6 +111,55 @@ void Drivetrain::reset() {
     request = GearChangeRequest::None;
     validShiftRPMWindow = orgRpmWindow;
     acEngine.reset();
+}
+
+bool Drivetrain::gearUp(bool locked) {
+    if (locked) return false;
+    if (static_cast<std::size_t>(currentGear) >= gears.size() - 1) return false;
+    if (request != GearChangeRequest::None) return false;
+    requestTimeout = gearUpTime;
+    request = GearChangeRequest::Up;
+    requestTimeAccumulator = 0.0;
+    requestedGear = currentGear + 1;
+    // evOnGearRequest (Autoclutch::onGearRequest): not ported.
+    if (autoCutOffTime != 0.0) cutOff = autoCutOffTime;
+    currentGear = 1;
+    return true;
+}
+
+bool Drivetrain::gearDown(bool locked, float speedKMH) {
+    if (locked) return false;
+    if (downshiftProtection.isActive && 0 < currentGear) {
+        const double lower = gears[static_cast<std::size_t>(currentGear - 1)].ratio;
+        if (lower != 0.0 && gears[static_cast<std::size_t>(currentGear)].ratio != 0.0) {
+            // 333.33333 (0x1404f67f0), 0.5 (0x1404abb18), 0.15915494
+            // (0x1404f67e8), 60 (0x1404abb30); the grouping of 0x140266702..
+            // 0x14026677d.
+            double dL = (outShaftL.velocity - outShaftL.oldVelocity) * 333.33333043588533;
+            if (0.0 < dL) dL = 0.0;
+            double dR = (outShaftR.velocity - outShaftR.oldVelocity) * 333.33333043588533;
+            if (0.0 < dR) dR = 0.0;
+            const double left = gearDnTime * dL + outShaftL.velocity;
+            const double right = gearDnTime * dR + outShaftR.velocity;
+            const double rpm = lower * ((right + left) * 0.5) * static_cast<double>(finalRatio) * 0.15915494309189535 * 60.0;
+            // Engine::getLimiterRPM (0x140285a50): (int)((float)limiter · limiterMultiplier).
+            const int limiter = static_cast<int>(static_cast<float>(acEngine.data.limiter) * acEngine.limiterMultiplier);
+            if (static_cast<double>(limiter + downshiftProtection.overrev) < rpm) {
+                if (downshiftProtection.isDebug) std::printf("DSP: G:%d pRPM: %d , limitRPM: %d\n", currentGear - 1, static_cast<int>(rpm), limiter + downshiftProtection.overrev);
+                // downshiftProtectionFunction (the HUD's warning): not ported.
+                return false;
+            }
+        } else if (downshiftProtection.lockN && lower == 0.0 && 2.0f < speedKMH) {
+            return false;
+        }
+    }
+    if (currentGear <= 0 || request != GearChangeRequest::None) return false;
+    request = GearChangeRequest::Down;
+    requestTimeout = gearDnTime;
+    requestTimeAccumulator = 0.0;
+    requestedGear = currentGear - 1;
+    currentGear = 1;
+    return true;
 }
 
 void Drivetrain::setCurrentGear(int gear, bool force, float gas) {

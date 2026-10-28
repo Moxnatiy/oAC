@@ -3,6 +3,7 @@
 #include "physics/aero.h"
 #include "physics/antiroll_bar.h"
 #include "physics/brakes.h"
+#include "physics/drivetrain.h"
 #include "physics/suspension.h"
 #include "physics/tyre.h"
 
@@ -18,7 +19,7 @@ SetupItem::SetupItem(std::string n, float* target, std::string u, bool att, floa
 }
 
 void SetupManager::initItems(Suspension* const suspensions[4], Tyre* const tyres[4], BrakeSystem* brakes,
-                             AntirollBar* const arbs[2], std::vector<Wing>* wings) {
+                             AntirollBar* const arbs[2], std::vector<Wing>* wings, Drivetrain* drivetrain) {
     // initItems(false): every item starts detached (`XOR EDX,EDX`, 0x1402892c9).
     const bool attached = false;
     static const char* const kWheel[4] = {"LF", "RF", "LR", "RR"};
@@ -74,6 +75,17 @@ void SetupManager::initItems(Suspension* const suspensions[4], Tyre* const tyres
         }
         // 0.001f (0x3a83126f).
         items_.emplace_back("PACKER_RANGE_" + w, t.packerRange, "mm", attached, 0.001f, 1.0f);
+    }
+    // INTERNAL_GEAR_n (gearSettings, an onValueChanged lambda): not created
+    // yet. FINAL_RATIO → drivetrain.finalRatio, multiplier 1, attached = true
+    // (the item's flag set after the push); ENGINE_LIMITER →
+    // Engine::limiterMultiplier (+0x14c), COAST_TORQUE_MULT →
+    // coastTorqueMultiplier (+0x148), multiplier 0.01f, detached.
+    if (drivetrain) {
+        items_.emplace_back("FINAL_RATIO", &drivetrain->finalRatio, "", attached, 1.0f, 1.0f);
+        items_.back().attached = true;
+        items_.emplace_back("ENGINE_LIMITER", &drivetrain->acEngine.limiterMultiplier, "", attached, 0.01f, 1.0f);
+        items_.emplace_back("COAST_TORQUE_MULT", &drivetrain->acEngine.coastTorqueMultiplier, "", attached, 0.01f, 1.0f);
     }
 }
 

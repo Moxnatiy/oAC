@@ -98,7 +98,7 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     Tyre* t[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
     setupManager_ = std::make_unique<SetupManager>();
     AntirollBar* arbs[2] = {&antirollBars_[0], &antirollBars_[1]};
-    setupManager_->initItems(s, t, brakeSystem_.get(), arbs, &aero_.wings);
+    setupManager_->initItems(s, t, brakeSystem_.get(), arbs, &aero_.wings, drivetrain_.get());
 }
 
 void Car::applySetupScreen(const config::Ini& setupIni, const config::Ini& tyresIni) {
@@ -297,6 +297,17 @@ void Car::step(float dt) {
     steering_.step(finalSteerAngleSignal_, *suspensions_[0], *suspensions_[1]);
     stage("steering", true);
     // AutoBlip, AutoShifter, GearChanger (not ported), then:
+    // GearChanger::step (0x1402bab50).
+    gearChanger_.wasGearUpTriggered = gearChanger_.wasGearDnTriggered = false;
+    if (controls.requestedGearIndex == -1) {
+        if (controls.gearUp && !gearChanger_.lastGearUp) gearChanger_.wasGearUpTriggered = drivetrain_->gearUp(isGearboxLocked_);
+        if (controls.gearDn && !gearChanger_.lastGearDn)
+            gearChanger_.wasGearDnTriggered = drivetrain_->gearDown(isGearboxLocked_, speed_ * 3.6f);
+        gearChanger_.lastGearUp = controls.gearUp;
+        gearChanger_.lastGearDn = controls.gearDn;
+    } else {
+        drivetrain_->setCurrentGear(controls.requestedGearIndex, false, controls.gas);
+    }
     stage("drivetrain", false);
     drivetrain_->step(dt, {controls.gas, controls.clutch, speed_});
     stage("drivetrain", true);

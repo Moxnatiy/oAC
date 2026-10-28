@@ -58,6 +58,30 @@ public:
     // Drivetrain::setCurrentGear (0x1402692e0). isGearboxLocked is not
     // ported (taken as unlocked).
     void setCurrentGear(int gear, bool force, float gas);
+    // Drivetrain::gearUp (0x1402669f0): unless the gearbox is locked or in
+    // the top gear, and with no request pending: a change-up request
+    // (timeout gearUpTime, requestedGear + 1), evOnGearRequest (Autoclutch:
+    // not ported), cutOff = autoCutOffTime when ≠ 0, currentGear = 1
+    // (neutral) until step2WD engages the requested gear.
+    bool gearUp(bool gearboxLocked);
+    // Drivetrain::gearDown (0x140266660): the downshift protection (when
+    // active, from 1st gear up with both ratios ≠ 0: the predicted rpm
+    // (((ratio[g−1] · (((gearDnTime · min(dR, 0) + vR) + (gearDnTime · min(dL,
+    // 0) + vL)) · 0.5)) · finalRatio) · 0.15915494) · 60, dX = (vX − oldX) ·
+    // 333.33333 — above getLimiterRPM + overrev refuses; with lockN, into
+    // neutral above 2 km/h refuses), then a change-down request as gearUp's
+    // (timeout gearDnTime).
+    bool gearDown(bool gearboxLocked, float speedKMH);
+    bool isChangingGear() const { return request != GearChangeRequest::None; } // 0x1402673b0
+
+    // DownshiftProtection (acs.pdb): drivetrain.ini [DOWNSHIFT_PROTECTION]
+    // ACTIVE, DEBUG, OVERREV, LOCK_N — read only when the section exists and
+    // the car does not support an H shifter (loadINI 0x140267440).
+    struct DownshiftProtection {
+        bool isActive = false, isDebug = false;
+        int overrev = 0;
+        bool lockN = false;
+    } downshiftProtection;
 
     // The fields as acs.pdb names them.
     float finalRatio = 1.0f;

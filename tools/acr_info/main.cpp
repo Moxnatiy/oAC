@@ -6,6 +6,7 @@
 
 #include "replay/acr.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,7 +22,10 @@ int main(int argc, char** argv) {
         return 2;
     }
     int car = -1, frame = -1;
-    for (int i = 2; i + 1 < argc; ++i) {
+    bool gearRatios = false;
+    for (int i = 2; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--gear-ratios")) gearRatios = true;
+        if (i + 1 >= argc) break;
         if (!std::strcmp(argv[i], "--car")) car = std::atoi(argv[i + 1]);
         if (!std::strcmp(argv[i], "--frame")) frame = std::atoi(argv[i + 1]);
     }
@@ -42,6 +46,24 @@ int main(int argc, char** argv) {
         std::printf("car %2zu %-20s %-26s %-3s skin %-28s frames %zu wings %u laps %zu\n", i, c.model.c_str(),
                     c.driverName.c_str(), c.nationCode.c_str(), c.skin.c_str(), c.frames.size(), c.numberOfWings,
                     c.laps.size());
+    }
+    // --gear-ratios with --car i: per recorded gear, the median of engine
+    // rad/s over the rear wheels' mean rad/s (rpm / 60 · 2π / ω) over the
+    // frames with gas and no brake — the drivetrain's ratio (gear · final) the
+    // recording implies, a measurement of the recorded car's setup.
+    if (gearRatios && car >= 0 && static_cast<std::size_t>(car) < rp.cars.size()) {
+        std::vector<std::vector<double>> per(16);
+        for (const auto& f : rp.cars[static_cast<std::size_t>(car)].frames) {
+            const double w = (replay::halfToFloat(f.wheelAngularSpeed[2]) + replay::halfToFloat(f.wheelAngularSpeed[3])) * 0.5;
+            if (f.gear < 2 || f.gear >= per.size() || w < 10.0 || f.gas < 200 || f.brake != 0) continue;
+            per[f.gear].push_back(replay::halfToFloat(f.engineRPM) / 60.0 * 6.283185307179586 / w);
+        }
+        for (std::size_t g = 2; g < per.size(); ++g) {
+            if (per[g].empty()) continue;
+            std::sort(per[g].begin(), per[g].end());
+            std::printf("gear %zu (index %zu): %zu frames, ratio median %.4f (p10 %.4f, p90 %.4f)\n", g - 1, g, per[g].size(),
+                        per[g][per[g].size() / 2], per[g][per[g].size() / 10], per[g][per[g].size() * 9 / 10]);
+        }
     }
     if (car >= 0 && frame >= 0 && static_cast<std::size_t>(car) < rp.cars.size() &&
         static_cast<std::size_t>(frame) < rp.cars[static_cast<std::size_t>(car)].frames.size()) {

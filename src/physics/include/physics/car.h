@@ -66,6 +66,17 @@ struct CarBounds {
 // sets them.
 struct CarControls {
     float gas = 0, brake = 0, clutch = 0, steer = 0, handBrake = 0;
+    bool gearUp = false, gearDn = false; // the paddles, edge-triggered by GearChanger
+    int requestedGearIndex = -1;         // an H shifter's gate, −1 none
+};
+
+// GearChanger (acs.pdb, 0x18). step (0x1402bab50), in stepComponents before
+// Drivetrain::step: with requestedGearIndex −1, a rising gearUp → gearUp, a
+// rising gearDn → gearDown (each result kept in was…Triggered), the last
+// states kept; else setCurrentGear(requestedGearIndex, false).
+struct GearChanger {
+    bool wasGearUpTriggered = false, wasGearDnTriggered = false;
+    bool lastGearUp = false, lastGearDn = false;
 };
 
 class Car : public ICarStep {
@@ -153,6 +164,8 @@ private:
     AeroCar aeroCar_;
     AeroMap aero_; // Car::aeroMap
     ABS abs_;                         // Car::abs (+0x958)
+    GearChanger gearChanger_;         // Car::gearChanger
+    bool isGearboxLocked_ = false;    // Car::isGearboxLocked (the session-start lock is not ported)
     TractionControl tractionControl_; // Car::tractionControl
     // [CONTROLS] STEER_LOCK, STEER_RATIO (Car::initCarData; Car 0x174,
     // 0x178) and Car::step's finalSteerAngleSignal (0x8).

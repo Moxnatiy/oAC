@@ -218,3 +218,28 @@ comparison ends there.
   100 ms); the tool forces each recorded gear, the original's shift
   sequence (`Drivetrain` requests, cutoff, autoclutch) is not ported;
 * the wear curve in the grip (`WEAR_CURVE`, TYRE_WEAR=1 here), not ported.
+
+## Fifth pass (2026-10-28): shifts by paddle, the benchmark's car 0
+
+* **Shifts** go through `GearChanger` / `Drivetrain::gearUp/gearDown` (a
+  paddle press when the recorded gear changes; `--forced-gears` for the old
+  way). Out of a standing N the gear is engaged at once (the request ran
+  while the recording still showed N). The AI drive now passes 2nd and 3rd
+  without the wheel lock-up of the fourth pass; its own ABS
+  (`stepSuperhuman`, `aiAbs`) is applied. It still leaves the line after
+  ~10 s (the AI's sideways push, not reproduced).
+* **The benchmark's setup, measured**: `acr_info --car 0 --gear-ratios`
+  (median engine ω over rear-wheel ω per gear, gas on, no brake): 9.3756,
+  7.4999, 5.7061, 4.5002, 3.8672, 3.3215 = the default gears × **3.75**
+  (final.rto 12//45) — `--setup FINAL_RATIO=3.75` (the item is ported).
+* **Input sampling**: the launch's steering swings (−288°, −41°, −90° in
+  successive frames) held for 10 steps gave a 1.5° yaw error in 0.15 s;
+  `--lerp-steer` (blending like the replay's playback) halves it. A new
+  `yaw` column shows the heading error.
+* **Result** (`replay_drive benchmark.acr --car 0 --start 60 --setup
+  FINAL_RATIO=3.75 --blankets --lerp-steer`, car 0 has `physicsGUID` 0, no
+  AI forces): acceleration to 166 km/h through 2nd–5th, braking with ABS,
+  downshifts 5→2 and La Source: **position error ≤ 5.7 m, across ≤ 4 m over
+  12 s; speed within 1–2 %**. Remaining: ~1 km/h lost in the first 0.75 s
+  after the injection (less rear slip: 0.057 against 0.071 slip ratio), the
+  compound unknown (0, 1, 2 change little), blankets assumed.

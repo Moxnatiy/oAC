@@ -1844,3 +1844,30 @@ of ours are identical bit for bit (3300 steps). The original seeds both
 threads from `ksGetSystemTime()` and starts `physicsTime` at
 `ksGetTime()` — not reproducible, not measured. The CRT `rand` itself is
 not yet checked against the bottle's DLL.
+
+## The gear change — ported 2026-10-28
+
+**`GearChanger::step`** (0x1402bab50), in `stepComponents` before
+`Drivetrain::step`: `wasGearUp/DnTriggered = false`; with
+`controls.requestedGearIndex == −1`: a rising `controls.gearUp` →
+`Drivetrain::gearUp`, a rising `gearDn` → `gearDown` (results kept), then
+`lastGearUp/Dn` = the controls; else `setCurrentGear(requestedGearIndex,
+false)`. **`Drivetrain::gearUp`** (0x1402669f0): not when
+`isGearboxLocked`; below the top gear and with no request pending: request
+`{timeout gearUpTime, eChangeUp, accumulator 0, requestedGear + 1}`,
+`evOnGearRequest` (Autoclutch — not ported), `cutOff = autoCutOffTime` when
+≠ 0, **`currentGear = 1`** (neutral during the change; `step2WD` engages
+the requested gear once the accumulator passes the timeout).
+**`gearDown`** (0x140266660): `[DOWNSHIFT_PROTECTION]` (ACTIVE, DEBUG,
+OVERREV, LOCK_N — read by `loadINI` only without an H shifter): from 1st up
+with both ratios ≠ 0 the predicted rpm `(((ratio[g−1] · (((gearDnTime ·
+min(dR,0) + vR) + (gearDnTime · min(dL,0) + vL)) · 0.5)) · finalRatio) ·
+0.15915494) · 60` (`dX = (vX − oldX) · 333.33333`) above
+`Engine::getLimiterRPM` (0x140285a50: `(int)((float)limiter ·
+limiterMultiplier)`) `+ overrev` refuses (the HUD callback not ported);
+with LOCK_N into a zero ratio above 2 km/h refuses; then a change-down
+request like gearUp's. **`isGearboxLocked`** (0x1402673c0): after the
+session start `car->isGearboxLocked`, before it locked until `startTimeMS −
+lockGearboxAtStartTimeMS` or in `eLockOnGridMode` — taken as unlocked.
+Setup items `FINAL_RATIO` (attached), `ENGINE_LIMITER`, `COAST_TORQUE_MULT`
+(0.01) now created (`INTERNAL_GEAR_n` not yet).

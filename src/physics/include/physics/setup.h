@@ -13,6 +13,7 @@ namespace oac::physics {
 
 class AntirollBar;
 class BrakeSystem;
+class Drivetrain;
 class Suspension;
 class Tyre;
 class Wing;
@@ -49,7 +50,7 @@ public:
     // an item of the car's setup.ini that is not here is not applied
     // (applySetupScreenAtSessionStart says which).
     void initItems(Suspension* const suspensions[4], Tyre* const tyres[4], BrakeSystem* brakes,
-                   AntirollBar* const arbs[2], std::vector<Wing>* wings);
+                   AntirollBar* const arbs[2], std::vector<Wing>* wings, Drivetrain* drivetrain = nullptr);
 
     // SetupManager::step (0x14028d090), from Car::stepComponents. The rules
     // check (checkRules, waitTime, minimumHeight_m) is not ported yet.

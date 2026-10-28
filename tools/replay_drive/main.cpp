@@ -106,6 +106,20 @@ core::vec3f angularVelocity(const core::mat44f& a, const core::mat44f& b, float 
 // 0.5f instead of 0.2f (0x3e4ccccd), and the flag clears above 50 km/h
 // (0x42480000). With m above the limit and kmh > 5 (0x40a00000): gas =
 // clamp(factor · gasRequest, 0, 1). kmh = Car::getSpeed · 3.6f (0x40666666).
+// AIDriver::stepSuperhuman's own ABS (0x1402a2a60, first part): every tyre's
+// absOverride = 1, then 0 when its ndSlip > 1 and it is driven or carries
+// more than 0.05f (0x3d4ccccd) of the four loads — with useAbs or no
+// brake mistake pending (the humanizer is taken as off: always).
+void aiAbs(physics::Car& c) {
+    float total = 0.0f;
+    for (int i = 0; i < 4; ++i) total = c.tyre(i).status().load + total;
+    for (int i = 0; i < 4; ++i) {
+        const auto& s = c.tyre(i).status();
+        c.tyre(i).absOverrideRef() = 1.0f;
+        if (1.0f < s.ndSlip && (c.tyre(i).driven() || 0.05f < s.load / total)) c.tyre(i).absOverrideRef() = 0.0f;
+    }
+}
+
 float aiTractionCut(physics::Car& c, float gasRequest, float oversteerTCMult, bool& raceStartFlag) {
     const float nd0 = c.tyre(0).status().ndSlip, nd1 = c.tyre(1).status().ndSlip;
     const float nd2 = c.tyre(2).status().ndSlip, nd3 = c.tyre(3).status().ndSlip;
@@ -172,6 +186,10 @@ int main(int argc, char** argv) {
     // prints ("AI OVERSTEER FACTOR: %f", AIDriver::AIDriver 0x14029a393).
     bool ai = false;
     float aiOversteer = 1.0f;
+    // --forced-gears: each recorded gear forced at once (setCurrentGear force)
+    // instead of the paddle requests.
+    bool forcedGears = false;
+    bool lerpSteer = false;
     // --setup NAME=value (repeatable): a setup item set and attached, as the
     // setup screen would — e.g. WING_1=1, which log.txt shows the AI
     // choosing ("Setup change … WING_1 from 2 to 1").
@@ -189,6 +207,8 @@ int main(int argc, char** argv) {
         else if (a == "--tyres") tyreColumns = true;
         else if (a == "--blankets") blankets = true;
         else if (a == "--ai") ai = true;
+        else if (a == "--forced-gears") forcedGears = true;
+        else if (a == "--lerp-steer") lerpSteer = true;
         else if (a == "--ai-oversteer" && i + 1 < argc) aiOversteer = std::strtof(argv[++i], nullptr);
         else if (a == "--setup" && i + 1 < argc) {
             const std::string kv = argv[++i];
@@ -284,6 +304,9 @@ int main(int argc, char** argv) {
         item->newValue = value;
         item->attached = true;
     }
+    // Applied now (SetupManager::step), before the injected state — the
+    // recorded car had its setup from the start.
+    if (!setupValues.empty()) c.setupManager().step();
     engine.addCar(&c);
     const float steerLock = ci->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
 
@@ -372,9 +395,28 @@ int main(int argc, char** argv) {
         c.controls.brake = f.brake / 255.0f;
         c.controls.clutch = clutch;
         c.controls.steer = steerLock != 0.0f ? replay::halfToFloat(f.steer) / steerLock : 0.0f;
+        c.controls.gearUp = c.controls.gearDn = false;
         if (f.gear != gear) {
+            if (forcedGears) {
+                c.drivetrain().setCurrentGear(f.gear, true, c.controls.gas);
+            } else {
+                // The paddles behind the recorded gear: a change shows as N (1)
+                // for the change time, then the new gear; the target is the
+                // next recorded gear other than N. A paddle press per change,
+                // through GearChanger and Drivetrain::gearUp / gearDown.
+                int target = f.gear;
+                for (int j = k; target == 1 && j < static_cast<int>(rc.frames.size()); ++j) target = rc.frames[static_cast<std::size_t>(j)].gear;
+                const int from = gear == 1 ? c.drivetrain().currentGear : gear;
+                if (gear == 1 && f.gear != 1 && c.drivetrain().currentGear == 1 && !c.drivetrain().isChangingGear()) {
+                    // Out of a standing N (the grid): the request ran while the
+                    // recording still showed N — the gear is engaged now.
+                    c.drivetrain().setCurrentGear(f.gear, true, c.controls.gas);
+                } else if (!(f.gear != 1 && gear == 1 && c.drivetrain().isChangingGear())) {
+                    if (target > from) c.controls.gearUp = true;
+                    else if (target < from) c.controls.gearDn = true;
+                }
+            }
             gear = f.gear;
-            c.drivetrain().setCurrentGear(gear, true, c.controls.gas);
         }
         // The AI's request behind the recorded gas: a frame caught on a cut
         // records factor · request, so 51 (0.2 · 255) and, while the start
@@ -395,7 +437,16 @@ int main(int argc, char** argv) {
         }
         for (int s = 0; s < stepsPerFrame; ++s) {
             t += 3.0;
-            if (ai) c.controls.gas = aiTractionCut(c, gasRequest, aiOversteer, raceStartFlag);
+            if (lerpSteer && steerLock != 0.0f) {
+                // --lerp-steer: the steer blended linearly to the next frame's
+                // over the frame's steps (as the replay's playback blends it).
+                const float a = replay::halfToFloat(f.steer), b = replay::halfToFloat(rc.frames[static_cast<std::size_t>(k + 1)].steer);
+                c.controls.steer = ((b - a) * (static_cast<float>(s) / static_cast<float>(stepsPerFrame)) + a) / steerLock;
+            }
+            if (ai) {
+                aiAbs(c);
+                c.controls.gas = aiTractionCut(c, gasRequest, aiOversteer, raceStartFlag);
+            }
             engine.step(0.003f, t, t);
             if (traceSteps > 0) {
                 --traceSteps;
@@ -426,10 +477,16 @@ int main(int argc, char** argv) {
             const float wRr = (replay::halfToFloat(g.wheelAngularSpeed[2]) + replay::halfToFloat(g.wheelAngularSpeed[3])) * 0.5f;
             const float wFo = (c.tyre(0).status().angularVelocity + c.tyre(1).status().angularVelocity) * 0.5f;
             const float wRo = (c.tyre(2).status().angularVelocity + c.tyre(3).status().angularVelocity) * 0.5f;
-            std::printf("%6d %7.2f | %9.3f %9.3f | %8.2f %8.2f | %6.0f %6.0f | %5.1f/%5.1f %5.1f/%5.1f | %4u %4u %5.1f %2d\n",
+            // The yaw error: the angle from the recorded heading (row 3 on the
+            // ground plane) to ours, degrees, positive to the left.
+            const float yawRec = std::atan2(pg.M31, pg.M33), yawUs = std::atan2(m.M31, m.M33);
+            float dyaw = (yawUs - yawRec) * 57.29578f;
+            if (dyaw > 180.0f) dyaw -= 360.0f;
+            if (dyaw < -180.0f) dyaw += 360.0f;
+            std::printf("%6d %7.2f | %9.3f %9.3f | %8.2f %8.2f | %6.0f %6.0f | %5.1f/%5.1f %5.1f/%5.1f | %4u %4u %5.1f %2d | yaw %6.2f\n",
                         k + 1, tRun, err, lat, len(halves(g.velocity)) * 3.6f, c.getSpeed() * 3.6f,
                         replay::halfToFloat(g.engineRPM), c.drivetrain().getEngineRPM(), wFr, wFo, wRr, wRo, f.gas, f.brake,
-                        replay::halfToFloat(f.steer), gear);
+                        replay::halfToFloat(f.steer), gear, dyaw);
             if (tyreColumns) {
                 for (int i = 2; i < 4; ++i) {
                     const auto& ts = c.tyre(i).status();
