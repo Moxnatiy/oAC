@@ -47,5 +47,33 @@ int main() {
         CHECK(f[0] == 0.0f);
         CHECK(aero.dynamicCD == 0.5f);
     }
+    {
+        // DynamicWingController (0x1402aa0d0, 0x1402aaa70): SPEED_KMH through
+        // a lut, ADD, the filter's first-order approach, the 0.001 snap, and
+        // Wing::stepDynamicControllers' clamp (0x1402b2dd0).
+        const auto ini = oac::config::Ini::parse(
+            "[DYNAMIC_CONTROLLER_0]\nWING=0\nCOMBINATOR=ADD\nINPUT=SPEED_KMH\nLUT=w.lut\nFILTER=0.8\nUP_LIMIT=14\nDOWN_LIMIT=0\n",
+            "aero.ini");
+        const CurveReader curves = [](const std::string& n) -> std::optional<oac::config::Curve> {
+            if (n != "w.lut") return std::nullopt;
+            return oac::config::Curve::parseFile("0|12\n60|12\n85|0\n200|0\n");
+        };
+        float speed = 0.0f;
+        AeroCar car;
+        car.speed = &speed;
+        DynamicWingController c(car, ini, "DYNAMIC_CONTROLLER_0", curves);
+        CHECK(c.inputVar == DynamicWingController::Input::SpeedKMH);
+        CHECK(c.combinatorMode == DynamicWingController::Combinator::Add);
+        const float filter = (1.0f - 0.8f) * 1.3333334f * 333.33334f;
+        CHECK(c.filter == filter);
+        c.step();
+        float k = filter * 0.003f;
+        CHECK(c.outputAngle == (12.0f - 0.0f) * k + 0.0f);
+        for (int i = 0; i < 2000; ++i) c.step();
+        CHECK(c.outputAngle == 12.0f); // within 0.001 it snaps to the target
+        speed = 100.0f / 3.6f;
+        for (int i = 0; i < 2000; ++i) c.step();
+        CHECK(c.outputAngle == 0.0f);
+    }
     return CHECK_RESULT();
 }

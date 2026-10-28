@@ -57,7 +57,7 @@ core::vec3f groundWindVector(const AeroCar& car) {
     // Car::getGroundWindVector (0x140270c00).
     const Plane4f p(car.tyres[0]->unmodifiedContactPoint(), car.tyres[1]->unmodifiedContactPoint(),
                     car.tyres[2]->unmodifiedContactPoint());
-    const core::vec3f w = car.engine->windVector;
+    const core::vec3f w = car.engine->wind.vector;
     const float dot = w.x * p.normal.x + w.y * p.normal.y + w.z * p.normal.z;
     // 0.44f (0x3ee147ae).
     return {(w.x - dot * p.normal.x) * 0.44f, (w.y - dot * p.normal.y) * 0.44f, (w.z - p.normal.z * dot) * 0.44f};
@@ -165,8 +165,81 @@ void Wing::step(float dt) {
 }
 
 void Wing::stepDynamicControllers(float) {
-    // No DynamicWingController is ported: the vector is always empty, and
-    // the original returns at once for an empty one (0x1402b2dd0).
+    // 0x1402b2dd0: nothing for an empty vector.
+    if (dynamicControllers.empty()) return;
+    float a = status.inputAngle;
+    for (auto& c : dynamicControllers) {
+        c.step();
+        if (c.combinatorMode == DynamicWingController::Combinator::Add) a = a + c.outputAngle;
+        else if (c.combinatorMode == DynamicWingController::Combinator::Mult) a = a * c.outputAngle;
+        float v = c.upLimit;
+        if (a <= v) {
+            v = a;
+            if (a < c.downLimit) v = c.downLimit;
+        }
+        a = v;
+    }
+    status.angle = a;
+}
+
+DynamicWingController::DynamicWingController(const AeroCar& c, const config::Ini& ini, const std::string& s,
+                                             const CurveReader& curves)
+    : car(&c) {
+    const std::string in = ini.getString(s, "INPUT");
+    if (in == "BRAKE") inputVar = Input::Brake;
+    else if (in == "GAS") inputVar = Input::Gas;
+    else if (in == "STEER") inputVar = Input::Steer;
+    else if (in == "LATG") inputVar = Input::LatG;
+    else if (in == "LONG") inputVar = Input::LonG;
+    else if (in == "SPEED_KMH") inputVar = Input::SpeedKMH;
+    else if (in == "SUS_TRAVEL_LR") inputVar = Input::SusTravelLR;
+    else if (in == "SUS_TRAVEL_RR") inputVar = Input::SusTravelRR;
+    if (inputVar == Input::Undefined) {
+        std::printf("ERROR: INPUT UNDEFINED (%s) FOR DYNAMIC WING CONTROLLER STAGE %s\n", in.c_str(), s.c_str());
+        std::printf("Kunos Simulazioni: CRITICAL ERROR\nUndefined controller requested\n");
+    }
+    const std::string comb = ini.getString(s, "COMBINATOR");
+    if (comb == "ADD") combinatorMode = Combinator::Add;
+    else if (comb == "MULT") combinatorMode = Combinator::Mult;
+    else std::printf("ERROR: COMBINATOR MODE UNDEFINED (%s) FOR DYNAMIC WING CONTROLLER STAGE %s\n", comb.c_str(), s.c_str());
+    const std::string lutName = ini.getString(s, "LUT");
+    if (auto l = curves(lutName)) lut = *l;
+    else std::printf("WARNING: dynamic wing controller curve %s not found\n", lutName.c_str());
+    // ((1 − FILTER) · 1.3333334f) · 333.33334f — the grouping of 0x1402aa934..0x1402aa948.
+    filter = (1.0f - ini.getFloat(s, "FILTER").value_or(0.0f)) * 1.3333334f * 333.33334f;
+    upLimit = ini.getFloat(s, "UP_LIMIT").value_or(0.0f);
+    downLimit = ini.getFloat(s, "DOWN_LIMIT").value_or(0.0f);
+    outputAngle = 0.0f;
+}
+
+float DynamicWingController::getInput() const {
+    // 0x1402a9ef0, the car branch.
+    switch (inputVar) {
+    case Input::Brake: return car->brake ? *car->brake : 0.0f;
+    case Input::Gas: return car->gas ? *car->gas : 0.0f;
+    case Input::Steer: return car->steer ? *car->steer : 0.0f;
+    case Input::LatG:
+    case Input::LonG: return 0.0f; // Car::accG.x / .z — not ported
+    case Input::SpeedKMH: return car->speed ? *car->speed * 3.6f : 0.0f; // · 3.6f (0x40666666)
+    // suspensions[2] / [3]->getStatus().travel · 1000.0f (0x447a0000).
+    case Input::SusTravelLR: return car->suspensions[2]->status().travel * 1000.0f;
+    case Input::SusTravelRR: return car->suspensions[3]->status().travel * 1000.0f;
+    default: return 0.0f;
+    }
+}
+
+void DynamicWingController::step() {
+    // 0x1402aaa70: towards lut(input) by filter · 0.003f (0x3b449ba6),
+    // clamped to [0, 1], unless within 0.001f (0x3a83126f) — then at once.
+    const float target = lut.getValue(getInput());
+    const float out = outputAngle;
+    float v = target;
+    if (0.001f <= std::fabs(target - out)) {
+        float k = filter * 0.003f;
+        k = k <= 1.0f ? (0.0f <= k ? k : 0.0f) : 1.0f;
+        v = (target - out) * k + out;
+    }
+    outputAngle = v;
 }
 
 void Wing::addDrag(const core::vec3f& v) {
@@ -297,10 +370,11 @@ void AeroMap::init(const AeroCar& car, const config::Ini& ini, const CurveReader
         if (!ini.hasSection(s)) break;
         const int w = ini.getInt(s, "WING").value_or(0);
         if (w >= 0 && static_cast<std::size_t>(w) < wings.size()) {
-            // A DynamicWingController (not ported) is pushed onto the wing.
+            // A DynamicWingController pushed onto the wing, which now takes
+            // its WING_n setup item through inputAngle.
             wings[static_cast<std::size_t>(w)].data.hasController = true;
+            wings[static_cast<std::size_t>(w)].dynamicControllers.emplace_back(car, ini, s, curves);
             ++dynamicControllerCount;
-            std::fprintf(stderr, "aero: %s is not ported (wing %d)\n", s.c_str(), w);
         } else {
             std::printf("ERROR: DYNAMIC CONTROLLER %s WING OUT OF RANGE %u\n", s.c_str(), static_cast<unsigned>(w));
         }

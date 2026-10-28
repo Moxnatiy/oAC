@@ -34,7 +34,7 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     // Car::Car: suspensions by [FRONT]/[REAR] TYPE, then Tyre::init.
     const std::string traction = files.drivetrain->getString("TRACTION", "TYPE");
     for (int i = 0; i < 4; ++i) {
-        suspensions_[i] = std::make_unique<Suspension>(core, *body_, *files.suspensions, i);
+        suspensions_[i] = std::make_unique<Suspension>(core, *body_, *files.suspensions, i, files.mainRandom);
         const bool rear = i >= 2;
         const bool driven = (traction == "RWD" && rear) || (traction == "FWD" && !rear) || traction == "AWD";
         tyres_[i] = std::make_unique<Tyre>(*suspensions_[i], track, *files.tyres, i, driven, engine, files.curves, &speed_);
@@ -44,6 +44,10 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     aeroCar_.body = body_.get();
     aeroCar_.engine = &engine_;
     aeroCar_.damageZoneLevel = damageZoneLevel_;
+    aeroCar_.brake = &controls.brake;
+    aeroCar_.gas = &controls.gas;
+    aeroCar_.steer = &controls.steer;
+    aeroCar_.speed = &speed_;
     for (int i = 0; i < 4; ++i) {
         aeroCar_.tyres[i] = tyres_[i].get();
         aeroCar_.suspensions[i] = suspensions_[i].get();
@@ -71,6 +75,7 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     // LapInvalidator init (not ported), then updateBodyMass: with
     // lastBodyMassUpdateTime at −1e8 it runs now — the body takes its sprung
     // mass at construction, not after the first second of physics.
+    abs_.init(files.electronics, files.curves);
     tractionControl_.init(files.electronics, files.curves);
     updateBodyMass();
     // CarColliderManager::init (0x1402a3750) → loadINI (0x1402a37a0): for
@@ -298,8 +303,18 @@ void Car::step(float dt) {
     stage("antirollBars", false);
     for (auto& arb : antirollBars_) arb.step(dt);
     stage("antirollBars", true);
-    // ABS::step (not ported), then TractionControl::step: its cut lands in
-    // the engine's next step (ACEngine::electronicOverride).
+    // ABS::step: the tyres' absOverride for the next steps' brake torque.
+    {
+        float sr[4], o[4];
+        for (int i = 0; i < 4; ++i) {
+            sr[i] = tyres_[i]->status().slipRatio;
+            o[i] = tyres_[i]->absOverride();
+        }
+        abs_.step(dt, speed_, sr, o);
+        for (int i = 0; i < 4; ++i) tyres_[i]->absOverrideRef() = o[i];
+    }
+    // TractionControl::step: its cut lands in the engine's next step
+    // (ACEngine::electronicOverride).
     stage("tractionControl", false);
     {
         TractionControlInputs in;

@@ -4,11 +4,13 @@
 // the order of one physics step. Track, wind and the car's internals are
 // later blocks; their places in the order are fixed here.
 
+#include "config/curve.h"
 #include "core/math.h"
 #include "physics/core.h"
 
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace oac::physics {
@@ -63,7 +65,7 @@ public:
     std::vector<std::function<void(double)>> onPreStep;      // evOnPreStep
     std::vector<std::function<void(double)>> onStepCompleted; // evOnStepCompleted (with physicsTime)
     std::function<void(float)> trackStep;  // Track::step — not reversed yet
-    std::function<void(float)> windStep;   // PhysicsEngine::stepWind — not reversed yet
+    std::function<void(float)> windStep;   // an instrument: called right after stepWind
 
     // The fields PhysicsEngine::PhysicsEngine (0x140262430) sets, in its
     // order; docs/functions/ksPhysicsAC.md, "PhysicsEngine's constructor".
@@ -98,11 +100,40 @@ public:
     // (the read at 0x1400fc8b8) sets it to cfg/assists.ini [ASSISTS]
     // TYRE_BLANKETS != 0 — the caller does that.
     bool allowTyreBlankets = true;
-    // Wind::vector (PhysicsEngine::wind +0x158): (0,0,0) from the ctor;
-    // written only by setWind (0x1402645a0, prints "Setting wind") and
-    // stepWind (from 0.01 km/h up). The measured sessions print no
-    // "Setting wind", so it stays zero; setWind/stepWind are not ported.
-    core::vec3f windVector{};
+    // Wind (PhysicsEngine::wind +0x158): zero from the ctor.
+    struct Wind {
+        core::vec3f vector{};      // +0x158, m/s, what the aero reads
+        float speed = 0.0f;        // +0x164, Speed (m/s)
+        float directionDeg = 0.0f; // +0x168
+    } wind;
+    // setWind (0x1402645a0): createFromAxisAngle((0,1,0), −deg ·
+    // 0.017453292f); vector = (row 1 · 0 + row 2 · 0 + row 3 · speed)
+    // component-wise as the instructions group it; prints "Setting wind %f kmh
+    // direction: %f deg" and the vector.
+    void setWind(float speedMS, float directionDeg);
+    // DynamicTempData (ctor 0x140132cd0: curve, temperatureStartTime 0, road
+    // 26, air 26). No physics function reads PhysicsEngine::dynamicTemp
+    // (docs/functions/acs.md); kept for the session's state.
+    struct DynamicTempData {
+        config::Curve temperatureCurve;
+        double temperatureStartTime = 0.0;
+        float baseRoad = 26.0f, baseAir = 26.0f;
+    } dynamicTemp;
+    // setDynamicTempData (0x140141210): baseAir 0 → baseAir = max(baseAir,
+    // 1), baseRoad = max(baseRoad, 1); then the copy.
+    void setDynamicTempData(DynamicTempData d) {
+        if (d.baseAir == 0.0f) {
+            d.baseAir = 1.0f < d.baseAir ? d.baseAir : 1.0f;
+            d.baseRoad = 1.0f < d.baseRoad ? d.baseRoad : 1.0f;
+        }
+        dynamicTemp = std::move(d);
+    }
+    // stepWind (0x140265380), from PhysicsEngine::step: unless speed < 0.01f
+    // (0x1404ae7d8), vector = normalize(vector) · (speed · ((float)sin((
+    // physicsTime − sessionInfo.startTimeMS) · 0.0001) · 0.1f + 1.0f)) — kept
+    // only when every component is finite (_fdtest). Reads the absolute
+    // physicsTime through the session start.
+    void stepWind();
 
     double physicsTime() const { return physicsTime_; }
     double gameTime() const { return gameTime_; }

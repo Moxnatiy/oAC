@@ -40,6 +40,39 @@ struct AeroCar {
     const Suspension* suspensions[4] = {};
     const PhysicsEngine* engine = nullptr;
     const float* damageZoneLevel = nullptr; // Car::damageZoneLevel (+0x3de0, float[5])
+    // What DynamicWingController::getInput (0x1402a9ef0) reads from the car:
+    // controls.brake / gas / steer and Car::getSpeed (m/s). Car::accG is not
+    // ported: LATG / LONG read 0 (stated where read).
+    const float* brake = nullptr;
+    const float* gas = nullptr;
+    const float* steer = nullptr;
+    const float* speed = nullptr;
+};
+
+// DynamicWingController (acs.pdb, 0xb0): one [DYNAMIC_CONTROLLER_n] of
+// aero.ini acting on a wing's angle.
+struct DynamicWingController {
+    enum class Input { Undefined, Brake, Gas, Steer, LatG, LonG, SpeedKMH, SusTravelLR, SusTravelRR };
+    enum class Combinator { Undefined, Add, Mult };
+    // DynamicWingController::DynamicWingController (0x1402a9df0) →
+    // initCommon (0x1402aa0d0): INPUT (BRAKE, GAS, STEER, LATG, LONG,
+    // SPEED_KMH, SUS_TRAVEL_LR, SUS_TRAVEL_RR), COMBINATOR (ADD, MULT), LUT
+    // (content/cars/<car>/data/<LUT>), FILTER → filter = ((1 − FILTER) ·
+    // 1.3333334f (0x3faaaaab)) · 333.33334f (0x43a6aaab), UP_LIMIT,
+    // DOWN_LIMIT; outputAngle 0.
+    DynamicWingController(const AeroCar& car, const config::Ini& ini, const std::string& section,
+                          const CurveReader& curves);
+    float getInput() const; // 0x1402a9ef0
+    void step();            // 0x1402aaa70
+
+    float outputAngle = 0.0f; // +0x0
+    float upLimit = 0.0f;     // +0x4
+    float downLimit = 0.0f;   // +0x8
+    Combinator combinatorMode = Combinator::Undefined; // +0xc
+    Input inputVar = Input::Undefined;                 // +0x10
+    config::Curve lut;        // +0x18
+    float filter = 0.0f;      // +0x98
+    const AeroCar* car = nullptr; // +0xa8 (the CarPhysicsState branch, +0xa0, is a replay's: not used)
 };
 
 // Car::getGroundWindVector (0x140270c00): the wind without its component
@@ -105,10 +138,13 @@ public:
     // 300.0f each, Wing's ctor.
     const float SPEED_DAMAGE_COEFF = 300.0f;
     const float SURFACE_DAMAGE_COEFF = 300.0f;
+    std::vector<DynamicWingController> dynamicControllers; // Wing::dynamicControllers
 
 private:
-    // Wing::stepDynamicControllers (0x1402b2dd0): with no controllers (all
-    // that is ported) it does nothing.
+    // Wing::stepDynamicControllers (0x1402b2dd0): with controllers, from
+    // status.inputAngle each controller steps and is combined (ADD: +
+    // outputAngle, MULT: · outputAngle), then clamped to [downLimit,
+    // upLimit]; the result is status.angle. No controllers: nothing.
     void stepDynamicControllers(float dt);
     float damageLevel(const float* zone) const;
 

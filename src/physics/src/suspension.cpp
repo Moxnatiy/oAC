@@ -122,8 +122,12 @@ void Suspension::loadINI(const config::Ini& ini, int index) {
     // [DAMAGE] keys and [RIGIDITY] are read too (damage only) — not used yet.
 }
 
-Suspension::Suspension(PhysicsCore& core, RigidBody& carBody, const config::Ini& ini, int index)
+Suspension::Suspension(PhysicsCore& core, RigidBody& carBody, const config::Ini& ini, int index,
+                       core::CrtRandom* random)
     : core_(core), carBody_(carBody), index_(index) {
+    // Before loadINI (0x1402c08d6..0x1402c0910): ((float)rand() · 3.0518509e-5f)
+    // · 100.0f (0x1404abb78); below 50.0f (0x1404ad320) → −1, else +1.
+    if (random) damageDirection = static_cast<float>(random->rand()) * 3.0518509e-5f * 100.0f < 50.0f ? -1.0f : 1.0f;
     loadINI(ini, index);
     auto& d = dataRelToWheel_;
     if (0.0f < d.refPoint.x) {

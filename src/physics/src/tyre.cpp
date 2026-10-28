@@ -253,6 +253,9 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
     // stringstream, "_" and the index only for n > 0); the thermal section
     // THERMAL_FRONT / THERMAL_REAR the same way.
     version_ = ini.getInt("HEADER", "VERSION").value_or(0);
+    // [VIRTUALKM] USE_LOAD ≠ 0 → useLoadForVKM (initCompounds, 0x140280c57..
+    // 0x140280d04).
+    if (ini.hasSection("VIRTUALKM")) useLoadForVKM_ = ini.getInt("VIRTUALKM", "USE_LOAD").value_or(0) != 0;
     if (ini.hasSection("ADDITIONAL1")) {
         blanketTemperature_ = getF(ini, "ADDITIONAL1", "BLANKETS_TEMP");
         pressureTemperatureGain_ = getF(ini, "ADDITIONAL1", "PRESSURE_TEMPERATURE_GAIN");
@@ -265,6 +268,28 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
         const std::string s = base + suffix;
         if (!ini.hasSection(s)) break;
         TyreCompound c = readCompound(ini, s, version_);
+        // WEAR_CURVE (initCompounds, 0x140282c..): loaded from the car's
+        // data, scaled by 0.01f; then the curve's lowest value and its vKM
+        // are printed ("MAX WEAR AT: %f vKM , mult %f", starting from 100).
+        if (const std::string wear = ini.getString(s, "WEAR_CURVE"); !wear.empty()) {
+            if (auto w = curves(wear)) {
+                c.wearCurve = *w;
+                c.wearCurve.scale(0.01f);
+            } else {
+                std::printf("WARNING: tyre wear curve %s not found\n", wear.c_str());
+            }
+        }
+        {
+            float mult = 100.0f, at = 0.0f;
+            for (int k = 0; k < c.wearCurve.getCount(); ++k) {
+                const auto p = c.wearCurve.getPairAtIndex(k);
+                if (p.second < mult) {
+                    mult = p.second;
+                    at = p.first;
+                }
+            }
+            std::printf("MAX WEAR AT: %f vKM , mult %f\n", static_cast<double>(at), static_cast<double>(mult));
+        }
         const std::string ts = thermalBase + suffix;
         if (ini.hasSection(ts)) {
             // initCompounds (0x140282934..0x140282ba0): SURFACE_TRANSFER,
@@ -337,9 +362,11 @@ void Tyre::reset() {
 float Tyre::getCorrectedD(float d) const {
     // Tyre::getCorrectedD (0x140280190): the thermal factor
     // (TyreThermalModel::getCorrectedD, 0x1402adbc0: · thermalMultD when
-    // active), the pressure term; the wear curve (virtualKM) is not ported.
+    // active), the pressure term, then — when the compound has a wear curve —
+    // · wearCurve((float)virtualKM).
     float v = thermal_.getCorrectedD(d);
     v = v / (std::fabs(status_.pressureDynamic - idealPressure_) * pressureGainD_ + 1.0f);
+    if (wearCurve_.getCount() != 0) v = v * wearCurve_.getValue(static_cast<float>(status_.virtualKM));
     return v;
 }
 
@@ -433,6 +460,7 @@ void Tyre::setCompound(int index) {
     pressureGainD_ = c.pressureGainD;
     idealPressure_ = c.idealPressure;
     pressureRef_ = c.pressureStatic;
+    wearCurve_ = c.wearCurve;
     scTM_ = c.scTM;
     status_.pressureStatic = c.pressureStatic;
     status_.pressureDynamic = c.pressureStatic;
@@ -586,6 +614,15 @@ void Tyre::addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, co
             rr = rr * (slipTerm * 0.001f + 1.0f);
         }
         status_.rollingResistence = -(status_.load * 0.001f * rr * er);
+    }
+    // The wear (0x14027f67a..0x14027f6ca), with a car: virtualKM +=
+    // (double)(((sliding · dt) · tyreConsumptionRate) · m) · 0.001 (double,
+    // 0x1404abb00); sliding = sqrt(slidingVelocityX² + slidingVelocityY²)
+    // (0x14027f2a1), m = load / Fz0 when useLoadForVKM, else 1.
+    if (carSpeed_) {
+        const float sliding = std::sqrt(slidingVelocityX_ * slidingVelocityX_ + slidingVelocityY_ * slidingVelocityY_);
+        const float m = useLoadForVKM_ ? status_.load / Fz0_ : 1.0f;
+        status_.virtualKM = static_cast<double>(sliding * dt * physics_->tyreConsumptionRate * m) * 0.001 + status_.virtualKM;
     }
     status_.D = scTM_.getStaticDY(status_.load);
     status_.ndSlip = out.ndSlip;

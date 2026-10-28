@@ -18,6 +18,7 @@
 
 #include "config/ini.h"
 #include "model/kn5.h"
+#include "physics/abs.h"
 #include "physics/aero.h"
 #include "physics/antiroll_bar.h"
 #include "physics/brakes.h"
@@ -49,6 +50,9 @@ struct CarFiles {
     const config::Ini* aero = nullptr; // aero.ini
     const config::Ini* electronics = nullptr; // electronics.ini (TractionControl, ABS)
     const config::Ini* colliders = nullptr;   // colliders.ini (CarColliderManager)
+    // The main thread's CRT rand state (the suspensions draw from it while
+    // the car is built); null draws nothing.
+    core::CrtRandom* mainRandom = nullptr;
 };
 
 // Car::bounds (acs.pdb CarBounds), set by Car::initColliderMesh.
@@ -97,6 +101,7 @@ public:
     BrakeSystem& brakeSystem() { return *brakeSystem_; }
     Drivetrain& drivetrain() { return *drivetrain_; }
     TractionControl& tractionControl() { return tractionControl_; }
+    ABS& abs() { return abs_; }
     CarControls controls;
     // Car::getSpeed (0x140272160): valueCache.speed, set by stepPreCacheValues.
     float getSpeed() const { return speed_; }
@@ -147,6 +152,7 @@ private:
     float damageZoneLevel_[5] = {};
     AeroCar aeroCar_;
     AeroMap aero_; // Car::aeroMap
+    ABS abs_;                         // Car::abs (+0x958)
     TractionControl tractionControl_; // Car::tractionControl
     // [CONTROLS] STEER_LOCK, STEER_RATIO (Car::initCarData; Car 0x174,
     // 0x178) and Car::step's finalSteerAngleSignal (0x8).

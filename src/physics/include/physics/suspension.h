@@ -7,6 +7,7 @@
 
 #include "config/ini.h"
 #include "core/math.h"
+#include "core/random.h"
 #include "physics/joints.h"
 
 #include <cstdint>
@@ -41,7 +42,13 @@ class Suspension {
 public:
     // Suspension::Suspension (0x1402c0720): loadINI, mirroring, the hub body,
     // attach, the joints' ERP/CFM.
-    Suspension(PhysicsCore& core, RigidBody& carBody, const config::Ini& suspensionsIni, int index);
+    // `random` is the main thread's CRT rand state (the ctor draws the
+    // damage direction from it); null draws nothing (damageDirection 0).
+    Suspension(PhysicsCore& core, RigidBody& carBody, const config::Ini& suspensionsIni, int index,
+               core::CrtRandom* random = nullptr);
+    // SusDamageDef::damageDirection (Suspension +0x1f4): ±1, drawn in the
+    // ctor (0x1402c08d6). The damage itself is not ported.
+    float damageDirection = 0.0f;
 
     void step(float dt);                       // 0x1402c3390
     void setERPCFM(float erp, float cfm);      // 0x1402c3230

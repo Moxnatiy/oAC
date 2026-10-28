@@ -1,5 +1,6 @@
 #include "physics/ac_engine.h"
 
+#include "core/crt.h"
 #include "physics/engine.h"
 
 #include <cmath>
@@ -144,9 +145,14 @@ void Engine::step(const EngineInput& input, float) {
     if (0.0f < fuelPressure) {
         if (static_cast<float>(data.minimum) <= rpm) {
             if (data.overlapGain != 0.0f) {
-                // sin(physicsTime · 0.001 · overlapFreq · rpm · k): k not
-                // decoded yet (0x1404f9590) — not ported.
-                std::printf("WARNING: [OVERLAP] is not ported\n");
+                // The overlap noise (0x14028855c..0x1402885d9), on the absolute
+                // physicsTime: s = sin((((physicsTime · 0.001) · overlapFreq) ·
+                // rpm) · 0.00033333333 (double, 0x1404f9590)); outTorque +=
+                // (float)(s · 0.5 − 0.5) · (|rpm − overlapIdealRPM| · overlapGain).
+                const double s = crt::sin(physics_.physicsTime() * 0.001 * static_cast<double>(data.overlapFreq) *
+                                          static_cast<double>(rpm) * 0.0003333333333333333);
+                const float amp = std::fabs(rpm - data.overlapIdealRPM) * data.overlapGain;
+                status.outTorque = static_cast<double>(static_cast<float>(s * 0.5 - 0.5) * amp) + status.outTorque;
             }
         } else if (!isEngineStallEnabled) {
             // max(outTorque, 15.0) (0x1404bb940).

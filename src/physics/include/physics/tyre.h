@@ -82,6 +82,10 @@ struct TyreCompound {
     // [THERMAL_FRONT] / [THERMAL_FRONT_n] (or REAR) PERFORMANCE_CURVE: core
     // temperature → grip (TyreThermalModel::performanceCurve).
     config::Curve performanceCurve;
+    // TyreModelData::wearCurve (Tyre +0xb0): the compound section's
+    // WEAR_CURVE, values · 0.01f (0x3c23d70a, Curve::scale) at load
+    // (initCompounds); virtualKM → grip multiplier.
+    config::Curve wearCurve;
 };
 
 class Tyre {
@@ -116,6 +120,9 @@ public:
     float angularInertia() const { return angularInertia_; } // data.angularInertia
     float radius() const { return radius_; }                 // data.radius
     float absOverride() const { return absOverride_; }
+    // Tyre::absOverride, written by ABS::step (0x14028f610) and
+    // AIDriver::stepSuperhuman (0x1402a2a60).
+    float& absOverrideRef() { return absOverride_; }
 
     const TyreStatus& status() const { return status_; }
     bool driven() const { return driven_; } // Tyre::driven (read by TractionControl::step)
@@ -184,6 +191,8 @@ private:
     int version_ = 0;
     float Fz0_ = 0, relaxationLength_ = 0, rr0_ = 0, rr1_ = 0, rrSA_ = 0, rrSR_ = 0, rrSlip_ = 0;
     float pressureSpringGain_ = 0, pressureRRGain_ = 0, pressureGainD_ = 0, idealPressure_ = 0, pressureRef_ = 0;
+    config::Curve wearCurve_;    // modelData.wearCurve of the current compound
+    bool useLoadForVKM_ = false; // Tyre::useLoadForVKM (+0x5a0): tyres.ini [VIRTUALKM] USE_LOAD
     SCTM scTM_;
     std::vector<TyreCompound> compounds_;
     int compound_ = 0;

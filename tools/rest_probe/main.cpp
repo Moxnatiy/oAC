@@ -112,10 +112,19 @@ int main(int argc, char** argv) {
     // (RaceManager::initOffline's [TEMPERATURE], PENALTIES, [WIND]) instead
     // of the measured runs' 26 / 32 set by hand.
     std::string raceIniPath;
+    // --seed-main / --seed-physics n: the two CRT rand states (core/random.h)
+    // — the original seeds them from the clock; fixed here so runs repeat.
+    // --clock-start ms: physicsTime before the first step (the original's
+    // ksGetTime() at PhysicsEngine's ctor; 0 here).
+    std::uint32_t seedMain = 1, seedPhysics = 1;
+    double clockStart = 0.0;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--root") root = argv[i + 1];
         else if (a == "--race-ini") raceIniPath = argv[i + 1];
+        else if (a == "--seed-main") seedMain = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 0));
+        else if (a == "--seed-physics") seedPhysics = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 0));
+        else if (a == "--clock-start") clockStart = std::atof(argv[i + 1]);
         else if (a == "--car") car = argv[i + 1];
         else if (a == "--track") track = argv[i + 1];
         else if (a == "--seconds") seconds = std::atof(argv[i + 1]);
@@ -202,6 +211,10 @@ int main(int argc, char** argv) {
     // the whole measured session (captures/orig_respawn8x.oacshm,
     // ksPhysics->roadTemperature).
     engine.roadTemperature = 32.0f;
+    core::CrtRandom mainRandom, physicsRandom;
+    mainRandom.srand(seedMain);
+    physicsRandom.srand(seedPhysics);
+    physics::WindSettings wind;
     if (!raceIniPath.empty()) {
         const auto race = config::Ini::load(raceIniPath);
         if (!race) {
@@ -210,7 +223,7 @@ int main(int argc, char** argv) {
         }
         engine.ambientTemperature = 26.0f; // the engine's own values before initOffline (0x140262430)
         engine.roadTemperature = 30.0f;
-        physics::applyRaceIni(*race, engine);
+        wind = physics::applyRaceIni(*race, engine, mainRandom).wind;
         std::printf("race.ini: ambient %.1f, road %.1f\n", static_cast<double>(engine.ambientTemperature),
                     static_cast<double>(engine.roadTemperature));
     }
@@ -234,7 +247,9 @@ int main(int argc, char** argv) {
     physics::Car c(core, engine, trackSurfaces,
                    {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves,
                     aeroIni ? &*aeroIni : nullptr, electronicsIni ? &*electronicsIni : nullptr,
-                    collidersIni ? &*collidersIni : nullptr});
+                    collidersIni ? &*collidersIni : nullptr, &mainRandom});
+    // initOffline's DynamicTempData, after the cars (main thread's rand).
+    if (!raceIniPath.empty()) physics::makeDynamicTempData(engine, mainRandom);
     c.setupManager().carName = car;
     // CarAvatar::initPhysics: content/cars/<car>/collider.kn5 when it exists
     // (`LOADING COLLIDER MESH FILE: %S`), its root->children[0]->children[0]
@@ -287,7 +302,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     const core::mat44f second = sessionSet[0];
-    double t = 0.0;
+    double t = clockStart;
+    // The queue's first entry: initOffline's generateWind lambda (queued
+    // before the cars), on the physics thread's rand.
+    physics::generateWind(wind, engine, physicsRandom);
     std::printf("goToSpawnPosition PIT\n");
     c.forceRotation({-pit.M31, -pit.M32, -pit.M33});
     c.forcePosition({pit.M41 + shift, pit.M42, pit.M43 + shift}, true);

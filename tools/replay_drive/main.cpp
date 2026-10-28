@@ -271,7 +271,10 @@ int main(int argc, char** argv) {
         if (maxFuel > 0.0f) c.setRequestedFuel(fb / 255.0f * maxFuel, true);
     }
     for (int i = 0; i < 4; ++i) c.tyre(i).setCompound(compound);
-    if (ai) c.tractionControl().isActive = false;
+    if (ai) {
+        c.tractionControl().isActive = false;
+        c.abs().isActive = false;
+    }
     for (const auto& [name, value] : setupValues) {
         physics::SetupItem* item = c.setupManager().find(name);
         if (!item) {

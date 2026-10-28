@@ -1768,3 +1768,79 @@ accidentStopCounter > 0: brake 1, gas 0
 (`getMass` and `addLocalForce` are `IRigidBody` vtable +0x28, +0xd8.) So
 every AI car but car 0 is pushed sideways toward its line and slowed before
 corners by forces that are not the car's physics.
+
+## `ABS` (0xa8) — ported 2026-10-28
+
+Built in `Car::Car` (0x14026c168): flags false, `slipRatioLimit` 0,
+`frequency` 0, **`channels` 4**, `timeAccumulator` 0, `currentMode` 0,
+`currentValue` 1. **`init`** (0x14028ec50): `slipRatioLimit` 0.2, present,
+active, `frequency` 0.05; with electronics.ini: `[ABS_V2]` when it exists,
+else `[ABS]` — `SLIP_RATIO_LIMIT`, `PRESENT`, `ACTIVE`, `CURVE` (tested in
+the chosen section, the file name read from `[ABS] CURVE` in both;
+`currentMode` = the first point equal to the limit), `RATE_HZ` (`frequency
+= 1 / RATE_HZ` when ≠ 0), and for V2 only `CHANNELS` (not 1, 2 or 4 → a
+critical error). **`step`** (0x14028f610): `timeAccumulator += dt`; below
+`frequency` return; reset; `isActive &= isPresent`; inactive or `speed ·
+3.6 ≤ 20` → every `absOverride = 1`, `currentValue = 1`; else a tyre locks
+when `slipRatio < −limit` (strict): 4 channels per wheel, 2 per axle, 1 all
+four together (min of the axles). **`isInAction`** (0x14028f5d0): any
+override ≠ 1. In `stepComponents` after the antiroll bars, before TC. The
+override multiplies the tyre's brake torque. Ported `physics/abs`
+(test_abs).
+
+## `DynamicWingController` (0xb0) — ported 2026-10-28
+
+`aero.ini [DYNAMIC_CONTROLLER_n]` with `WING=k` pushes one onto wing k
+(which then takes its `WING_k` setup item through `inputAngle`). **ctor**
+(0x1402a9df0) → **`initCommon`** (0x1402aa0d0): `INPUT` (BRAKE, GAS, STEER,
+LATG, LONG, SPEED_KMH, SUS_TRAVEL_LR, SUS_TRAVEL_RR; else `ERROR: INPUT
+UNDEFINED`), `COMBINATOR` (ADD, MULT), `LUT` (`content/cars/<car>/data/`),
+`FILTER` → `filter = ((1 − FILTER) · 1.3333334f) · 333.33334f`
+(0x1402aa934..0x1402aa948), `UP_LIMIT`, `DOWN_LIMIT`, `outputAngle = 0`.
+**`getInput`** (0x1402a9ef0): controls, `accG.x/.z`, `getSpeed · 3.6`,
+`suspensions[2|3]->getStatus().travel · 1000`. **`step`** (0x1402aaa70):
+`t = lut(input)`; `|t − out| ≥ 0.001f` → `out += (t − out) · clamp(filter
+· 0.003f, 0, 1)`, else `out = t`. **`Wing::stepDynamicControllers`**
+(0x1402b2dd0), in `Wing::step` unless overridden: from `inputAngle`, each
+controller steps, ADD `+ out` / MULT `· out`, clamped to [down, up];
+`status.angle` = the result. Ported (`physics/aero`; `accG` not ported —
+LATG / LONG read 0).
+
+## The tyre's wear — ported 2026-10-28
+
+`initCompounds`: `[VIRTUALKM] USE_LOAD` → `useLoadForVKM` (+0x5a0,
+0x140280d04); per compound `WEAR_CURVE` loaded and `Curve::scale(0.01f)`,
+then `MAX WEAR AT: %f vKM , mult %f` (the lowest value from 100) — ours
+prints the original's values (27.5 / 0.7, 50 / 0.8 for lotus_elise_sc).
+`addTyreForcesV10` (0x14027f67a..0x14027f6ca), with a car: `virtualKM +=
+(double)(((sqrt(slidingVelocityX² + slidingVelocityY²) · dt) ·
+tyreConsumptionRate) · m) · 0.001`, `m = load / Fz0` when `useLoadForVKM`,
+else 1. `getCorrectedD` (0x140280190): `· wearCurve((float)virtualKM)` when
+the curve has points. Respawn diff unchanged; the AI launch within 2 %.
+
+## Randomness and the clock — made controllable 2026-10-28
+
+The original's physics-side random draws, all through MSVCR120 `rand`
+(per-thread LCG: `seed · 214013 + 2531011`, `(seed >> 16) & 0x7fff`) and
+`ksRand` (0x1400337c0: `rand · 3.0518509e-5f`; 0x140033770: that · (max −
+min) + min):
+
+| draw | thread | ported in |
+|---|---|---|
+| `[WIND]` speed `ksRand(min, max)`, direction `ksRand(0, 360)` when < 0 (initOffline) | main | `session_setup::applyRaceIni` |
+| `generateWind` lambda (0x140133ac0): `base ± 20 %`, direction `± 20°` | physics | `session_setup::generateWind` → `PhysicsEngine::setWind` |
+| `Suspension::Suspension` (0x1402c08d6): `damageDirection = rand·k·100 < 50 ? −1 : 1` | main | `Suspension(…, random)` |
+| `DynamicTempData`: `n = (int)ksRand(4, 10)`, points `ksRand(−20, 20)` | main | `session_setup::makeDynamicTempData` |
+| skin choice for a missing skin, AI, particles, cameras | main | not ported (not physics) |
+
+`PhysicsEngine::setWind` (0x1402645a0) and `stepWind` (0x140265380) are
+ported (`wind.vector` is what `Car::getGroundWindVector` reads). The
+absolute clock reaches the physics in `stepWind` (through the session
+start) and in `Engine::step`'s overlap noise (0x14028855c, now ported:
+`sin((((t · 0.001) · freq) · rpm) · 0.00033333)`, `· 0.5 − 0.5`, `·
+|rpm − ideal| · gain`). `rest_probe --seed-main`, `--seed-physics`
+(default 1), `--clock-start` (default 0) fix them; two seeded race starts
+of ours are identical bit for bit (3300 steps). The original seeds both
+threads from `ksGetSystemTime()` and starts `physicsTime` at
+`ksGetTime()` — not reproducible, not measured. The CRT `rand` itself is
+not yet checked against the bottle's DLL.
