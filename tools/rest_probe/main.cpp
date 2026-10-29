@@ -27,6 +27,7 @@
 #include "physics/session_setup.h"
 #include "physics/track_surfaces.h"
 #include "telemetry/pages.h"
+#include "telemetry/recorded_controls.h"
 #include "telemetry/shm_log_format.h"
 #include "vfs/car_data.h"
 #include "vfs/dlc.h"
@@ -44,6 +45,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -126,11 +128,20 @@ int main(int argc, char** argv) {
                                   "/Library/Application Support/CrossOver/Bottles/assettocorsa/drive_c/users/crossover/"
                                   "Documents/Assetto Corsa/cfg/";
     std::string assistsIniPath = bottleCfg + "assists.ini", controlsIniPath = bottleCfg + "controls.ini";
+    // --inputs <log> --inputs-offset N: a driven case (docs/research/
+    // 06-driven-case.md) — before logged step s, the controls are the
+    // original's page N + s (gas, brake, steer; telemetry/recorded_controls).
+    std::string inputsPath;
+    long inputsOffset = 0;
+    float preBrake = 1.0f;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--root") root = argv[i + 1];
         else if (a == "--race-ini") raceIniPath = argv[i + 1];
         else if (a == "--assists-ini") assistsIniPath = argv[i + 1];
+        else if (a == "--inputs") inputsPath = argv[i + 1];
+        else if (a == "--inputs-offset") inputsOffset = std::atol(argv[i + 1]);
+        else if (a == "--pre-brake") preBrake = static_cast<float>(std::atof(argv[i + 1]));
         else if (a == "--controls-ini") controlsIniPath = argv[i + 1];
         else if (a == "--seed-main") seedMain = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 0));
         else if (a == "--seed-physics") seedPhysics = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 0));
@@ -343,6 +354,9 @@ int main(int argc, char** argv) {
     // UDP 0x4b → goToSpawnPosition("PIT")): S seconds of the session unlogged,
     // then car 0 back on its spot, and the log starts there.
     if (respawn > 0.0) {
+        // --pre-brake b: controls.brake during these S seconds (1: the locked
+        // controls of the measured rest runs; 0: unlocked, no key pressed).
+        c.controls.brake = preBrake;
         const long pre = static_cast<long>(respawn * 1000.0 / 3.0);
         for (long s = 0; s < pre; ++s) {
             t += 3.0;
@@ -543,9 +557,31 @@ int main(int argc, char** argv) {
     std::fwrite(&h, sizeof h, 1, f);
 
     std::FILE* tr = trace.empty() ? nullptr : std::fopen(trace.c_str(), "w");
+    std::optional<telemetry::RecordedControls> inputs;
+    if (!inputsPath.empty()) {
+        std::string err;
+        const auto log = telemetry::ShmLog::load(inputsPath, &err);
+        if (!log) {
+            std::fprintf(stderr, "--inputs: %s\n", err.c_str());
+            return 1;
+        }
+        inputs.emplace(*log);
+        std::printf("--inputs: %zu pages, step 0 = packet %ld\n", inputs->size(), inputsOffset);
+    }
+    long missedInputs = 0;
     if (tr) std::fprintf(tr, "step\ttyre\tslipRatio\tslipAngle\tFx\tFy\troadVx\tslideVx\tslideVy\tfeedback\tomega\tload\tbodyX\tbodyY\tbodyZ\n");
     const long steps = static_cast<long>(seconds * 1000.0 / 3.0);
     for (long s = 0; s < steps; ++s) {
+        // A missed page keeps the previous step's controls (counted).
+        if (inputs) {
+            if (const auto rc = inputs->at(static_cast<std::int32_t>(inputsOffset + s))) {
+                c.controls.gas = rc->gas;
+                c.controls.brake = rc->brake;
+                c.controls.steer = rc->steer;
+            } else {
+                ++missedInputs;
+            }
+        }
         t += 3.0;
         engine.step(0.003f, t, t);
         if (tr) {
@@ -673,6 +709,7 @@ int main(int argc, char** argv) {
         }
     }
     std::fclose(f);
+    if (inputs) std::printf("--inputs: %ld steps without a recorded page (previous controls kept)\n", missedInputs);
     if (tr) std::fclose(tr);
     std::printf("wrote %s (%ld steps)\n", out.c_str(), steps);
     return 0;

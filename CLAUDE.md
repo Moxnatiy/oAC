@@ -385,10 +385,14 @@ What the original offers, in the order to establish them:
   `[AC_APPS] ENABLE_DEV_APPS`, `[TELEMETRY] EXPORT_ENTIRE_SESSION` and
   `DEBUG_PHYSICS`, and `TyreTester` in `ksPhysicsAC` — what each produces is not
   established yet.
-* **Input**: a scripted virtual controller (vJoy/ViGEm on Windows) replaying an
-  input file, so the original gets exactly the inputs ours gets. Until that exists,
-  start with measures that need no input: a car settling at rest (loads, travel,
-  ride height, CG height), the engine at idle.
+* **Input** (since 2026-10-29, docs/research/06-driven-case.md): the keyboard
+  provider reads `GetAsyncKeyState` on the physics thread, so `tools/ac_input`
+  (`SendInput` in the bottle) drives the original; the ESC menu's Drive (a
+  click) lifts the controls lock (brake 1). The original's inputs are not
+  replayed into it but **recorded**: the physics page's gas, brake and steer
+  are the controls each step used, and `rest_probe --inputs` feeds them to
+  ours step for step. Open: the original's respawn carries some state from
+  before it that ours does not (06-driven-case.md, "Finding").
 * **Frames**: RenderDoc captures of the original (D3D11) are the only source for
   renderer measurements.
 
@@ -437,6 +441,7 @@ never for control flow.
 | `tools/ac_shm_log` (Windows, `build.sh` with mingw-w64) | per-step log of the original's shared-memory pages, run in the bottle; keeps for each packet the latest copy confirmed by re-reading `packetId` (two equal copies were not enough: torn reads under Wine) | **works**: no torn packets since 2026-10-22 (`orig_respawn8x_v2`); captures before that tear |
 | `replay_drive` (C++) | a replay car's recorded inputs (gas, brake, steer, gear per 30 ms frame) through our physics from an injected frame-0 state, against the recording: position error, speed, rpm; `--clutch`, `--trace n` | works; with TC and `--blankets` 0.6 m at 1.2 s, 4.7 m at 3 s; the gearing differs (docs/research/05-replay-drive.md) |
 | `acr_info` (C++) | a replay (`.acr`) read to its last byte with `src/replay`: header, cars, `--car i --frame k` one car's pose | **works**: `content/benchmark/benchmark.acr` |
+| `tools/ac_input` — `ac_input.exe <script>` (Windows, `build.sh`) + `drive_case.sh` | a timed script of `SendInput` key and mouse events into acs.exe in the bottle (`<ms> down|up <vk>`, `<ms> click <x> <y>` in client pixels, `<ms> front`); `drive_case.sh` logs the pages, respawns car 0 and plays a script | **works**: Drive unlocks (`click 49 173`), keys reach `GetAsyncKeyState` (06-driven-case.md) |
 | `tools/ac_key` — `ac_key.exe <vk>` (Windows, `build.sh`) | one key press posted to acs.exe's window in the bottle; `0x77` (F8) is the game's own screenshot (`Sim::onKeyDown` → `ScreenCapturer::takeScreen`) into `Documents/Assetto Corsa/screens` — the frame capture of the original | **works** (docs/research/04-benchmark.md) |
 | `tools/ac_command.py` | the original's own remote control (UDP 9666, `UDPCommandListener`): `pit` puts car 0 back on its spot, `restart` restarts the session — repeated starts and landings without relaunching | **works**: a respawn lands inside the page (03-car-at-rest.md, eighth pass) |
 | `shm_log_info`, `telemetry_diff` (C++) | a log's rate and gaps; two logs → the first diverging channel and step, `--summary` per channel, `--offset N` (A's packet N against B's step 0: the original's respawn against `rest_probe --respawn`), `--steps M`, `--tolerate-stale` (A's torn reads: an element equal to the previous step in both logs counts as equal, counted), `--drop-a p1,p2`; `shm_log_info --stats f --dump n --packet k`: a field's values from packet k | works |
