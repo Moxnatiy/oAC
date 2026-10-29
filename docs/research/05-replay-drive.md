@@ -243,3 +243,49 @@ comparison ends there.
   12 s; speed within 1–2 %**. Remaining: ~1 km/h lost in the first 0.75 s
   after the injection (less rear slip: 0.057 against 0.071 slip ratio), the
   compound unknown (0, 1, 2 change little), blankets assumed.
+
+## Sixth pass (2026-10-28): the assists and the clock
+
+* The car now has Autoclutch, AutoShifter and AutoBlip (ksPhysicsAC.md).
+  `--ai` sets them as `AIDriver::AIDriver` does (shifter off, autoclutch on
+  for starts and changes, autoblip on). The player car takes `--assists
+  c,b,s`, mirroring `DrivingAssistManager`'s cfg/assists.ini. They are off
+  by default because the recording's assists are not known. A car's
+  `[AUTOBLIP] ELECTRONIC` blips whatever the assist says.
+* `--clock-start ms`: AutoBlip compares the absolute `physicsTime` with
+  `blipStartTime` (0 from `init`), so a clock that starts at 0 would blip
+  through the first `blipPerformTime` ms. The default is the start frame's
+  time in the recording (`start · recordIntervalMS`, 1800 ms from frame
+  60).
+* The injected start also sets the autoclutch's `clutchValueSignal = 1`
+  (engaged). Without that, the assist would slip the clutch from 0 over
+  the first `1 / clutchSpeed` s: the car is 8 km/h slow at 6 s and 24.7 m
+  off at 11.9 s.
+* **Result**, the same command as the fifth pass, max position error over
+  the first 12 s: `--assists` 0,0,0 5.85 m (unchanged), 1,0,0 and 1,1,0
+  5.77 m, `--ai` 5.22 m; speed within 1–2 %.
+* **Past 12 s** (not new: HEAD 001960c does the same): after La Source the
+  heading drifts (−8° at 12.9 s) and the car leaves the recorded line. Once
+  it is off the track the driven wheels and the engine run away to
+  −10⁵ rpm. This is open: the first channel to diverge is the yaw after the
+  hairpin, and the runaway is a second, separate failure.
+
+## Seventh pass (2026-10-29): the mechanics the car still lacked
+
+* Ported since the sixth pass: `StabilityControl`, the fuel consumption,
+  grain / blister / flat spots, the driving assists (ksPhysicsAC.md).
+  `replay_drive` keeps the engine's ctor rates (`FUEL_RATE`, `TYRE_WEAR`
+  1.0): the benchmark session's assists.ini is not known.
+* `--ai` now also does what `AIDriver::acquireControls` does to the
+  stability control: `useBeta = true`, `gain = 2.0` (0 within 1 s of a
+  collision; collisions not ported).
+* **Result**, the sixth pass's command: without `--ai` unchanged up to
+  12 s (5.85 m). With `--ai` the car no longer spins out of La Source
+  (yaw error −16° at 12.9 s, about −24° after, where before it went to
+  −75°); it still leaves the line, and the rear wheels still run away
+  (−626 rad/s at 15.8 s).
+* What the replay cannot give: a bit-for-bit comparison. Its inputs are
+  30 ms frames and its start state is injected, and the rpm already differs
+  by 1–5 % at 1 s (6252 against 6556 in 2nd gear: the gearing, fifth
+  pass). Bit-exact driving needs the original driven by the same inputs
+  per step (CLAUDE.md, "Measuring the original": input).

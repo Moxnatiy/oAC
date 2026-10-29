@@ -15,10 +15,11 @@ namespace oac::physics {
 
 namespace {
 
-// 0.5f (0x3f000000), 1/g 0.10197838f (0x3dd0da0b), rad→deg 57.29578f
-// (0x42652ee1), deg→rad 0.017453f (0x3c8ef998).
+// 0.5f (0x3f000000), 1/g 0.101978384f (0x3dd0da0b, 1 / 9.806; the literal
+// 0.10197838f would round to 0x3dd0da0a), rad→deg 57.29578f (0x42652ee1),
+// deg→rad 0.017453f (0x3c8ef998).
 constexpr float kHalf = 0.5f;
-constexpr float kToKG = 0.10197838f;
+constexpr float kToKG = 0.101978384f;
 constexpr float kRadToDeg = 57.29578f;
 constexpr float kDegToRad = 0.017453f;
 

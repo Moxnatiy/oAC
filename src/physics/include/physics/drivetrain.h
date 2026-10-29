@@ -15,6 +15,7 @@
 #include "config/ini.h"
 #include "physics/ac_engine.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,8 @@ public:
     // (timeout gearDnTime).
     bool gearDown(bool gearboxLocked, float speedKMH);
     bool isChangingGear() const { return request != GearChangeRequest::None; } // 0x1402673b0
+    // evOnGearRequest (gearUp / gearDown): true for up. Autoclutch's handler.
+    std::function<void(bool up)> onGearRequest;
 
     // DownshiftProtection (acs.pdb): drivetrain.ini [DOWNSHIFT_PROTECTION]
     // ACTIVE, DEBUG, OVERREV, LOCK_N — read only when the section exists and

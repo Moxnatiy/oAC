@@ -71,6 +71,22 @@ public:
     float turboBoostDamageThreshold = 0.0f, turboBoostDamageK = 0.0f, rpmDamageK = 0.0f, bovThreshold = 0.2f;
     float gasCoastOffset = 0.0f;
     int coastEntryRpm = 0;
+    // precalculatePowerAndTorque (0x140287d10), from Engine::init after
+    // reset: every 50 rpm from 0 below the power curve's last reference,
+    // the largest torque (strictly) and its rpm, and the largest power
+    // (rpm · torque) · 0.1047f (the float at 0x1404f958c, bits 0x3dd66cf4 —
+    // not 2π/60) and its rpm.
+    float maxPowerW = 0.0f, maxTorqueNM = 0.0f, maxPowerRPM = 0.0f, maxTorqueRPM = 0.0f;
+    void precalculatePowerAndTorque();
+    // getMaxPowerW (0x140285a80): maxPowerW_Dynamic when > 0 (COMISS + JBE),
+    // else (Σ turbos' data.maxBoost + 1.0f) · maxPowerW — the sum from 0.0f in
+    // vector order; turbos are not ported, so the sum is 0.
+    float getMaxPowerW() const {
+        if (maxPowerW_Dynamic > 0.0f) return maxPowerW_Dynamic;
+        return (0.0f + 1.0f) * maxPowerW;
+    }
+    // getLimiterRPM (0x140285a50): (int)((float)limiter · limiterMultiplier).
+    int getLimiterRPM() const { return static_cast<int>(static_cast<float>(data.limiter) * limiterMultiplier); }
 
 private:
     void loadINI(const config::Ini& ini, const CurveReader& curves); // 0x140286100

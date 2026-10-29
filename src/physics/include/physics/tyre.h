@@ -57,7 +57,12 @@ struct TyreStatus {
     float rollingResistence = 0, feedbackTorque = 0, loadedRadius = 0, effectiveRadius = 0, liveRadius = 0;
     float pressureStatic = 0, pressureDynamic = 0;
     double virtualKM = 0;
+    // +0x80, +0x88: Tyre::stepGrainBlister (0x140284600), 0..100; into SCTM
+    // as floats (addTyreForcesV10).
+    double grain = 0, blister = 0;
     float inflation = 1.0f;
+    double flatSpot = 0;               // +0x98: Tyre::stepFlatSpot (0x140284500), 0..1
+    float lastGrain = 0, lastBlister = 0; // +0xa0, +0xa4: Tyre::reset keeps the values it clears
 };
 
 // One compound of a wheel as Tyre::initCompounds (0x140280800) reads it from
@@ -73,6 +78,13 @@ struct TyreCompound {
     float thermalRollingK = 0.5f;        // ROLLING_K (0x3f000000)
     float thermalRollingSurfaceK = 0.0f; // SURFACE_ROLLING_K, VERSION > 5
     float optimumTemp = 80.0f;           // TyreData +0x3c: ctor 80 (0x42a00000); from PERFORMANCE_CURVE
+    // TyreData +0x20..+0x34, +0x40 (TyreCompoundDef ctor 0x14027d0a9: 0,
+    // 9000 (0x460ca000), 1, 1, 0, 0, 0): the thresholds from
+    // PERFORMANCE_CURVE, GRAIN_/BLISTER_ GAMMA and GAIN (VERSION > 2), the
+    // softness index (initCompounds).
+    float grainThreshold = 0.0f, blisterThreshold = 9000.0f;
+    float grainGamma = 1.0f, blisterGamma = 1.0f, grainGain = 0.0f, blisterGain = 0.0f;
+    float softnessIndex = 0.0f;
     TyrePatchData thermalPatchData;      // TyreCompoundDef +0x35c
     // TyreModelData
     float Fz0 = 0, relaxationLength = 0, rr0 = 0, rr1 = 0, rrSA = 0, rrSR = 0, rrSlip = 0;
@@ -142,6 +154,7 @@ public:
         status_.isLocked = false;
     }
     const TyreThermalModel& thermalModel() const { return thermal_; }
+    const config::Curve& wearCurve() const { return wearCurve_; } // modelData.wearCurve (Tyre +0xb0)
     float thermalInput() const { return thermalInput_; } // TyreStatus::thermalInput
     const core::vec3f& contactPoint() const { return contactPoint_; }
     const core::vec3f& contactNormal() const { return contactNormal_; }
@@ -167,6 +180,8 @@ private:
     float getDynamicK() const;          // 0x140280560
     float getCorrectedD(float d) const; // 0x140280190
     void stepThermalModel(float dt);    // 0x140284ca0
+    void stepGrainBlister(float dt, float hubVelocity); // 0x140284600
+    void stepFlatSpot(float dt, float hubVelocity);     // 0x140284500
     void stepThermalFlows(float dt);    // stepThermalModel's part under the finite-input check
     void stepDirtyLevel(float dt, float speed, const SurfaceDef* surface); // 0x1402843d0
 
@@ -187,6 +202,9 @@ private:
     bool driven_;
     // TyreData
     float width_ = 0, radius_ = 0, k_ = 0, d_ = 0, angularInertia_ = 0, rimRadius_ = 0, radiusRaiseK_ = 0;
+    float grainThreshold_ = 0, blisterThreshold_ = 9000.0f, grainGamma_ = 1.0f, blisterGamma_ = 1.0f;
+    float grainGain_ = 0, blisterGain_ = 0, softnessIndex_ = 0;
+    static constexpr float flatSpotK_ = 0.15f; // Tyre::flatSpotK (+0x650, const), Tyre ctor: 0.15 (0x3e19999a)
     // TyreModelData (the parts used)
     int version_ = 0;
     float Fz0_ = 0, relaxationLength_ = 0, rr0_ = 0, rr1_ = 0, rrSA_ = 0, rrSR_ = 0, rrSlip_ = 0;

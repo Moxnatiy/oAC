@@ -14,6 +14,8 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     if (files.car->hasSection("FUEL_EXT")) fuelKG_ = files.car->getFloat("FUEL_EXT", "KG_PER_LITER").value_or(0.0f);
     fuel_ = files.car->getFloat("FUEL", "FUEL").value_or(0.0f);
     if (fuel_ == 0.0) fuel_ = 30.0;
+    // [FUEL] CONSUMPTION, a float widened to double (initCarData; Car +0x3dc0).
+    fuelConsumptionK_ = static_cast<double>(files.car->getFloat("FUEL", "CONSUMPTION").value_or(0.0f));
     requestedFuel_ = static_cast<float>(fuel_);
     steerLock_ = files.car->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
     steerRatio_ = files.car->getFloat("CONTROLS", "STEER_RATIO").value_or(0.0f);
@@ -62,6 +64,17 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     {
         Tyre* t4[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
         drivetrain_ = std::make_unique<Drivetrain>(engine_, *files.drivetrain, *files.engine, files.curves, t4);
+        // Autoclutch::init (after Drivetrain::init in Car::Car): drivetrain.ini
+        // [AUTOCLUTCH], and its evOnGearRequest handler.
+        autoClutch_.init(files.drivetrain);
+        // AutoBlip::init, AutoShifter::init (in Car::Car's order); the gear
+        // request reaches Autoclutch's handler, then AutoBlip's.
+        autoBlip_.init(files.drivetrain);
+        autoShift_.init(files.drivetrain, files.ai);
+        drivetrain_->onGearRequest = [this](bool up) {
+            autoClutch_.onGearRequest(up);
+            autoBlip_.onGearRequest(up, controls.clutch, engine_.physicsTime());
+        };
     }
     // Car::buildARBS (0x14026f750), after EDL::init: the front bar on hubs
     // 0, 1, the rear on 2, 3; k = suspensions.ini [ARB] FRONT / REAR
@@ -99,6 +112,26 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     setupManager_ = std::make_unique<SetupManager>();
     AntirollBar* arbs[2] = {&antirollBars_[0], &antirollBars_[1]};
     setupManager_->initItems(s, t, brakeSystem_.get(), arbs, &aero_.wings, drivetrain_.get());
+    // Telemetry, SplineLocator: not ported. StabilityControl::init (0x1402bfa30).
+    stabilityControl_.init();
+    // The end of Car::Car (0x14026d687..0x14026d717): powerClassIndex =
+    // getMaxPowerW · (1.0f / getTotalMass(true)), printed with the power in
+    // HP (· 0.00134102f, 0x1404f7864) and the mass. carHalfWidth (max of
+    // RaceEngineer's front and rear track · 0.5f + 0.3f) is not ported.
+    const float inv = 1.0f / getTotalMass(true);
+    powerClassIndex_ = drivetrain_->acEngine.getMaxPowerW() * inv;
+    std::printf("POWER CLASS INDEX: %f (%s) PW:%f (%f HP) W:%f\n", static_cast<double>(powerClassIndex_), files.unixName.c_str(),
+                static_cast<double>(drivetrain_->acEngine.getMaxPowerW()),
+                static_cast<double>(drivetrain_->acEngine.getMaxPowerW() * 0.00134102f), static_cast<double>(getTotalMass(true)));
+}
+
+float Car::getTotalMass(bool withFuel) const {
+    float m = body_->getMass() + suspensions_[0]->getMass();
+    m = suspensions_[1]->getMass() + m;
+    m = suspensions_[2]->getMass() + m;
+    m = suspensions_[3]->getMass() + m;
+    if (withFuel) m = m + static_cast<float>(fuel_) * fuelKG_;
+    return m;
 }
 
 void Car::applySetupScreen(const config::Ini& setupIni, const config::Ini& tyresIni) {
@@ -214,13 +247,19 @@ void Car::updateBodyMass() {
     // Car::updateBodyMass (0x140276c70).
     float hubMasses[4];
     for (int i = 0; i < 4; ++i) hubMasses[i] = suspensions_[i]->getMass();
-    if (physics::updateBodyMass(mass_, *body_, engine_.physicsTime(), hubMasses, 0.0f)) {
+    if (physics::updateBodyMass(mass_, *body_, engine_.physicsTime(), hubMasses, ballastKG_)) {
         float fuelMass = static_cast<float>(static_cast<double>(fuelKG_) * fuel_);
         if (fuelMass <= 0.1f) fuelMass = 0.1f; // 0.1f at 0x1414196e0, CMOVBE
         // The box: 0.5 on every side (0x1414196ec, 0x140276db9 — the
         // decompiler's 0.1 was the clamp's local).
         fuelTankBody_->setMassBox(fuelMass, 0.5f, 0.5f, 0.5f);
     }
+}
+
+float Car::getCGHeight() const {
+    float s = 0.0f;
+    for (const auto& t : tyres_) s = s + t->contactPoint().y;
+    return body_->getPosition().y - s * 0.25f;
 }
 
 void Car::step(float dt) {
@@ -242,7 +281,28 @@ void Car::step(float dt) {
     // With one car the loop skips its own stream and the result is
     // (ρ − 1·ρ)·k + 1·ρ = ρ bit for bit, so only ρ is ported.
     aero_.airDensity = engine_.getAirDensity();
-    // Fuel consumption: not ported.
+    // Fuel consumption (Car::step, 0x14027604c..0x1402760f4): boost =
+    // turboBoost >= 0 ? (double)turboBoost : 0 (COMISS/JNC: NaN gives 0);
+    // fuel −= (((((double)((|rpm| · dt) · gasUsage) · (boost + 1.0)) ·
+    // fuelConsumptionK) · 0.001 (0x1404abb00)) · (double)fuelConsumptionRate);
+    // fuel > 0 → fuelPressure 1, else fuel 0 and fuelPressure 0.
+    {
+        const float tb = drivetrain_->acEngine.status.turboBoost;
+        const double boost = 0.0f <= tb ? static_cast<double>(tb) : 0.0;
+        const float rpm = drivetrain_->getEngineRPM();
+        double x = static_cast<double>(std::fabs(rpm) * dt * drivetrain_->acEngine.gasUsage);
+        x = x * (boost + 1.0);
+        x = x * fuelConsumptionK_;
+        x = x * 0.001;
+        x = x * static_cast<double>(engine_.fuelConsumptionRate);
+        fuel_ = fuel_ - x;
+        if (0.0 < fuel_) {
+            drivetrain_->acEngine.fuelPressure = 1.0f;
+        } else {
+            fuel_ = 0.0;
+            drivetrain_->acEngine.fuelPressure = 0.0f;
+        }
+    }
     updateBodyMass();
     // Car::step 7a (0x140276250): (steerLock · controls.steer) / steerRatio,
     // a DIVSS; _fdtest > 0 (infinite or NaN) gives 0.
@@ -250,8 +310,10 @@ void Car::step(float dt) {
         const float s = steerLock_ * controls.steer / steerRatio_;
         finalSteerAngleSignal_ = std::isfinite(s) ? s : 0.0f;
     }
-    // Autoclutch::step: not ported. Sleeping (docs/functions/ksPhysicsAC.md,
+    // Autoclutch::step (0x1402b9590): controls.clutch from the rpm or a
+    // gear-change sequence. Then sleeping (docs/functions/ksPhysicsAC.md,
     // Car::step 8): at rest the body and the fuel tank are stopped every step.
+    autoClutch_.step(dt, {drivetrain_->currentGear, drivetrain_->engine.velocity, speed_ * 3.6f, controls.gas}, controls.clutch);
     {
         bool allLoaded = true;
         for (auto& t : tyres_) {
@@ -275,6 +337,18 @@ void Car::step(float dt) {
             }
         }
     }
+    // accG (Car::step, 0x1402763a7..0x14027644a): a = ((v − lastVelocity) ·
+    // (1.0f / dt)) · 0.101978384f per axis — the float at 0x1404c7164, bits
+    // 0x3dd0da0b, 1 / 9.806 (the literal 0.10197838f would round to 0x3dd0da0a);
+    // lastVelocity = v; accG = body->worldToLocalNormal(a) (vtable +0x68).
+    {
+        const core::vec3f v = body_->getVelocity();
+        const float inv = 1.0f / dt;
+        const core::vec3f a{(v.x - lastVelocity_.x) * inv * 0.101978384f, (v.y - lastVelocity_.y) * inv * 0.101978384f,
+                            (v.z - lastVelocity_.z) * inv * 0.101978384f};
+        lastVelocity_ = v;
+        accG_ = body_->worldToLocalNormal(a);
+    }
     // stepThermalObjects: not ported. stepComponents (0x1402764d0), the
     // reversed parts in their order.
     Tyre* t[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
@@ -297,6 +371,26 @@ void Car::step(float dt) {
     steering_.step(finalSteerAngleSignal_, *suspensions_[0], *suspensions_[1]);
     stage("steering", true);
     // AutoBlip, AutoShifter, GearChanger (not ported), then:
+    // AutoBlip::step (0x1402b9ef0), AutoShifter::step (0x1402ba7f0). The
+    // controls lock is not ported (unlocked).
+    autoBlip_.step(engine_.physicsTime(), speed_ * 3.6f, false, controls.gas);
+    {
+        AutoShifterInputs in;
+        in.sessionStarted = engine_.hasSessionStarted(300.0);
+        in.currentGear = drivetrain_->currentGear;
+        in.gearCount = static_cast<int>(drivetrain_->gears.size());
+        in.isChangingGear = drivetrain_->isChangingGear();
+        in.engineRPM = drivetrain_->getEngineRPM();
+        in.limiterRPM = drivetrain_->acEngine.getLimiterRPM();
+        in.maxPowerRPM = drivetrain_->acEngine.maxPowerRPM;
+        in.maxTorqueRPM = drivetrain_->acEngine.maxTorqueRPM;
+        // RaceEngineer::getDrivingTyresSlip (0x14027bc20): FWD → tyres 0, 1, else 2, 3.
+        const int a = drivetrain_->tractionType == TractionType::FWD ? 0 : 2;
+        const float s0 = tyres_[a]->status().ndSlip, s1 = tyres_[a + 1]->status().ndSlip;
+        in.drivingTyresSlip = s0 <= s1 ? s1 : s0;
+        in.speed = speed_;
+        autoShift_.step(dt, in, {controls.gearUp, controls.gearDn, controls.gas, controls.clutch});
+    }
     // GearChanger::step (0x1402bab50).
     gearChanger_.wasGearUpTriggered = gearChanger_.wasGearDnTriggered = false;
     if (controls.requestedGearIndex == -1) {
@@ -340,6 +434,18 @@ void Car::step(float dt) {
     stage("tractionControl", true);
     // SpeedLimiter (not ported), CarColliderManager, then:
     setupManager_->step();
+    // Telemetry, DriftModeComponent, PerformanceMeter, LapInvalidator,
+    // PenaltyManager (car 0 only), SplineLocator: not ported — none touches
+    // the bodies. Then StabilityControl::step (0x1402bfa50); TimeTransponder,
+    // FuelLapEvaluator: not ported.
+    {
+        StabilityControlInputs in;
+        in.mass = body_->getMass();
+        in.localVelocity = body_->getLocalVelocity();
+        in.speed = speed_;
+        for (int i = 0; i < 4; ++i) in.slipAngleRAD[i] = tyres_[i]->status().slipAngleRAD;
+        if (const auto torque = stabilityControl_.step(dt, in)) body_->addLocalTorque(*torque);
+    }
 }
 
 } // namespace oac::physics

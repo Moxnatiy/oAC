@@ -16,7 +16,8 @@ void PhysicsEngine::onNewSession(const SessionInfo& info) {
 }
 
 void PhysicsEngine::setWind(float speed, float deg) {
-    const core::mat44f m = core::createFromAxisAngle({0.0f, 1.0f, 0.0f}, -(deg * 0.017453292f));
+    // deg · 0.017453f (0x1414196dc, bits 0x3c8ef998), negated (0x1402645f7..0x1402645ff).
+    const core::mat44f m = core::createFromAxisAngle({0.0f, 1.0f, 0.0f}, -(deg * 0.017453f));
     std::printf("Setting wind %f kmh direction: %f deg\n", static_cast<double>(speed * 3.6f), static_cast<double>(deg));
     wind.directionDeg = deg;
     wind.vector.x = m.M21 * 0.0f + m.M11 * 0.0f + m.M31 * speed;

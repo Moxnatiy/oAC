@@ -19,6 +19,9 @@
 #include "config/ini.h"
 #include "model/kn5.h"
 #include "physics/abs.h"
+#include "physics/autoblip.h"
+#include "physics/autoclutch.h"
+#include "physics/autoshifter.h"
 #include "physics/aero.h"
 #include "physics/antiroll_bar.h"
 #include "physics/brakes.h"
@@ -27,6 +30,7 @@
 #include "physics/engine.h"
 #include "physics/setup.h"
 #include "physics/setup_screen.h"
+#include "physics/stability_control.h"
 #include "physics/steering.h"
 #include "physics/suspension.h"
 #include "physics/traction_control.h"
@@ -53,6 +57,8 @@ struct CarFiles {
     // The main thread's CRT rand state (the suspensions draw from it while
     // the car is built); null draws nothing.
     core::CrtRandom* mainRandom = nullptr;
+    const config::Ini* ai = nullptr;          // ai.ini (AutoShifter's fallback [GEARS])
+    std::string unixName;                     // Car::unixName: the car's folder (log prints)
 };
 
 // Car::bounds (acs.pdb CarBounds), set by Car::initColliderMesh.
@@ -98,6 +104,12 @@ public:
     void initColliderMesh(const model::Kn5Node& mesh, const core::mat44f& matrix);
     const CarBounds& bounds() const { return bounds_; }
     unsigned physicsGUID() const { return physicsGUID_; }
+    // Car::accG (g, body frame), set each Car::step; the page's accG.
+    const core::vec3f& accG() const { return accG_; }
+    // Car::getTotalMass (0x140272570): (((body + hub 0) + hub 1) + hub 2) +
+    // hub 3 (ISuspension +0x90), with `withFuel` + (float)fuel · fuelKG.
+    float getTotalMass(bool withFuel) const;
+    float powerClassIndex() const { return powerClassIndex_; }
     void reset();                     // Car::reset (0x1402758e0), the ported parts
     float getBaseCarHeight() const;   // RaceEngineer::getBaseCarHeight (0x14027ba00)
 
@@ -113,6 +125,15 @@ public:
     Drivetrain& drivetrain() { return *drivetrain_; }
     TractionControl& tractionControl() { return tractionControl_; }
     ABS& abs() { return abs_; }
+    Autoclutch& autoClutch() { return autoClutch_; }
+    AutoBlip& autoBlip() { return autoBlip_; }
+    AutoShifter& autoShift() { return autoShift_; }
+    StabilityControl& stabilityControl() { return stabilityControl_; }
+    float ballastKG() const { return ballastKG_; }
+    float airDensity() const { return aero_.airDensity; } // aeroMap.airDensity
+    // Car::getCGHeight (0x1402703b0): body->getPosition().y (vtable +0xa0)
+    // − (Σ tyres' contactPoint.y, from 0) · 0.25f (0x3e800000).
+    float getCGHeight() const;
     CarControls controls;
     // Car::getSpeed (0x140272160): valueCache.speed, set by stepPreCacheValues.
     float getSpeed() const { return speed_; }
@@ -150,6 +171,8 @@ private:
     CarBodyMass mass_;
     float fuelKG_ = 0.74f; // Car::Car (0x14026bf00)
     double fuel_ = 0.0;
+    float ballastKG_ = 0.0f;        // Car::ballastKG: who sets it (the session's ballast) is not ported, 0
+    double fuelConsumptionK_ = 0.0; // Car::fuelConsumptionK (+0x3dc0), [FUEL] CONSUMPTION
     float requestedFuel_ = 0.0f;  // Car::requestedFuel (the starting fuel)
     core::vec3f fuelTankPos_;     // [FUELTANK] POSITION, body-local
     std::unique_ptr<Suspension> suspensions_[4];
@@ -165,13 +188,20 @@ private:
     AeroMap aero_; // Car::aeroMap
     ABS abs_;                         // Car::abs (+0x958)
     GearChanger gearChanger_;         // Car::gearChanger
+    Autoclutch autoClutch_;           // Car::autoClutch (+0x3090)
+    AutoBlip autoBlip_;               // Car::autoBlip (+0x3340)
+    AutoShifter autoShift_;           // Car::autoShift (+0x33e8)
     bool isGearboxLocked_ = false;    // Car::isGearboxLocked (the session-start lock is not ported)
     TractionControl tractionControl_; // Car::tractionControl
+    StabilityControl stabilityControl_; // Car::stabilityControl (+0x34f0)
     // [CONTROLS] STEER_LOCK, STEER_RATIO (Car::initCarData; Car 0x174,
     // 0x178) and Car::step's finalSteerAngleSignal (0x8).
     float steerLock_ = 0.0f, steerRatio_ = 0.0f, finalSteerAngleSignal_ = 0.0f;
     float speed_ = 0.0f;
     unsigned physicsGUID_ = 0; // Car::physicsGUID (+0x3238): the engine's car count at construction
+    float powerClassIndex_ = 0.0f; // Car::powerClassIndex (+0xc), set at the end of Car::Car
+    core::vec3f lastVelocity_{}; // Car::lastVelocity (+0x3d88)
+    core::vec3f accG_{};         // Car::accG (0 from Car::Car)
     CarBounds bounds_;
     int framesToSleep_ = 50; // 0x32 (Car::Car, Car::forcePosition)
     int sleepingFrames_ = 0;

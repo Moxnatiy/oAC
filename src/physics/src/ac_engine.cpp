@@ -13,6 +13,26 @@ float clamp01(float v) { return 1.0f < v ? 1.0f : (v < 0.0f ? 0.0f : v); }
 
 } // namespace
 
+void Engine::precalculatePowerAndTorque() {
+    maxPowerW = maxTorqueNM = maxPowerRPM = maxTorqueRPM = 0.0f;
+    float rpm = 0.0f;
+    int i = 0;
+    while (rpm < data.powerCurve.getMaxReference()) {
+        const float t = data.powerCurve.getValue(rpm);
+        if (t > maxTorqueNM) { // COMISS + JBE: strictly greater, NaN skipped
+            maxTorqueNM = t;
+            maxTorqueRPM = rpm;
+        }
+        const float p = rpm * t * 0.1047f; // (rpm · torque) · 0.1047f (0x140287d88..0x140287d8c; 0x1404f958c)
+        if (p > maxPowerW) {
+            maxPowerW = p;
+            maxPowerRPM = rpm;
+        }
+        i += 50; // 0x32
+        rpm = static_cast<float>(i);
+    }
+}
+
 Engine::Engine(const PhysicsEngine& physics, const config::Ini& ini, const CurveReader& curves) : physics_(physics) {
     // init (0x140285e10): set before loadINI.
     isEngineStallEnabled = false;
@@ -22,8 +42,7 @@ Engine::Engine(const PhysicsEngine& physics, const config::Ini& ini, const Curve
     electronicOverride = 1.0f;
     loadINI(ini, curves);
     reset();
-    // precalculatePowerAndTorque (0x140287d10): the power/torque maxima for
-    // the UI and the shared memory — not ported yet.
+    precalculatePowerAndTorque(); // 0x140287d10
     restrictor = 0.0f;
 }
 

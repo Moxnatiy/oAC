@@ -77,10 +77,10 @@ std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root
             }
             m.hrSwitch = lods->getFloat("COCKPIT_HR", "DISTANCE_SWITCH").value_or(0.0f);
             // CarAvatar::makeBodyMatrix (0x1400d8ec0) with [BASIC]
-            // GRAPHICS_OFFSET and GRAPHICS_PITCH_ROTATION (degrees ·
-            // 0.017453292, initCommon).
+            // GRAPHICS_OFFSET and GRAPHICS_PITCH_ROTATION (degrees · 0.017453f,
+            // CarAvatar::initCommon 0x1400d5c5e, the float at 0x1414196dc).
             m.graphicsOffset = car->getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{});
-            m.graphicsPitchRad = car->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453292f;
+            m.graphicsPitchRad = car->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f;
             m.steerLock = car->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
             m.graphicSteerLock = m.steerLock;
             if (maxSteerDeg != 0.0f && maxSteerDeg < m.graphicSteerLock) m.graphicSteerLock = maxSteerDeg;

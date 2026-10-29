@@ -22,6 +22,7 @@
 #include "model/kn5_flatten.h"
 #include "physics/car.h"
 #include "physics/core.h"
+#include "physics/driving_assists.h"
 #include "physics/engine.h"
 #include "physics/session_setup.h"
 #include "physics/track_surfaces.h"
@@ -39,6 +40,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -118,10 +120,18 @@ int main(int argc, char** argv) {
     // ksGetTime() at PhysicsEngine's ctor; 0 here).
     std::uint32_t seedMain = 1, seedPhysics = 1;
     double clockStart = 0.0;
+    // --assists-ini / --controls-ini <file>: what DrivingAssistManager reads
+    // (cfg/assists.ini, cfg/controls.ini); by default the measured bottle's.
+    const std::string bottleCfg = std::string(std::getenv("HOME") ? std::getenv("HOME") : "") +
+                                  "/Library/Application Support/CrossOver/Bottles/assettocorsa/drive_c/users/crossover/"
+                                  "Documents/Assetto Corsa/cfg/";
+    std::string assistsIniPath = bottleCfg + "assists.ini", controlsIniPath = bottleCfg + "controls.ini";
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--root") root = argv[i + 1];
         else if (a == "--race-ini") raceIniPath = argv[i + 1];
+        else if (a == "--assists-ini") assistsIniPath = argv[i + 1];
+        else if (a == "--controls-ini") controlsIniPath = argv[i + 1];
         else if (a == "--seed-main") seedMain = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 0));
         else if (a == "--seed-physics") seedPhysics = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 0));
         else if (a == "--clock-start") clockStart = std::atof(argv[i + 1]);
@@ -227,8 +237,6 @@ int main(int argc, char** argv) {
         std::printf("race.ini: ambient %.1f, road %.1f\n", static_cast<double>(engine.ambientTemperature),
                     static_cast<double>(engine.roadTemperature));
     }
-    // DrivingAssistManager: assists.ini TYRE_BLANKETS=0 in the measured bottle.
-    engine.allowTyreBlankets = false;
     // --build-case: one suspension's construction from attach on as an op-5
     // case (<prefix>.case) and ours (<prefix>.ours).
     if (!buildCasePrefix.empty()) {
@@ -247,10 +255,20 @@ int main(int argc, char** argv) {
     physics::Car c(core, engine, trackSurfaces,
                    {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves,
                     aeroIni ? &*aeroIni : nullptr, electronicsIni ? &*electronicsIni : nullptr,
-                    collidersIni ? &*collidersIni : nullptr, &mainRandom});
+                    collidersIni ? &*collidersIni : nullptr, &mainRandom, nullptr, car});
     // initOffline's DynamicTempData, after the cars (main thread's rand).
     if (!raceIniPath.empty()) physics::makeDynamicTempData(engine, mainRandom);
     c.setupManager().carName = car;
+    // DrivingAssistManager's ctor (0x1400fbd90) on car 0 and the engine.
+    {
+        const auto assistsIni = config::Ini::load(assistsIniPath);
+        const auto controlsIni = config::Ini::load(controlsIniPath);
+        if (!assistsIni || !controlsIni) {
+            std::fprintf(stderr, "cannot read %s or %s\n", assistsIniPath.c_str(), controlsIniPath.c_str());
+            return 1;
+        }
+        physics::DrivingAssists::read(&*assistsIni, &*controlsIni).apply(c, engine);
+    }
     // CarAvatar::initPhysics: content/cars/<car>/collider.kn5 when it exists
     // (`LOADING COLLIDER MESH FILE: %S`), its root->children[0]->children[0]
     // and makeBodyMatrix(identity) → Car::initColliderMesh.
@@ -259,7 +277,8 @@ int main(int argc, char** argv) {
         std::printf("LOADING COLLIDER MESH FILE: content/cars/%s/collider.kn5\n", car.c_str());
         const core::mat44f m = core::makeBodyMatrix(
             core::mat44f{}, ci->getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{}),
-            ci->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453292f);
+            // degrees · 0.017453f (CarAvatar::initCommon 0x1400d5c5e; 0x1414196dc).
+            ci->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f);
         c.initColliderMesh(col->root.children[0].children[0], m);
     }
     // The inputs, measured on the original at rest in the pits: brake = 1,
@@ -580,11 +599,36 @@ int main(int argc, char** argv) {
             p.tyreContactHeading[i][0] = c.tyre(i).roadHeading().x;
             p.tyreContactHeading[i][1] = c.tyre(i).roadHeading().y;
             p.tyreContactHeading[i][2] = c.tyre(i).roadHeading().z;
+            // tyreWear: modelData.wearCurve.getValue((float)status.virtualKM)
+            // · 100.0f (0x42c80000); brakeTemp: brakeSystem.discs[i].t
+            // (updatePhysics, 0x140186ef0).
+            p.tyreWear[i] = c.tyre(i).wearCurve().getValue(static_cast<float>(ts.virtualKM)) * 100.0f;
+            p.brakeTemp[i] = c.brakeSystem().discs[i].t;
         }
+        // tc: tractionControl.slipRatioLimit, 0 unless isActive; abs:
+        // abs.slipRatioLimit when isPresent and isActive, else 0; cgHeight:
+        // Car::getCGHeight; autoShifterOn: autoShift.isActive; ballast,
+        // airDensity: car->ballastKG, aeroMap.airDensity; brakeBias:
+        // BrakeSystem::getFrontBias (updatePhysics, 0x140186ef0).
+        p.tc = c.tractionControl().isActive ? c.tractionControl().slipRatioLimit : 0.0f;
+        p.abs = c.abs().isPresent && c.abs().isActive ? c.abs().slipRatioLimit : 0.0f;
+        p.cgHeight = c.getCGHeight();
+        p.autoShifterOn = c.autoShift().isActive ? 1 : 0;
+        p.ballast = c.ballastKG();
+        p.airDensity = c.airDensity();
+        p.brakeBias = c.brakeSystem().getFrontBias();
+        // currentMaxRpm: avatar->physicsState.limiterRPM — Car::getPhysicsState's
+        // ACEngine vfunc +0x8 (getLimiterRPM), copied to the avatar once per
+        // graphics frame (CarAvatar::setNewPhysicsState); constant here.
+        p.currentMaxRpm = c.drivetrain().acEngine.getLimiterRPM();
         const auto v = c.body().getVelocity();
         p.velocity[0] = v.x;
         p.velocity[1] = v.y;
         p.velocity[2] = v.z;
+        // accG ← car->accG (SharedMemoryWriter::updatePhysics, acs.md).
+        p.accG[0] = c.accG().x;
+        p.accG[1] = c.accG().y;
+        p.accG[2] = c.accG().z;
         p.fuel = static_cast<float>(c.fuel());
         {
             // Car::getLocalAngularVelocity / getLocalVelocity: the body's

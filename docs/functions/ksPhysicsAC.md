@@ -95,8 +95,11 @@ Decompilation: `ghidra_projects/decomp/car_core.c`; the order of calls from
    `stepComponents` — the suspensions and tyres push it from rest each step,
    and nothing slow (a creep down a slope, a slow bounce) can build up. The
    hubs are not stopped.
-8a. `accG = worldToLocalNormal((v − lastVelocity) · (1 / dt) · 0.10197f)`
-   (0x3dd0da0b, 1/g), `lastVelocity = v`.
+8a. `accG = worldToLocalNormal(((v − lastVelocity) · (1.0f / dt)) ·
+   0.101978384f)` (0x1402763a7..0x14027644a; the float at 0x1404c7164, bits
+   0x3dd0da0b = 1/9.806 — the literal `0.10197838f` rounds to 0x3dd0da0a and
+   misses by 1 ulp), `lastVelocity = v`. Ported; bit-exact on all eight
+   respawns of `orig_respawn8x_v2` (2026-10-28).
 9. `stepThermalObjects`, **`stepComponents(dt)`**, `updateColliderStatus`,
    `stepJumpStart`.
 
@@ -1632,10 +1635,11 @@ Still open, in the order the comparison asks for them:
   `step4WD_new`), the dynamic controllers, the gear changes and requests, the
   AXLE / `reactionTorques` reaction torques and who sets `torqueModeEx`; who
   selects neutral at session start; the engine's turbos, coast curve paths,
-  `[THROTTLE_RESPONSE]`, overlap noise (its `sin` constant), damage, stall,
-  `precalculatePowerAndTorque`;
-* grain, blister, flat spots, the tyre blankets (the thermal model itself is
-  ported, `Tyre::stepThermalModel` above);
+  `[THROTTLE_RESPONSE]`, overlap noise (its `sin` constant), damage, stall
+  (`precalculatePowerAndTorque` ported 2026-10-28, below);
+* the tyre blankets (the thermal model itself is ported,
+  `Tyre::stepThermalModel` above; grain, blister and flat spots since
+  2026-10-29, below);
 * `Track::step` (the grip part is read, above — not ported; 1.0 in the
   measured sessions), `stepWind`;
 * `stepPuncture` (0x1402849b0);
@@ -1855,14 +1859,15 @@ not yet checked against the bottle's DLL.
 false)`. **`Drivetrain::gearUp`** (0x1402669f0): not when
 `isGearboxLocked`; below the top gear and with no request pending: request
 `{timeout gearUpTime, eChangeUp, accumulator 0, requestedGear + 1}`,
-`evOnGearRequest` (Autoclutch — not ported), `cutOff = autoCutOffTime` when
+`evOnGearRequest` (Autoclutch, AutoBlip — below), `cutOff = autoCutOffTime` when
 ≠ 0, **`currentGear = 1`** (neutral during the change; `step2WD` engages
 the requested gear once the accumulator passes the timeout).
 **`gearDown`** (0x140266660): `[DOWNSHIFT_PROTECTION]` (ACTIVE, DEBUG,
 OVERREV, LOCK_N — read by `loadINI` only without an H shifter): from 1st up
 with both ratios ≠ 0 the predicted rpm `(((ratio[g−1] · (((gearDnTime ·
 min(dR,0) + vR) + (gearDnTime · min(dL,0) + vL)) · 0.5)) · finalRatio) ·
-0.15915494) · 60` (`dX = (vX − oldX) · 333.33333`) above
+0.15915507152579872) · 60` (the double at 0x1404f67e8, bits
+0x3fc45f318199117e — not 1/2π; `dX = (vX − oldX) · 333.33333`) above
 `Engine::getLimiterRPM` (0x140285a50: `(int)((float)limiter ·
 limiterMultiplier)`) `+ overrev` refuses (the HUD callback not ported);
 with LOCK_N into a zero ratio above 2 km/h refuses; then a change-down
@@ -1871,3 +1876,226 @@ session start `car->isGearboxLocked`, before it locked until `startTimeMS −
 lockGearboxAtStartTimeMS` or in `eLockOnGridMode` — taken as unlocked.
 Setup items `FINAL_RATIO` (attached), `ENGINE_LIMITER`, `COAST_TORQUE_MULT`
 (0.01) now created (`INTERNAL_GEAR_n` not yet).
+
+## `Autoclutch` (0x1a8) — ported 2026-10-28
+
+**`init`** (0x1402b87d0): `clutchSpeed 1`, `rpmMin 1500`, `rpmMax 2500`,
+`clutchValueSignal 0`, `useAutoOnStart = useAutoOnChange = true`; `loadINI`
+(0x1402b8890): drivetrain.ini `[AUTOCLUTCH]` `UPSHIFT_PROFILE`,
+`DOWNSHIFT_PROFILE` (4-point curves), `USE_ON_CHANGES`, `MIN_RPM`,
+`MAX_RPM`, and `FORCED_ON` only when `[HEADER] VERSION > 2`; then
+subscribes to `Drivetrain::evOnGearRequest`.
+**`onGearRequest`** (0x1402b9350): with `useAutoOnChange` and
+`clutchValueSignal > 0.01` (double 0x3f847ae147ae147b), starts a
+`ClutchSequence` (0x1402b8320: the curve, time 0, not done) on the down- or
+up-shift profile when it has 4 points.
+**`step(dt)`** (0x1402b9590), `Car::step` 8 (before sleeping): a running
+sequence above 5 km/h → `stepSequence` (0x1402b97a0: `v = curve(t)`, `t +=
+dt`, done past the last reference, `clutch = clamp(v, 0, 1)`), at or below
+5 km/h it ends. Else, with `useAutoOnStart` or `isForced`: `rpm =
+(float)(engine.velocity · 0.15915507152579872 · 60)` (0x1404f67e8,
+0x1404abb30); reverse and 1st: between `MIN_RPM` and `MAX_RPM` the target
+is `(rpm − min) / (max − min)`, above it 1, below `MIN_RPM` 0; neutral:
+engaged from 5 km/h or with gas > 0.2f, else 0; other gears 0 below
+`MIN_RPM`, else 1. `clutchValueSignal` moves towards the target by `dt ·
+clutchSpeed` (onto it when closer) and `controls.clutch = clamp(…, 0, 1)`.
+`useAutoOnStart` is the auto-clutch assist (DrivingAssistManager, the AI) —
+the assist manager is not ported, so the caller sets it.
+
+## `AutoShifter` (0x28) and `AutoBlip` (0xa8) — ported 2026-10-28
+
+Both run in `stepComponents` before `GearChanger::step`, `AutoBlip::step`
+first.
+
+**`AutoShifter::init`** (0x1402ba020): `changeDnRpm 4000`, `slipThreshold
+0.8`, `gasCutoffTime 0.5`, `changeUpRpm 0`, inactive, `gasCutoff 0`;
+`loadINI` (0x1402ba050): drivetrain.ini `[AUTO_SHIFTER]` when the section
+exists, else ai.ini `[GEARS]` — `UP`, `DOWN`, `SLIP_THRESHOLD`,
+`GAS_CUTOFF_TIME`.
+**`step(dt)`** (0x1402ba7f0): nothing before `hasSessionStarted(300.0)`,
+when inactive or in reverse. With `changeUpRpm == 0` (no ini value):
+`changeUpRpm = (int)((float)min(limiterRPM, (int)maxPowerRPM) · 0.98f)`,
+`changeDnRpm = (int)(maxTorqueRPM · 1.1f)`, printed `CHANGE UP: %d  CHANGE
+DN: %d`. With a paddle already pressed it returns; else both paddles are
+cleared. Not changing gear, clutch > 0.99f or in neutral, and not slipping
+(`RaceEngineer::getDrivingTyresSlip` 0x14027bc20 above `slipThreshold`
+faster than 5 m/s): up above `changeUpRpm`, below the top gear, gas > 0.2f,
+no cutoff running → `gearUp`, `gasCutoff = gasCutoffTime`; down below
+`changeDnRpm` (in 2nd `· 0.65f`), from 2nd up, clutch > 0.85f, no cutoff →
+`gearDn`. Slower than 2 m/s with gas < 0.1f, not changing, no cutoff, from
+2nd up → `gearDn`. A running cutoff counts down by `dt` and holds `gas = 0`.
+
+**`AutoBlip::init`** (0x1402b9910): `blipStartTime 0`, active; `loadINI`
+(0x1402b99b0): drivetrain.ini `[AUTOBLIP]` — the profile `(0, 0)`,
+`(POINT_0, LEVEL)`, `(POINT_1, LEVEL)`, `(POINT_2, 0)` in ms,
+`blipPerformTime` its last reference, `ELECTRONIC ≠ 0` → `isElectronic`.
+The `evOnGearRequest` handler (0x1402b9880): a change down with
+`controls.clutch > 0.1f` sets `blipStartTime = physicsTime`.
+**`step`** (0x1402b9ef0): not with the controls locked or below 5 km/h;
+with `isElectronic` or `isActive`, `0 ≤ t = physicsTime − blipStartTime <
+blipPerformTime` and a 4-point profile: `gas = clamp(max(gas,
+profile((float)t)), 0, 1)`. `physicsTime` is the absolute clock: with
+`blipStartTime` 0 from `init`, a run whose clock starts at 0 blips during
+its first `blipPerformTime` ms once above 5 km/h — the original's clock
+starts thousands of ms in (see "Randomness and the clock").
+
+## `Engine::precalculatePowerAndTorque` — ported 2026-10-28
+
+(0x140287d10), from `Engine::init` after `reset`: every 50 rpm from 0 while
+below the power curve's last reference, `t = powerCurve(rpm)`; strictly
+larger `t` (COMISS + JBE: NaN skipped) → `maxTorqueNM` (+0x204),
+`maxTorqueRPM` (+0x20c); `p = (rpm · t) · 0.1047f` (the float at
+0x1404f958c, bits 0x3dd66cf4 — **not** 2π/60 = 0.10471976) strictly larger →
+`maxPowerW` (+0x200), `maxPowerRPM` (+0x208). `getLimiterRPM` (0x140285a50):
+`(int)((float)limiter · limiterMultiplier)`.
+
+## Decimal literals against the binary's bits (2026-10-28)
+
+`tools/literal_check.py` compares every floating-point literal in `src/`
+and `tools/` with MSVC's `__real@<bits>` constants in acs.pdb (and, with
+`--pe`, with immediates in `.text`). Its first run found the accG and
+AeroMap `1/9.806` written as `0.10197838f` (0x3dd0da0a; the binary's is
+0x3dd0da0b), two uses of the exact 1/2π where the binary has
+0.15915507152579872 (Autoclutch, the downshift protection), and three
+deg→rad as `0.017453292f` where the binary has `0.017453f` (0x3c8ef998:
+`PhysicsEngine::setWind` 0x1402645f7, `CarAvatar::initCommon` 0x1400d5c5e).
+Still to check against their functions: the renderer's `0.017453292f`
+(`gfx/camera.cpp`, `app/main.cpp` steer, `app/benchmark.cpp` onboard pitch).
+
+## `StabilityControl` (0x18) — ported 2026-10-29
+
+Layout (acs.pdb): `gain` +0x0 float, `useBeta` +0x4 bool, `car` +0x8,
+`maxGain` +0x10 float. Car +0x34f0. `Car::Car` zeroes it, then
+`init` (0x1402bfa30) sets `car`, `maxGain = 30` (0x41f00000), `gain = 0`,
+`useBeta = false`. **`step` (0x1402bfa50) is the last-but-two call of
+`stepComponents`** — after `SetupManager` (and car 0's Telemetry, Drift,
+PerformanceMeter, LapInvalidator, PenaltyManager) and `SplineLocator`,
+before `TimeTransponder` and `FuelLapEvaluator`. `dt` is unused.
+
+* `gain <= 0` (or NaN): nothing.
+* `useBeta` (the AI): `lv = body->getLocalVelocity()` (vtable +0xb8);
+  `lv.z <= 5.0f` (0x141419708) → nothing; `beta = atanf(lv.x / lv.z)`
+  (MSVCR120), above 0.52358997f (0x1404ff62c) → that, below −0.52358997f
+  (0x1404ff630) or NaN → −0.52358997f; `addLocalTorque(0, mass · ((beta ·
+  gain) · 10.0f (0x14141970c)), 0)` (`getMass` +0x28, `addLocalTorque`
+  +0xe0).
+* else (the player): `d = (|sa3 + sa2| − |sa1 + sa0|) · 0.5f`
+  (0x1414196ec; `tyres[i].status.slipAngleRAD` at Car +0xe1c + i·0x858);
+  with `d > 0`, `gain > 0` and `Car::getSpeed · 3.6f > 5.0f`: sign of
+  tyre 2's slip angle (`> 0` → 1, `== 0` → 0, `< 0` or NaN → −1
+  (0x1404abb9c)); `addLocalTorque(0, −((((mass · d) · gain) · maxGain) ·
+  sign), 0)` — a call even when the sign is 0.
+
+Who sets `gain`: `CarAvatar::setStabilityControl` (0x1400da8c0, lambda
+0x1400d0b40) `= v > 0 ? v : 0` with assists.ini `STABILITY_CONTROL ·
+0.01f`; `AIDriver::acquireControls` (0x14029baa0) every call: `useBeta =
+true`, `gain = physicsTime − lastCollisionTime <= 1000.0 ? 0 : 2.0`
+(`lastCollisionTime` +0x3508, 0 from the ctor, set by the collision
+callback — collisions not ported). Ported: `physics/stability_control`;
+`replay_drive --ai` sets the AI's flag and gain.
+
+## Fuel consumption (`Car::step`, 0x14027604c..0x1402760f4) — ported 2026-10-29
+
+After `updateAirPressure`, before `updateBodyMass`: `boost =
+acEngine.status.turboBoost >= 0 ? (double)turboBoost : 0` (COMISS/JNC, NaN
+→ 0); `fuel −= ((((double)((|getEngineRPM()| · dt) · acEngine.gasUsage)
+· (boost + 1.0)) · fuelConsumptionK) · 0.001 (0x1404abb00)) ·
+(double)ksPhysics->fuelConsumptionRate`; `fuel > 0` → `fuelPressure = 1`,
+else `fuel = 0`, `fuelPressure = 0`. `fuelConsumptionK` (Car +0x3dc0,
+double) is car.ini `[FUEL] CONSUMPTION` widened from float
+(`initCarData`). The bottle's assists.ini has `FUEL_RATE=0`, which is why
+the fuel stayed constant in every rest capture.
+
+## The driving assists (`DrivingAssistManager::DrivingAssistManager`, 0x1400fbd90) — ported 2026-10-29
+
+Reads cfg/assists.ini `[ASSISTS]` in this order and applies it to car 0
+through the `CarAvatar` setters (each queues a physics-thread lambda):
+`IDEAL_LINE` (track), `AUTO_BLIP` (setAutoBlip, 0x1400d9c50: Car +0x3340;
+off with `isShifterSupported` +0x7d8 → `autoCutOffTime` +0x8e0 = 0),
+`STABILITY_CONTROL · 0.01f` (above), `AUTO_SHIFTER` (setAutoShifter,
+0x1400d9d50: Car +0x33e8 and the controls provider's vfunc +0x38), `ABS`
+and `TRACTION_CONTROL` (setAbsEnabled 0x1400d9bc0 / setTcEnabled
+0x1400da950 with (on, factory): ABS Car +0x959 `isActive` = on, factory →
++0x958 `isPresent` = on; TC +0xa01 / +0xa00; 0 → (false, true), 1 →
+(true, false), 2 → (true, true), other values no call; with an ACClient the
+server's value replaces the ini's), cfg/controls.ini `[HEADER]
+INPUT_METHOD` (X360 or KEYBOARD force the auto clutch), `AUTO_CLUTCH`
+(setAutoClutchEnabled 0x1400d9ce0: `useAutoOnStart = on`, on →
+`useAutoOnChange = true`; a provider with `isAutoclutchNeeded` refuses
+"off"). Offline only: `DAMAGE · 0.01f` → `mechanicalDamageRate`,
+`FUEL_RATE` → `fuelConsumptionRate`, `TYRE_WEAR` → `tyreConsumptionRate`,
+`TYRE_BLANKETS ≠ 0` → `allowTyreBlankets`, `SLIPSTREAM` → `max(v, 1)` for
+car 0's `setSlipStreamEffects(v, 1)` and `(1, v)` for the others (not
+ported). Ported: `physics/driving_assists`; `rest_probe` reads the
+bottle's two files (`--assists-ini`, `--controls-ini`).
+
+## Grain, blister, flat spots — ported 2026-10-29
+
+`Tyre::step` (0x140283800) ends: `stepThermalModel`, `pressureDynamic`,
+**`stepGrainBlister(dt, totalHubVelocity)`, `stepFlatSpot(dt,
+totalHubVelocity)`**, `onStepCompleted`. `addTyreForcesV10` hands
+`(float)status.grain`, `(float)status.blister` to the tyre model (they were
+0 in ours before). `TyreStatus` +0x80 `grain`, +0x88 `blister`, +0x98
+`flatSpot` (doubles), +0xa0 `lastGrain`, +0xa4 `lastBlister`;
+`Tyre::reset` (0x140283380) keeps the cleared grain/blister as the `last…`
+floats and zeroes all three.
+
+**`stepGrainBlister` (0x140284600)** — no car or `tyreConsumptionRate <= 0`
+→ grain = blister = 0; `load <= 0` → nothing; `nd = ndSlip`, ≥ 2.5f
+(0x1404ae800) → 2.5 (a NaN stays); `g = powf(nd, grainGamma)`.
+Cold grain: `grainGain > 0`, `!(coreTemp >= grainThreshold)`, a surface,
+`hv > 2.0f` (0x1404a6864), `gripMod >= 0.95f` (float, 0x1404b5a28):
+`d = (double)((gripMod · hv) · grainGain) · ((double)(grainThreshold −
+coreTemp) · 0.0001)` (0x1404f5ed0); `_dtest(d) <= 0` (finite) → `grain +=
+(((double)g · dt) · d) · rate`. Wearing off, with a surface: `d =
+(double)((hv · gripMod) · grainGain) · 0.00005` (0x1404f8d90); finite and
+> 0 → `grain −= (((double)g · dt) · d) · rate`. Blister: `blisterGain > 0`,
+`coreTemp > blisterThreshold`, a surface, `hv > 2.0f`, `(double)gripMod >=
+0.95` (double, 0x1404f8db8): `b = (double)((gripMod · totalHubVelocity) ·
+blisterGain) · ((double)(coreTemp − blisterThreshold) · 0.0001)`; finite →
+`blister += (((double)powf(nd, blisterGamma) · dt) · b) · rate`. Both
+clamped: > 100 (0x1404ad318) → 100, not ≥ 0 → 0.
+
+**`stepFlatSpot` (0x140284500)** — with (`|angularVelocity| <= 0.3f`
+(0x1404ada54) or NaN, or `slipRatio < −0.98f` (0x1404f8dd4)), a surface,
+`hv > 3.0f` (0x1414196f8), a car, `mechanicalDamageRate ≠ 0` (UCOMISS/JZ),
+`(double)gripMod >= 0.95`: `flatSpot += ((((double)(((hv · flatSpotK) ·
+load) · gripMod) · 1e-5 (0x1404f8d88)) · dt) · rate) · softnessIndex`, at
+most 1.0. `flatSpotK` (Tyre +0x650, const) = 0.15f from the Tyre ctor.
+`flatSpot` is read only by `Car::getSteerFF` (the force feedback).
+
+**`TyreData` (initCompounds, 0x140280800)**: `grainThreshold` (+0x20) =
+the first `PERFORMANCE_CURVE` point (from index 0) with y ≥ 1.0f;
+`blisterThreshold` (+0x24) and `optimumTemp` (+0x3c) = the last such point
+(searched from the end down to index 1, the loop running while y < 1.0f);
+VERSION > 2: `BLISTER_GAMMA` (+0x2c), `BLISTER_GAIN` (+0x34),
+`GRAIN_GAMMA` (+0x28), `GRAIN_GAIN` (+0x30); `softnessIndex` (+0x40) =
+`D(3000 N) − 1.0f`, at least 0, printed `SOFTNESS INDEX: %f` — VERSION <
+5 `loadSensLinearD` (0x140283280): `(fz · 0.0005f) · DY1 + DY0`; else
+`loadSensExpD` (0x140283240): `fz == 0` → 0, else `(powf(fz, LS_EXPY) ·
+lsMultY) / fz`. Defaults (TyreCompoundDef ctor, 0x14027d0a9): 0, 9000
+(0x460ca000), 1, 1, 0, 0, softness 0. Verified: ours prints the same
+`SOFTNESS INDEX` and `MAX WEAR AT` lines as the original's log.txt for all
+four tyres of lotus_elise_sc.
+
+## The force feedback (`Car::getSteerFF`, 0x140272180) — read, not ported
+
+The page's `finalFF` = `Car::getFinalFF` (0x140270960) = `controlsProvider
+->getFFGlobalGain()` (vfunc +0x28) `· lastFF · userFFGain` (Car, 1.0 from
+the ctor). `lastFF` is written by `Car::onTyresStepCompleted`
+(0x140274cd0): no controls provider → `mzCurrent = 0`, return; `lastFF =
+getSteerFF()`; with `mzLowSpeedReduction.speedKMH ≠ 0`: `lastFF ·=
+((1 − minValue) · clamp(speed·3.6 / speedKMH, 0, 1) + minValue)`; unless
+the controls are locked or black-flagged, `sendFF(lastFF, ((1 −
+damperMinValue) · clamp(1 − speed·3.6·0.1, 0, 1) + damperMinValue) ·
+damperGain, userFFGain)` (vfunc +0x18). `getSteerFF`: `mzCurrent` filtered
+toward the front suspensions' vfunc +0x30 sum by `controlsProvider->
+ffFilter`; the gyro term `(steer-wheel velocity · 333.33334f) / |steerRatio|
+· (|ω0| + |ω1|) · angularInertia · gyroWheelGain`; the flat-spot saw-tooth
+(`ksSawToothWave`, phase += (|ω0| + |ω1|) · 0.003f, above 7 rad/s) scaled
+by max(flatSpot0, flatSpot1, max blister · 0.003) · flatSpotFFGain · mean
+front load; `steerAssist ≠ 1` → `powf(|x · ffMult|, steerAssist)` with the
+sign; `useFakeUndersteerFF` divides by the understeer factor. Not ported:
+it touches no body; the original's finalFF is 0.0097 at most at rest
+(orig_respawn8x_v2). The groupings are to be taken from the disassembly
+(`ghidra_projects/decomp/steerff.asm`) when it is ported.

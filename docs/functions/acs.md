@@ -281,7 +281,7 @@ every call:
 | `pitLimiterOn` 0xf8 | `speedLimiter.isLimiting` |
 | `kersCharge` 0x100, `kersInput` 0x104, `kersCurrentKJ` 0x150 | ERS present: `ers.charge` (as float), `ers.input`, `ers.currentJ * 0.001f`; else KERS present: `kers.charge`, `kers.input`, `kers.currentJ * 0.001f`; else 0 |
 | `autoShifterOn` 0x108 | `autoShift.isActive` |
-| `rideHeight` 0x10c | `avatar->physicsState.rideHeight[0..1]` |
+| `rideHeight` 0x10c | `avatar->physicsState.rideHeight[0..1]` — **a per-frame value**: `PhysicsAvatar::onPhysicsStepCompleted` (0x1401221a0) fills `currentStates` with `Car::getPhysicsState` every step, but `CarAvatar::physicsState` takes it in `setNewPhysicsState` from `CarAvatar::update`, once per graphics frame. `getPhysicsState`: speed ≥ 2.0f or `setupManager.minimumHeight_m` ≤ 0 → `computeRideHeight(i, groundPlane)` (0x14026fc90) for i = 0, 1; else `RaceEngineer::evalFrontRideHeight` / `evalRearRideHeight`. Not ported |
 | `turboBoost` 0x114 | `drivetrain.acEngine.status.turboBoost` |
 | `ballast` 0x118, `airDensity` 0x11c | `car->ballastKG`, `aeroMap.airDensity` |
 | `airTemp` 0x120, `roadTemp` 0x124 | `ksPhysics->ambientTemperature`, `->roadTemperature` |
@@ -296,7 +296,7 @@ every call:
 | `brakeBias` 0x234 | `BrakeSystem::getFrontBias()` |
 | `localVelocity` 0x238 | `Car::getLocalVelocity()` |
 | `P2PActivations` 0x244, `P2PStatus` 0x248 | only when `p2p.enabled`: `avatar->physicsState.p2pActivations`, `.p2pStatus`; else 0 |
-| `currentMaxRpm` 0x24c | `avatar->physicsState.limiterRPM` |
+| `currentMaxRpm` 0x24c | `avatar->physicsState.limiterRPM` — per frame like `rideHeight`; `getPhysicsState` takes ACEngine vfunc +0x8, `getLimiterRPM` |
 
 What this means for measuring: the physics page is a **per-step** record (one
 `packetId` per 3 ms step), so a reader that polls fast enough sees every step;

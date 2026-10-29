@@ -121,7 +121,7 @@ bool Drivetrain::gearUp(bool locked) {
     request = GearChangeRequest::Up;
     requestTimeAccumulator = 0.0;
     requestedGear = currentGear + 1;
-    // evOnGearRequest (Autoclutch::onGearRequest): not ported.
+    if (onGearRequest) onGearRequest(true); // evOnGearRequest (Autoclutch::onGearRequest)
     if (autoCutOffTime != 0.0) cutOff = autoCutOffTime;
     currentGear = 1;
     return true;
@@ -132,16 +132,16 @@ bool Drivetrain::gearDown(bool locked, float speedKMH) {
     if (downshiftProtection.isActive && 0 < currentGear) {
         const double lower = gears[static_cast<std::size_t>(currentGear - 1)].ratio;
         if (lower != 0.0 && gears[static_cast<std::size_t>(currentGear)].ratio != 0.0) {
-            // 333.33333 (0x1404f67f0), 0.5 (0x1404abb18), 0.15915494
-            // (0x1404f67e8), 60 (0x1404abb30); the grouping of 0x140266702..
-            // 0x14026677d.
+            // 333.33333 (0x1404f67f0), 0.5 (0x1404abb18), 0.15915507152579872
+            // (0x1404f67e8, bits 0x3fc45f318199117e — not 1/2π), 60
+            // (0x1404abb30); the grouping of 0x140266702..0x14026677d.
             double dL = (outShaftL.velocity - outShaftL.oldVelocity) * 333.33333043588533;
             if (0.0 < dL) dL = 0.0;
             double dR = (outShaftR.velocity - outShaftR.oldVelocity) * 333.33333043588533;
             if (0.0 < dR) dR = 0.0;
             const double left = gearDnTime * dL + outShaftL.velocity;
             const double right = gearDnTime * dR + outShaftR.velocity;
-            const double rpm = lower * ((right + left) * 0.5) * static_cast<double>(finalRatio) * 0.15915494309189535 * 60.0;
+            const double rpm = lower * ((right + left) * 0.5) * static_cast<double>(finalRatio) * 0.15915507152579872 * 60.0;
             // Engine::getLimiterRPM (0x140285a50): (int)((float)limiter · limiterMultiplier).
             const int limiter = static_cast<int>(static_cast<float>(acEngine.data.limiter) * acEngine.limiterMultiplier);
             if (static_cast<double>(limiter + downshiftProtection.overrev) < rpm) {
@@ -158,6 +158,7 @@ bool Drivetrain::gearDown(bool locked, float speedKMH) {
     requestTimeout = gearDnTime;
     requestTimeAccumulator = 0.0;
     requestedGear = currentGear - 1;
+    if (onGearRequest) onGearRequest(false); // evOnGearRequest
     currentGear = 1;
     return true;
 }

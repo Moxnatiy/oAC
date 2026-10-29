@@ -169,6 +169,17 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
         if (ini.hasKey(s, "COMBINED_FACTOR")) combined = getF(ini, s, "COMBINED_FACTOR");
     }
     float asy = 0.85f;
+    // The softness index (initCompounds, 0x140282e..): the D at 3000 N
+    // (0x453b8000) minus 1.0f, at least 0 — VERSION < 5: loadSensLinearD
+    // (0x140283280): (fz · 0.0005f (0x1404e9cd4)) · DY1 + DY0; else
+    // loadSensExpD (0x140283240): fz == 0 (or NaN) → 0, else (powf(fz,
+    // LS_EXPY) · lsMultY) / fz. Printed as "SOFTNESS INDEX: %f".
+    float softD = 0.0f;
+    if (version < 5) {
+        const float dy0 = getF(ini, s, "DY0");
+        const float dy1 = getF(ini, s, "DY1");
+        softD = 3000.0f * 0.0005f * dy1 + dy0;
+    }
     if (5 <= version) {
         c.Fz0 = getF(ini, s, "FZ0");
         const float lsExpX = getF(ini, s, "LS_EXPX");
@@ -180,12 +191,24 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
         sctm.lsMultY = (dyRef * c.Fz0) / crt::powf(c.Fz0, lsExpY);
         sctm.lsExpX = lsExpX;
         sctm.lsExpY = lsExpY;
+        softD = (crt::powf(3000.0f, lsExpY) * sctm.lsMultY) / 3000.0f;
         asy = 0.92f;
         const float flexGain = getF(ini, s, "FLEX_GAIN");
         // tan in double, deg→rad with acs.exe's 0.017453f.
         sctm.maxSlip0 = static_cast<float>(crt::tan(static_cast<double>(angle * 0.017453f)));
         sctm.maxSlip1 = static_cast<float>(crt::tan(static_cast<double>((flexGain + 1.0f) * angle * 0.017453f)));
         // DY_CURVE / DX_CURVE (luts) are not read yet: no Lotus tyre has them.
+    }
+    {
+        const float si = softD - 1.0f;
+        c.softnessIndex = si < 0.0f ? 0.0f : si;
+    }
+    // VERSION > 2: BLISTER_GAMMA, BLISTER_GAIN, GRAIN_GAMMA, GRAIN_GAIN.
+    if (2 < version) {
+        c.blisterGamma = getF(ini, s, "BLISTER_GAMMA");
+        c.blisterGain = getF(ini, s, "BLISTER_GAIN");
+        c.grainGamma = getF(ini, s, "GRAIN_GAMMA");
+        c.grainGain = getF(ini, s, "GRAIN_GAIN");
     }
     float falloff = 0.0f;
     if (6 < version) {
@@ -290,6 +313,7 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
             }
             std::printf("MAX WEAR AT: %f vKM , mult %f\n", static_cast<double>(at), static_cast<double>(mult));
         }
+        std::printf("SOFTNESS INDEX: %f\n", static_cast<double>(c.softnessIndex));
         const std::string ts = thermalBase + suffix;
         if (ini.hasSection(ts)) {
             // initCompounds (0x140282934..0x140282ba0): SURFACE_TRANSFER,
@@ -315,13 +339,25 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
             if (!file.empty()) {
                 if (auto curve = curves(file)) {
                     c.performanceCurve = *curve;
+                    // TyreData::grainThreshold (initCompounds, 0x140282d..): the
+                    // x of the first point whose y ≥ 1.0f; none → the default 0.
+                    for (int k = 0; k < c.performanceCurve.getCount(); ++k) {
+                        const auto p = c.performanceCurve.getPairAtIndex(k);
+                        if (1.0f <= p.second) {
+                            c.grainThreshold = p.first;
+                            break;
+                        }
+                    }
+                    // TyreData::blisterThreshold and optimumTemp: the same
+                    // point, found by the loop below (both locals take it).
                     // TyreData::optimumTemp (initCompounds 0x140282d60): from
                     // the curve's last point down to index 1, the x of the
                     // first point whose y ≥ 1.0f; none → the default 80.
                     for (int k = c.performanceCurve.getCount() - 1; k >= 1; --k) {
                         const auto p = c.performanceCurve.getPairAtIndex(k);
-                        if (p.second >= 1.0f) {
+                        if (!(p.second < 1.0f)) { // the loop runs while y < 1.0f
                             c.optimumTemp = p.first;
+                            c.blisterThreshold = p.first;
                             break;
                         }
                     }
@@ -343,7 +379,13 @@ void Tyre::reset() {
     status_.angularVelocity = 0.0f;
     status_.slipAngleRAD = 0.0f;
     status_.Fy = status_.Fx = status_.Mz = 0.0f;
-    // flatSpot, grain, blister (and their last values): not ported.
+    // Tyre::reset (0x140283380): flatSpot, grain, blister = 0; lastGrain,
+    // lastBlister = the cleared values as floats.
+    status_.flatSpot = 0.0;
+    status_.lastGrain = static_cast<float>(status_.grain);
+    status_.lastBlister = static_cast<float>(status_.blister);
+    status_.grain = 0.0;
+    status_.blister = 0.0;
     // rSlidingVelocityX/Y (Tyre +0x618, +0x61c) = 0: fields of the older tyre
     // models, not ported. (They are not slidingVelocityX/Y, +0x608/+0x604,
     // which Tyre::step zeroes at its start.)
@@ -448,6 +490,13 @@ void Tyre::setCompound(int index) {
     angularInertia_ = c.angularInertia;
     rimRadius_ = c.rimRadius;
     radiusRaiseK_ = c.radiusRaiseK;
+    grainThreshold_ = c.grainThreshold;
+    blisterThreshold_ = c.blisterThreshold;
+    grainGamma_ = c.grainGamma;
+    blisterGamma_ = c.blisterGamma;
+    grainGain_ = c.grainGain;
+    blisterGain_ = c.blisterGain;
+    softnessIndex_ = c.softnessIndex;
     Fz0_ = c.Fz0;
     relaxationLength_ = c.relaxationLength;
     rr0_ = c.rr0;
@@ -576,7 +625,9 @@ void Tyre::addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, co
     const float dynamicGrip = 1.0f;
     SCTM::Input in{load, status_.slipAngleRAD, status_.slipRatio, status_.camberRAD, totalHubVelocity_,
                    pressureCorr * (surface ? surface->gripMod : 1.0f) * dynamicGrip,
-                   index_, contactPatchLength(status_.liveRadius, status_.depth), 0.0f, 0.0f,
+                   index_, contactPatchLength(status_.liveRadius, status_.depth),
+                   // (float)status.grain, (float)status.blister (addTyreForcesV10, 0x14027ed60).
+                   static_cast<float>(status_.grain), static_cast<float>(status_.blister),
                    status_.pressureDynamic / idealPressure_ - 1.0f, 1.0f < aiMult_};
     if (SCTM::solveHook) SCTM::solveHook(scTM_, in, nullptr);
     const SCTM::Output out = scTM_.solve(in);
@@ -710,7 +761,83 @@ void Tyre::step(float dt) {
     stepThermalModel(dt);
     // (coreTemp − 26.0f (0x41d00000)) · pressureTemperatureGain + pressureStatic.
     status_.pressureDynamic = (thermal_.coreTemp - 26.0f) * pressureTemperatureGain_ + status_.pressureStatic;
-    // stepGrainBlister, stepFlatSpot, onStepCompleted: not ported.
+    // Tyre::step (0x140283800): stepGrainBlister, stepFlatSpot, both with
+    // totalHubVelocity; onStepCompleted (an event): not ported.
+    stepGrainBlister(dt, totalHubVelocity_);
+    stepFlatSpot(dt, totalHubVelocity_);
+}
+
+void Tyre::stepGrainBlister(float dt, float hv) {
+    // Tyre::stepGrainBlister (0x140284600), groupings from the disassembly.
+    // No car, or 0 >= engine.tyreConsumptionRate (COMISS/JNC; NaN goes on):
+    // grain = blister = 0. 0 >= load: nothing.
+    if (!carSpeed_ || 0.0f >= physics_->tyreConsumptionRate) {
+        status_.grain = 0.0;
+        status_.blister = 0.0;
+        return;
+    }
+    if (0.0f >= status_.load) return;
+    const double rate = static_cast<double>(physics_->tyreConsumptionRate);
+    // ndSlip, at most 2.5f (0x1404ae800; COMISS/JC keeps a NaN).
+    const float nd = !(status_.ndSlip >= 2.5f) ? status_.ndSlip : 2.5f;
+    const float core = thermal_.coreTemp;
+    const float g = crt::powf(nd, grainGamma_);
+    // The cold grain: grainGain > 0, !(core >= grainThreshold), a surface,
+    // hv > 2.0f (0x1404a6864), gripMod >= 0.95f (0x1404b5a28, float):
+    // d = (double)((gripMod · hv) · grainGain) · ((double)(threshold − core)
+    // · 0.0001 (0x1404f5ed0)); finite → grain += ((g · dt) · d) · rate.
+    if (grainGain_ > 0.0f && !(core >= grainThreshold_) && surfaceDef_ && hv > 2.0f && surfaceDef_->gripMod >= 0.95f) {
+        const double d = static_cast<double>(surfaceDef_->gripMod * hv * grainGain_) *
+                         (static_cast<double>(grainThreshold_ - core) * 0.0001);
+        if (std::isfinite(d))
+            status_.grain = static_cast<double>(g) * static_cast<double>(dt) * d * rate + status_.grain;
+    }
+    // The grain wearing off, with a surface: d = (double)((hv · gripMod) ·
+    // grainGain) · 0.00005 (0x1404f8d90); finite and > 0 → grain −= ((g ·
+    // dt) · d) · rate.
+    if (surfaceDef_) {
+        const double d = static_cast<double>(hv * surfaceDef_->gripMod * grainGain_) * 0.00005;
+        if (std::isfinite(d) && d > 0.0)
+            status_.grain = status_.grain - static_cast<double>(g) * static_cast<double>(dt) * d * rate;
+    }
+    // The blister: blisterGain > 0, core > blisterThreshold, a surface, hv >
+    // 2.0f, (double)gripMod >= 0.95 (0x1404f8db8, double): b =
+    // (double)((gripMod · totalHubVelocity) · blisterGain) · ((double)(core −
+    // threshold) · 0.0001); finite → blister += ((powf(nd, blisterGamma) ·
+    // dt) · b) · rate.
+    if (blisterGain_ > 0.0f && core > blisterThreshold_ && surfaceDef_ && hv > 2.0f &&
+        static_cast<double>(surfaceDef_->gripMod) >= 0.95) {
+        const double b = static_cast<double>(surfaceDef_->gripMod * totalHubVelocity_ * blisterGain_) *
+                         (static_cast<double>(core - blisterThreshold_) * 0.0001);
+        if (std::isfinite(b)) {
+            const float p = crt::powf(nd, blisterGamma_);
+            status_.blister = static_cast<double>(p) * static_cast<double>(dt) * b * rate + status_.blister;
+        }
+    }
+    // Both clamped to [0, 100] (0x1404ad318): above 100 → 100, else not
+    // >= 0 (or NaN) → 0.
+    const auto clamp100 = [](double v) { return v > 100.0 ? 100.0 : (v >= 0.0 ? v : 0.0); };
+    status_.grain = clamp100(status_.grain);
+    status_.blister = clamp100(status_.blister);
+}
+
+void Tyre::stepFlatSpot(float dt, float hv) {
+    // Tyre::stepFlatSpot (0x140284500): with |angularVelocity| <= 0.3f
+    // (0x1404ada54; NaN too) or slipRatio < −0.98f (0x1404f8dd4), a surface,
+    // hv > 3.0f (0x1414196f8), a car, engine.mechanicalDamageRate ≠ 0 and
+    // (double)gripMod >= 0.95 (0x1404f8db8): flatSpot += (((((double)(((hv ·
+    // flatSpotK) · load) · gripMod) · 1e-5 (0x1404f8d88)) · dt) · rate) ·
+    // softnessIndex), at most 1.0.
+    if (!(!(std::fabs(status_.angularVelocity) > 0.3f) || status_.slipRatio < -0.98f)) return;
+    if (!surfaceDef_ || !(hv > 3.0f) || !carSpeed_) return;
+    const float rate = physics_->mechanicalDamageRate;
+    if (rate == 0.0f || rate != rate) return;
+    if (static_cast<double>(surfaceDef_->gripMod) < 0.95 || surfaceDef_->gripMod != surfaceDef_->gripMod) return;
+    const float f = hv * flatSpotK_ * status_.load * surfaceDef_->gripMod;
+    const double x = static_cast<double>(f) * 1e-05 * static_cast<double>(dt) * static_cast<double>(rate) *
+                     static_cast<double>(softnessIndex_);
+    status_.flatSpot = x + status_.flatSpot;
+    if (status_.flatSpot > 1.0) status_.flatSpot = 1.0;
 }
 
 } // namespace oac::physics

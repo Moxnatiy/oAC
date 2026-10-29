@@ -92,7 +92,7 @@ None of these is used in `src/` until it has a source. Each row is a first task.
 | ~~which wins when a car has both `data/` and `data.acd`~~ — **established**: `data.acd` (INIReader ctor, Curve::load) | — |
 | ~~the shared-memory pages and their layouts~~ — **established**: `Local\acpmf_*`, layouts generated from acs.pdb, physics page once per 3 ms step (measured 333.3/s on the original), every physics field's source (docs/functions/acs.md, docs/research/02-measuring-the-original.md) | — |
 | what makes two session starts of the original differ at rest (not bit-reproducible from packet 1; 02-measuring-the-original.md) — a **respawn** (`tools/ac_command.py pit`) is bit-reproducible, within a session and across sessions (03-car-at-rest.md, tenth pass) | what runs from `STARTING PHYSICS ENGINE` to the start's landing that a respawn does not repeat |
-| ~~the car at rest after a respawn~~ — **established**: with `ac_shm_log` fixed (no torn reads), all eight respawns of `captures/orig_respawn8x_v2` match ours bit for bit on every channel ours publishes for 13 300 steps (40 s), tolerance 0 (03-car-at-rest.md, twentieth pass). Not published by ours yet: `tyreWear, tc, cgHeight, abs, autoShifterOn, rideHeight, airDensity, brakeTemp, brakeBias, currentMaxRpm, accG, finalFF` | those channels' sources; a session start (not only a respawn); input-driven cases |
+| ~~the car at rest after a respawn~~ — **established**: with `ac_shm_log` fixed (no torn reads), all eight respawns of `captures/orig_respawn8x_v2` match ours bit for bit on every channel ours publishes for 13 300 steps (40 s), tolerance 0 (03-car-at-rest.md, twentieth pass). Since 2026-10-29 also `tyreWear, tc, cgHeight, abs, autoShifterOn, airDensity, brakeTemp, brakeBias, currentMaxRpm, ballast` (with cfg/assists.ini applied, `physics/driving_assists`). Not published by ours yet: `rideHeight` (per graphics frame, `RaceEngineer`), `finalFF` (`Car::getSteerFF`, read in ksPhysicsAC.md) | those two; a session start (not only a respawn); input-driven cases |
 | ~~`PhysicsEngine::roadTemperature`~~ — **established**: the ctor leaves 26 / 30; `RaceManager::initOffline` writes race.ini `[TEMPERATURE] AMBIENT`, `ROAD` straight into the engine (docs/functions/acs.md); ported as `physics/session_setup` (`rest_probe --race-ini`) | — |
 | ~~the C runtime~~ — **established**: Wine's builtin msvcr120 equals Microsoft's own bit for bit on all 2 700 000 recorded inputs (12.0.21005 x64 from the game's `vcredist_x64.exe`, `WINEDLLOVERRIDES=msvcr120=n` for `crt_probe` only), and `core/crt.h` equals both on all 27 functions: musl (FMA branch off) plus `src/core/src/msvcrt_math.cpp` for `sinf`, `cosf`, `asinf`, `acosf` (03-car-at-rest.md, nineteenth pass) | — |
 | the graphics and static pages' field sources | `SharedMemoryWriter::update`, `writeStatic` |
@@ -292,6 +292,11 @@ the last bit outward, so:
   expression from the disassembly** (`DisassembleByName`), never from the
   decompilation; code ported from decompilation alone is suspect until an
   oracle has run it;
+* **A constant is its bits, not its decimal** (found 2026-10-28): write a
+  float with 9 significant digits (a double with 17), taken from
+  `pe_read --f32/--f64`, and name the bits beside it — `0.10197838f` is
+  0x3dd0da0a while Car::step's constant is 0x3dd0da0b; Kunos's "1/2π" is
+  0.15915507152579872, not 1/2π. `tools/literal_check.py` finds the misses;
 * MSVC also **vectorised some loops** (`_dSolveL1`'s remainder rows: a
   reassociated sum; `_dLDLTRemove`: division by `RCPPS` + Newton–Raphson).
   Scan each function for packed arithmetic, not only for divisions;
@@ -411,6 +416,7 @@ never for control flow.
 | `tools/pdb_type.py <pdb> <Class>` | one class's layout as a notes table: offset, size, type, name; `--methods`; `--list <substr>` | works |
 | `tools/pdb_sym.py <pdb> <Class::method>` | public symbols with their VAs; `--address` for the reverse | works |
 | `tools/pe_read.py <pe> <va>... --wchar/--wstr/--str/--f32/--f64/--i32/--hex N` | a constant the decompiler shows only as a label (`u__`, `__real@…`) | works |
+| `tools/literal_check.py <pdb> src tools --pe <exe> --exclude src/core/src/msvcrt_math.cpp [--absent N]` | every float literal in our code against acs.pdb's `__real@<bits>` constants and `.text` immediates: a literal 1–4 ulp off one of them is a decimal with too few digits (`0.10197838f` is 0x3dd0da0a, the binary's 0x3dd0da0b); `--absent` lists long literals found nowhere | works: run it after writing a constant |
 | `tools/ghidra_scripts/DisassembleByName.java` | the instructions of named functions → a file: which field an instruction writes, which immediate a constant is | works (same command line as DecompileByName; a headless run is ~15 s) |
 | `kn5_info` (C++, `build/<preset>/tools/kn5_info`) | one kn5 in full, or `--all <dir>`: every kn5 read exactly to its end | works: 1089/1089 files of the install, 71 s |
 | `acd_list` (C++) | `<content/cars>`: every data.acd decoded in memory, every ini/lut inside read with the engine's readers; `<car>`: its key and entries; `<car> --show <file>`: one decoded file to stdout | works: 178/178 archives, < 1 s |

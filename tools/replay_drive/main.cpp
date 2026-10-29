@@ -175,7 +175,8 @@ int main(int argc, char** argv) {
     // tractionControl.isActive = false, autoShift.isActive = false,
     // autoClutch.useAutoOnStart = useAutoOnChange = true,
     // Drivetrain::forceAutoCutoffTime(0), autoBlip.isActive = true,
-    // brakeSystem.brakePowerMultiplier = 1. Of these only TC is ported.
+    // brakeSystem.brakePowerMultiplier = 1. All but forceAutoCutoffTime and
+    // the brake multiplier are set here.
     //
     // And every physics step AIDriver::acquireControls ends in
     // stepSuperhuman (0x1402a2a60), which cuts the gas on wheelspin — the
@@ -190,6 +191,21 @@ int main(int argc, char** argv) {
     // instead of the paddle requests.
     bool forcedGears = false;
     bool lerpSteer = false;
+    // --assists c,b,s (each 0 or 1): the player's AUTO_CLUTCH, AUTO_BLIP,
+    // AUTO_SHIFTER as DrivingAssistManager's ctor (0x1400fbd90) applies
+    // cfg/assists.ini to car 0: CarAvatar::setAutoClutchEnabled (0x1400d9ce0:
+    // useAutoOnStart, and useAutoOnChange = true when on; KEYBOARD and X360
+    // input force it on), setAutoBlip (0x1400d9c50 → autoBlip.isActive; off
+    // with isShifterSupported also zeroes autoCutOffTime), setAutoShifter
+    // (0x1400d9d50 → autoShift.isActive). The recording's assists are not
+    // known: off unless given. Ignored with --ai.
+    bool assistClutch = false, assistBlip = false, assistShifter = false;
+    // --clock-start ms: physicsTime at the first step. AutoBlip compares the
+    // absolute clock with blipStartTime (0 from init), so a clock from 0
+    // blips in the first blipPerformTime ms. Default: the start frame's time
+    // in the recording (start · recordIntervalMS) — the original's clock is
+    // at least that.
+    double clockStart = -1.0;
     // --setup NAME=value (repeatable): a setup item set and attached, as the
     // setup screen would — e.g. WING_1=1, which log.txt shows the AI
     // choosing ("Setup change … WING_1 from 2 to 1").
@@ -209,6 +225,13 @@ int main(int argc, char** argv) {
         else if (a == "--ai") ai = true;
         else if (a == "--forced-gears") forcedGears = true;
         else if (a == "--lerp-steer") lerpSteer = true;
+        else if (a == "--assists" && i + 1 < argc) {
+            const std::string v = argv[++i];
+            assistClutch = v.size() > 0 && v[0] == '1';
+            assistBlip = v.size() > 2 && v[2] == '1';
+            assistShifter = v.size() > 4 && v[4] == '1';
+        }
+        else if (a == "--clock-start" && i + 1 < argc) clockStart = std::atof(argv[++i]);
         else if (a == "--ai-oversteer" && i + 1 < argc) aiOversteer = std::strtof(argv[++i], nullptr);
         else if (a == "--setup" && i + 1 < argc) {
             const std::string kv = argv[++i];
@@ -280,7 +303,7 @@ int main(int argc, char** argv) {
     engine.allowTyreBlankets = blankets;
     physics::Car c(core, engine, track,
                    {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves, aeroIni ? &*aeroIni : nullptr,
-                    electronicsIni ? &*electronicsIni : nullptr});
+                    electronicsIni ? &*electronicsIni : nullptr, nullptr, nullptr, nullptr, rc.model});
     c.setupManager().carName = rc.model;
     // The recorded fuel: the frame's byte is (char)(255 · fuel / maxFuel)
     // (recordFrame), so fuel ≈ byte / 255 · [FUEL] MAX_FUEL — to 1/255 of
@@ -294,7 +317,24 @@ int main(int argc, char** argv) {
     if (ai) {
         c.tractionControl().isActive = false;
         c.abs().isActive = false;
+        c.autoShift().isActive = false;
+        c.autoClutch().useAutoOnStart = true;
+        c.autoClutch().useAutoOnChange = true;
+        c.autoBlip().isActive = true;
+        // AIDriver::acquireControls (0x14029baa0): stabilityControl.useBeta
+        // on; its gain is set per step below.
+        c.stabilityControl().useBeta = true;
+    } else {
+        c.autoClutch().useAutoOnStart = assistClutch;
+        if (assistClutch) c.autoClutch().useAutoOnChange = true;
+        c.autoBlip().isActive = assistBlip;
+        if (!assistBlip && c.drivetrain().isShifterSupported) c.drivetrain().autoCutOffTime = 0.0;
+        c.autoShift().isActive = assistShifter;
     }
+    // The injected start is a car on the move: the autoclutch's signal is
+    // injected engaged (1), else it would slip the clutch from 0 over the
+    // first 1 / clutchSpeed s.
+    c.autoClutch().clutchValueSignal = 1.0f;
     for (const auto& [name, value] : setupValues) {
         physics::SetupItem* item = c.setupManager().find(name);
         if (!item) {
@@ -360,8 +400,9 @@ int main(int argc, char** argv) {
     // the start would lose the injected speeds. lastRatio = finalRatio ·
     // the gear's ratio (step2WD's ratio).
     c.drivetrain().lastRatio = static_cast<double>(c.drivetrain().finalRatio) * c.drivetrain().getCurrentGear().ratio;
-    // rpm → rad/s: the inverse of Drivetrain's · 0.15915507 · 60.
-    c.drivetrain().engine.velocity = replay::halfToFloat(f0.engineRPM) / (0.15915507 * 60.0);
+    // rpm → rad/s: the inverse of Drivetrain's · 0.15915507152579872 · 60
+    // (0x1404f67e8).
+    c.drivetrain().engine.velocity = replay::halfToFloat(f0.engineRPM) / (0.15915507152579872 * 60.0);
     c.drivetrain().rootVelocity = c.drivetrain().engine.velocity;
     std::printf("start: pos %.3f %.3f %.3f, speed %.2f km/h, rpm %.0f, gear %d, ω %.3f %.3f %.3f\n", f0.worldTranslation.x,
                 f0.worldTranslation.y, f0.worldTranslation.z, len(v0) * 3.6f, replay::halfToFloat(f0.engineRPM), gear, w0.x,
@@ -370,7 +411,8 @@ int main(int argc, char** argv) {
     std::printf("%6s %7s | %9s %9s | %8s %8s | %6s %6s | %11s %11s | %4s %4s %4s %4s\n", "frame", "t s", "posErr m",
                 "latErr m", "km/h rec", "km/h us", "rpm rec", "rpm us", "wF rec/us", "wR rec/us", "gas", "brk", "steer",
                 "gear");
-    double t = 0.0;
+    double t = clockStart >= 0.0 ? clockStart : std::max(startFrame, 0) * rp.recordIntervalMS;
+    std::printf("clock start %.0f ms\n", t);
     float firstOver1m = -1.0f;
     const int last = std::min(startFrame + frames, static_cast<int>(rc.frames.size()) - 1);
     int currentFrame = -1;
@@ -446,6 +488,10 @@ int main(int argc, char** argv) {
             if (ai) {
                 aiAbs(c);
                 c.controls.gas = aiTractionCut(c, gasRequest, aiOversteer, raceStartFlag);
+                // AIDriver::acquireControls: stabilityControl.gain = 0 while
+                // physicsTime − lastCollisionTime <= 1000.0 (0x408f400000000000),
+                // else 2.0. Collisions are not ported: lastCollisionTime 0.
+                c.stabilityControl().gain = engine.physicsTime() - 0.0 <= 1000.0 ? 0.0f : 2.0f;
             }
             engine.step(0.003f, t, t);
             if (traceSteps > 0) {

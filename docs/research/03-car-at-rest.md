@@ -24,6 +24,29 @@ box (`AC_PIT_0`), our engine against the original's shared memory.
   meaningless here: the two runs start in different states, and the original
   is not bit-reproducible from run to run anyway.
 
+## Twenty-first pass (2026-10-29): the remaining page channels
+
+**Measure.** The twentieth pass's diff, skipping only `rideHeight` and
+`finalFF`.
+
+**Source.** `SharedMemoryWriter::updatePhysics` (acs.md): `tyreWear` =
+`wearCurve.getValue((float)virtualKM) · 100.0f` (0x42c80000); `tc` =
+`slipRatioLimit` when TC `isActive` (`isPresent` not checked); `abs` when
+`isPresent && isActive`; `cgHeight` = `Car::getCGHeight` (0x1402703b0);
+`autoShifterOn`, `ballast`, `airDensity`, `brakeTemp`, `brakeBias`,
+`currentMaxRpm`. For the flags to match, cfg/assists.ini had to be
+applied: `DrivingAssistManager` (ksPhysicsAC.md, "The driving assists"),
+now `physics/driving_assists`, read by `rest_probe` from the bottle. It
+also carries `FUEL_RATE=0`, which keeps the newly ported fuel consumption
+at 0, as on the original.
+
+**Result.** All eight respawns of `orig_respawn8x_v2`: **no divergence
+over 13 300 steps, tolerance 0**, on every channel except the two. Without
+`--skip`, only `rideHeight` (ours 0) and `finalFF` (the original's up to
+0.0097, from pair 24) differ. Both are outputs: `rideHeight` is copied
+once per graphics frame (`CarAvatar::setNewPhysicsState`), `finalFF` is
+the force feedback (`Car::getSteerFF`, read, not ported).
+
 ## Twentieth pass (2026-10-22): the logger fixed — every respawn bit-exact
 
 **The tear.** `SharedMemoryWriter::updatePhysics` (0x140185f20) builds the
