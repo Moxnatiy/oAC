@@ -36,6 +36,9 @@
 #include "../ode_oracle/world_snapshot.h"
 #include "../ode_oracle/component_snapshot.h"
 #include "../ode_oracle/sctm_snapshot.h"
+#include "../ode_oracle/car_case.h"
+#include "../ode_oracle/suspension_case.h"
+#include "../ode_oracle/tyre_case.h"
 
 #include <ode/openasetto.h>
 
@@ -79,6 +82,12 @@ std::string massCasePath;    // --mass-case
 bool bboxContacts = false;   // --bbox-contacts 1
 std::string rayCasePath;     // --ray-case (uses --sctm-step / --sctm-tyre)
 std::string sctmCasePrefix;  // --sctm-case
+std::string tyreCasePrefix;  // --tyre-case
+std::string tyreCaseFn = "addTyreForcesV10"; // --tyre-fn: which of Tyre::step's calls
+std::string steerCasePrefix; // --steer-case
+std::string carImagePath;    // --car-image <file>
+std::string batchDir;        // --batch-cases <dir> <from> <to>
+int batchFrom = 0, batchTo = -1;
 int sctmStep = 0, sctmTyre = 2; // --sctm-step (logged step), --sctm-tyre (0..3)
 
 // The ODE LCP hook: writes the first LCP it sees as an oracle case (op 2,
@@ -179,6 +188,16 @@ int main(int argc, char** argv) {
         else if (a == "--mass-case") massCasePath = argv[i + 1];
         else if (a == "--bbox-contacts") bboxContacts = std::atoi(argv[i + 1]) != 0;
         else if (a == "--sctm-case") sctmCasePrefix = argv[i + 1];
+        else if (a == "--tyre-case") tyreCasePrefix = argv[i + 1];
+        else if (a == "--tyre-fn") tyreCaseFn = argv[i + 1];
+        else if (a == "--steer-case") steerCasePrefix = argv[i + 1];
+        else if (a == "--car-image") carImagePath = argv[i + 1];
+        else if (a == "--batch-cases" && i + 3 < argc) {
+            batchDir = argv[i + 1];
+            batchFrom = std::atoi(argv[i + 2]);
+            batchTo = std::atoi(argv[i + 3]);
+            i += 2;
+        }
         else if (a == "--ray-case") rayCasePath = argv[i + 1];
         else if (a == "--sctm-step") sctmStep = std::atoi(argv[i + 1]);
         else if (a == "--sctm-tyre") sctmTyre = std::atoi(argv[i + 1]);
@@ -487,6 +506,157 @@ int main(int argc, char** argv) {
             }
         };
     }
+    // --tyre-case: tyre --sctm-tyre's addTyreForcesV10 at logged step
+    // --sctm-step as an op-9 case (<prefix>.case) and ours after it
+    // (<prefix>.ours) — acs.exe's own function on our tyre's whole state.
+    if (!tyreCasePrefix.empty()) {
+        static int step = -1;
+        static oracle::TyreV10Case pending;
+        engine.onPreStep.push_back([](double) { ++step; });
+        physics::Tyre::callHook = [&core, &engine](const physics::Tyre& t, const char* fn, bool after, const core::vec3f& pos,
+                                                    const core::vec3f& n, const physics::SurfaceDef* sd, float dt) {
+            if (step != sctmStep || t.index() != sctmTyre || tyreCaseFn != fn) return;
+            if (!after) {
+                pending = oracle::tyreCallCase(fn, core.world(), t, engine, pos, n, sd, dt);
+                if (oracle::writeBlob(tyreCasePrefix + ".case", pending.c.toBlob(core.world(), dt)))
+                    std::printf("--tyre-case: tyre %d, step %d -> %s.case\n", sctmTyre, sctmStep, tyreCasePrefix.c_str());
+            } else {
+                // Ours after: the same case built again from the state the
+                // call left (every block in the same order and size).
+                const auto again = oracle::tyreCallCase(fn, core.world(), t, engine, pos, n, sd, dt);
+                oracle::writeBlob(tyreCasePrefix + ".ours", pending.c.ours(core.world(), again.c.blocks));
+            }
+        };
+    }
+    // --steer-case: suspension --sctm-tyre's setSteerLengthOffset at logged
+    // step --sctm-step as an op-9 case and ours after it.
+    if (!steerCasePrefix.empty()) {
+        static int step = -1;
+        static oracle::SuspensionCase pending;
+        engine.onPreStep.push_back([](double) { ++step; });
+        physics::Suspension::steerLengthHook = [&core](physics::Suspension& s, bool after, float offset) {
+            if (step != sctmStep || s.index() != sctmTyre) return;
+            if (!after) {
+                pending = oracle::steerLengthCase(core.world(), s, offset);
+                if (oracle::writeBlob(steerCasePrefix + ".case", pending.c.toBlob(core.world(), 0.003f)))
+                    std::printf("--steer-case: suspension %d, step %d -> %s.case\n", sctmTyre, sctmStep, steerCasePrefix.c_str());
+            } else {
+                const auto again = oracle::steerLengthCase(core.world(), s, offset);
+                oracle::writeBlob(steerCasePrefix + ".ours", pending.c.ours(core.world(), again.c.blocks));
+            }
+        };
+    }
+    // --batch-cases <dir> <from> <to>: every op-9 case the hooks know —
+    // each tyre's Tyre::step calls, each front suspension's
+    // setSteerLengthOffset — on every logged step from..to, as
+    // <dir>/<step>_<function>_<index>.case and .ours, with <dir>/list.txt
+    // for `ode_oracle.exe --batch` (the bottle's Y: paths).
+    if (!batchDir.empty()) {
+        static int step = -1;
+        static oracle::TyreV10Case pendingTyre;
+        static oracle::SuspensionCase pendingSteer;
+        static std::FILE* list = nullptr;
+        std::filesystem::create_directories(batchDir);
+        list = std::fopen((batchDir + "/list.txt").c_str(), "w");
+        engine.onPreStep.push_back([](double) { ++step; });
+        auto path = [](const std::string& fn, int index) {
+            return batchDir + "/" + std::to_string(step) + "_" + fn + "_" + std::to_string(index);
+        };
+        auto listed = [](const std::string& p) {
+            // The repository is Y:\Documents\project\OpenAsetto in the bottle.
+            std::string w = "Y:\\Documents\\project\\OpenAsetto\\" + p;
+            for (char& ch : w) if (ch == '/') ch = '\\';
+            std::fprintf(list, "%s.case %s.result\n", w.c_str(), w.c_str());
+        };
+        physics::Tyre::callHook = [&core, &engine, path, listed](const physics::Tyre& t, const char* fn, bool after,
+                                                               const core::vec3f& pos, const core::vec3f& n,
+                                                               const physics::SurfaceDef* sd, float dt) {
+            if (step < batchFrom || step > batchTo) return;
+            const std::string p = path(fn, t.index());
+            if (!after) {
+                pendingTyre = oracle::tyreCallCase(fn, core.world(), t, engine, pos, n, sd, dt);
+                oracle::writeBlob(p + ".case", pendingTyre.c.toBlob(core.world(), dt));
+                listed(p);
+            } else {
+                const auto again = oracle::tyreCallCase(fn, core.world(), t, engine, pos, n, sd, dt);
+                oracle::writeBlob(p + ".ours", pendingTyre.c.ours(core.world(), again.c.blocks));
+            }
+        };
+        // dWorldStep (op 3) and the suspensions' and anti-roll bars' steps
+        // (op 4) of every step in the range too.
+        core.beforeWorldStep = [path, listed](dWorldID w, float dt) {
+            if (step < batchFrom || step > batchTo) return;
+            oracle::Blob b;
+            if (oracle::snapshotWorld(w, dt, b) && oracle::writeBlob(path("dWorldStep", 0) + ".case", b)) listed(path("dWorldStep", 0));
+        };
+        core.afterWorldStep = [path](dWorldID w, float) {
+            if (step < batchFrom || step > batchTo) return;
+            oracle::writeBlob(path("dWorldStep", 0) + ".ours", oracle::worldAfter(w));
+        };
+        static oracle::CarCase pendingCar;
+        c.stageHook = [&c, &core, &engine, path, listed](const char* group, bool after) {
+            if (step < batchFrom || step > batchTo) return;
+            const std::string g = group;
+            if (g == "aero") {
+                // AeroMap::step (op 9 on the Car image, car_case.h).
+                const std::string p = path("AeroMap_step", 0);
+                if (!after) {
+                    pendingCar = oracle::aeroStepCase(core.world(), c, engine, 0.003f);
+                    oracle::writeBlob(p + ".case", pendingCar.c.toBlob(core.world(), 0.003f));
+                    listed(p);
+                } else {
+                    const auto again = oracle::aeroStepCase(core.world(), c, engine, 0.003f);
+                    oracle::writeBlob(p + ".ours", pendingCar.c.ours(core.world(), again.c.blocks));
+                }
+                return;
+            }
+            if (g != "suspensions" && g != "antirollBars") return;
+            const std::string p = path(g, 0);
+            if (!after) {
+                oracle::Blob b;
+                if (oracle::snapshotComponents(core.world(), 0.003f, c, g, b) && oracle::writeBlob(p + ".case", b)) listed(p);
+            } else {
+                oracle::writeBlob(p + ".ours", oracle::componentsAfter(core.world(), c));
+            }
+        };
+        physics::Suspension::steerLengthHook = [&core, path, listed](physics::Suspension& s, bool after, float offset) {
+            if (step < batchFrom || step > batchTo) return;
+            const std::string p = path("setSteerLengthOffset", s.index());
+            if (!after) {
+                pendingSteer = oracle::steerLengthCase(core.world(), s, offset);
+                oracle::writeBlob(p + ".case", pendingSteer.c.toBlob(core.world(), 0.003f));
+                listed(p);
+            } else {
+                const auto again = oracle::steerLengthCase(core.world(), s, offset);
+                oracle::writeBlob(p + ".ours", pendingSteer.c.ours(core.world(), again.c.blocks));
+            }
+        };
+    }
+    // --car-image <file>: ours in tools/ac_car_dump's format after logged
+    // step --sctm-step — the Car block (carImage, pointers 0) and the four
+    // suspensions' images — for a field-by-field diff with the original's.
+    if (!carImagePath.empty()) {
+        static int step = -1;
+        engine.onStepCompleted.push_back([&c, &core, &engine](double) {
+            if (++step != sctmStep) return;
+            const oracle::CarCase k = oracle::carImage(core.world(), c, engine);
+            std::FILE* f = std::fopen(carImagePath.c_str(), "wb");
+            if (!f) return;
+            const std::uint32_t s = static_cast<std::uint32_t>(step);
+            std::fwrite("OACCAR01", 1, 8, f);
+            std::fwrite(&s, 4, 1, f);
+            std::fwrite(&s, 4, 1, f);
+            std::vector<std::uint8_t> cb = k.c.blocks[static_cast<std::size_t>(k.car)];
+            cb.resize(0x3f00, 0);
+            std::fwrite(cb.data(), 1, cb.size(), f);
+            for (int i = 0; i < 4; ++i) {
+                const auto s2 = c.suspension(i).acsImage();
+                std::fwrite(s2.data(), 1, s2.size(), f);
+            }
+            std::fclose(f);
+            std::printf("--car-image: step %d -> %s\n", step, carImagePath.c_str());
+        });
+    }
     // --ray-case: tyre --sctm-tyre's ray at logged step --sctm-step as an
     // op-8 case — the hit mesh's triangles with a vertex within 2 m (x, z)
     // of the hit — for acs.exe's own ODE ray against them.
@@ -615,12 +785,23 @@ int main(int argc, char** argv) {
             if (const auto rc = inputs->at(static_cast<std::int32_t>(inputsOffset + s))) {
                 // The page's gas is written after AutoShifter::step, which
                 // zeroes controls.gas while its gasCutoff runs (0x1402ba7f0)
-                // — after Autoclutch::step has read the provider's gas. The
-                // keyboard's gas only ramps (0.012 per step, measured on the
-                // page), so a drop to 0 from more than one ramp step is the
-                // cutoff: the provider's gas is held (06-driven-case.md). A
-                // key released inside a cutoff window is not seen: counted.
-                if (rc->gas == 0.0f && 0.0121f < providerGas) {
+                // — after Autoclutch::step has read the provider's gas. A
+                // released key gives 0 at once too (KeyboardCarControl::
+                // acquireControls, 0x14010f2e0), so a drop to 0 is the cutoff
+                // only when the recorded gas comes back within the cutoff's
+                // length (GAS_CUTOFF_TIME / 3 ms + 1 steps): then the
+                // provider's gas is held (06-driven-case.md). A key released
+                // inside a cutoff window is not seen: counted.
+                auto cutoff = [&]() {
+                    if (rc->gas != 0.0f || !(0.0f < providerGas)) return false;
+                    const long n = static_cast<long>(c.autoShift().gasCutoffTime / 0.003f) + 1;
+                    for (long k = 1; k <= n; ++k) {
+                        const auto ahead = inputs->at(static_cast<std::int32_t>(inputsOffset + s + k));
+                        if (ahead && ahead->gas != 0.0f) return true;
+                    }
+                    return false;
+                };
+                if (cutoff()) {
                     c.controls.gas = providerGas;
                     ++heldGas;
                 } else {

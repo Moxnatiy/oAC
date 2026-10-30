@@ -106,8 +106,8 @@ public:
         float speed = 0.0f;        // +0x164, Speed (m/s)
         float directionDeg = 0.0f; // +0x168
     } wind;
-    // setWind (0x1402645a0): createFromAxisAngle((0,1,0), −deg ·
-    // 0.017453292f); vector = (row 1 · 0 + row 2 · 0 + row 3 · speed)
+    // setWind (0x1402645a0): createFromAxisAngle((0,1,0), −deg · 0.017453f
+    // (0x1414196dc)); vector = (row 1 · 0 + row 2 · 0 + row 3 · speed)
     // component-wise as the instructions group it; prints "Setting wind %f kmh
     // direction: %f deg" and the vector.
     void setWind(float speedMS, float directionDeg);

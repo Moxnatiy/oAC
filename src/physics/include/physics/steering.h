@@ -25,8 +25,8 @@ public:
     void step(float finalSteerAngleSignal, Suspension& frontLeft, Suspension& frontRight) const;
 
     // SteeringSystem::init (0x1402b80d0): 0.003f (immediate 0x3b449ba6 at
-    // 0x1402b80ff) — a constant, not car.ini's LINEAR_STEER_ROD_RATIO (that
-    // one is Car::steerLinearRatio, 0x17c).
+    // 0x1402b80ff); Car::Car then overwrites it with Car::steerLinearRatio
+    // (car.ini [CONTROLS] LINEAR_STEER_ROD_RATIO, 0 → 0.003f) — car.cpp.
     float linearRatio = 0.003f;
 };
 

@@ -158,6 +158,7 @@ void Suspension::setSteerLengthOffset(float offset) {
     // Then IPhysicsCore +0x50, reseatDistanceJointLocal(joints[4], carSteer,
     // dataRelToWheel.tyreSteer). The damage term (damageAmount ·
     // damageDirection) is 0 until damage is reversed (damageAmount starts at 0).
+    if (steerLengthHook) steerLengthHook(*this, false, offset);
     const float rx = dataRelToWheel_.refPoint.x;
     const float side = 0.0f < rx ? 1.0f : (rx < 0.0f ? -1.0f : 0.0f);
     const float damage = 0.0f;
@@ -165,6 +166,7 @@ void Suspension::setSteerLengthOffset(float offset) {
     dataRelToBody_.carSteer.y = baseCarSteerPosition_.y;
     dataRelToBody_.carSteer.z = baseCarSteerPosition_.z;
     joints_[4]->reseatLocal(dataRelToBody_.carSteer, dataRelToWheel_.tyreSteer);
+    if (steerLengthHook) steerLengthHook(*this, true, offset);
 }
 
 void Suspension::attach(PhysicsCore& core) {

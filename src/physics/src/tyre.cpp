@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace oac::physics {
 namespace {
@@ -203,13 +204,6 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
         const float si = softD - 1.0f;
         c.softnessIndex = si < 0.0f ? 0.0f : si;
     }
-    // VERSION > 2: BLISTER_GAMMA, BLISTER_GAIN, GRAIN_GAMMA, GRAIN_GAIN.
-    if (2 < version) {
-        c.blisterGamma = getF(ini, s, "BLISTER_GAMMA");
-        c.blisterGain = getF(ini, s, "BLISTER_GAIN");
-        c.grainGamma = getF(ini, s, "GRAIN_GAMMA");
-        c.grainGain = getF(ini, s, "GRAIN_GAIN");
-    }
     float falloff = 0.0f;
     if (6 < version) {
         asy = getF(ini, s, "FALLOFF_LEVEL");
@@ -313,8 +307,19 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
             }
             std::printf("MAX WEAR AT: %f vKM , mult %f\n", static_cast<double>(at), static_cast<double>(mult));
         }
-        std::printf("SOFTNESS INDEX: %f\n", static_cast<double>(c.softnessIndex));
         const std::string ts = thermalBase + suffix;
+        // VERSION > 2: BLISTER_GAMMA, BLISTER_GAIN, GRAIN_GAMMA, GRAIN_GAIN —
+        // from the THERMAL section (initCompounds 0x140282dd4..: the section
+        // name PERFORMANCE_CURVE is read from), outside its hasSection check,
+        // after the MAX WEAR print. Measured against the original's Car
+        // (tools/ac_car_dump): lotus_elise_sc's 1, 0.4, 1, 0.4.
+        if (2 < version_) {
+            c.blisterGamma = getF(ini, ts, "BLISTER_GAMMA");
+            c.blisterGain = getF(ini, ts, "BLISTER_GAIN");
+            c.grainGamma = getF(ini, ts, "GRAIN_GAMMA");
+            c.grainGain = getF(ini, ts, "GRAIN_GAIN");
+        }
+        std::printf("SOFTNESS INDEX: %f\n", static_cast<double>(c.softnessIndex));
         if (ini.hasSection(ts)) {
             // initCompounds (0x140282934..0x140282ba0): SURFACE_TRANSFER,
             // PATCH_TRANSFER, CORE_TRANSFER, FRICTION_K, ROLLING_K; VERSION > 4:
@@ -497,7 +502,7 @@ void Tyre::setCompound(int index) {
     grainGain_ = c.grainGain;
     blisterGain_ = c.blisterGain;
     softnessIndex_ = c.softnessIndex;
-    Fz0_ = c.Fz0;
+    Fz0_ = c.modelFz0; // TyreModelData::Fz0, not the tyre model's FZ0
     relaxationLength_ = c.relaxationLength;
     rr0_ = c.rr0;
     rr1_ = c.rr1;
@@ -734,8 +739,12 @@ void Tyre::step(float dt) {
             contactPoint_.y = contactPoint_.y - (crt::sinf(sd->sinLength * contactPoint_.x) * crt::cosf(sd->sinLength * contactPoint_.z) + 1.0f) * sd->sinHeight;
         }
         contactNormal_ = n;
+        if (callHook) callHook(*this, "addGroundContact", false, contactPoint_, n, sd, dt);
         addGroundContact(contactPoint_, n);
+        if (callHook) callHook(*this, "addGroundContact", true, contactPoint_, n, sd, dt);
+        if (callHook) callHook(*this, "addTyreForcesV10", false, contactPoint_, n, sd, dt);
         addTyreForcesV10(contactPoint_, n, sd, dt);
+        if (callHook) callHook(*this, "addTyreForcesV10", true, contactPoint_, n, sd, dt);
         if (sd && 0.0f < sd->damping) {
             // the body's damping force (needs the car body; not wired yet)
         }
@@ -749,22 +758,29 @@ void Tyre::step(float dt) {
     float t = status_.rollingResistence - (s * brake + localMX_); // version >= 10
     t = t + electricTorque_;
     status_.feedbackTorque = t;
+    // The diagnostic hook (callHook) around each call below; the vec3f
+    // arguments are unused by these and passed as the contact's.
+    auto hooked = [&](const char* fn, auto&& call) {
+        if (callHook) callHook(*this, fn, false, contactPoint_, contactNormal_, surfaceDef_, dt);
+        call();
+        if (callHook) callHook(*this, fn, true, contactPoint_, contactNormal_, surfaceDef_, dt);
+    };
     if (!driven_) {
-        updateAngularSpeed(dt);
+        hooked("updateAngularSpeed", [&] { updateAngularSpeed(dt); });
     } else {
         // The drivetrain integrates a driven wheel (Drivetrain::step — not reversed yet).
-        updateLockedState(dt);
+        hooked("updateLockedState", [&] { updateLockedState(dt); });
         if (sign(oldAngularVelocity_) != sign(status_.angularVelocity) && totalHubVelocity_ < 1.0f) status_.isLocked = true;
         oldAngularVelocity_ = status_.angularVelocity;
     }
     if (totalHubVelocity_ < 10.0f) status_.slipFactor = std::fabs(totalHubVelocity_ * 0.1f) * status_.slipFactor;
-    stepThermalModel(dt);
+    hooked("stepThermalModel", [&] { stepThermalModel(dt); });
     // (coreTemp − 26.0f (0x41d00000)) · pressureTemperatureGain + pressureStatic.
     status_.pressureDynamic = (thermal_.coreTemp - 26.0f) * pressureTemperatureGain_ + status_.pressureStatic;
     // Tyre::step (0x140283800): stepGrainBlister, stepFlatSpot, both with
     // totalHubVelocity; onStepCompleted (an event): not ported.
-    stepGrainBlister(dt, totalHubVelocity_);
-    stepFlatSpot(dt, totalHubVelocity_);
+    hooked("stepGrainBlister", [&] { stepGrainBlister(dt, totalHubVelocity_); });
+    hooked("stepFlatSpot", [&] { stepFlatSpot(dt, totalHubVelocity_); });
 }
 
 void Tyre::stepGrainBlister(float dt, float hv) {
@@ -838,6 +854,125 @@ void Tyre::stepFlatSpot(float dt, float hv) {
                      static_cast<double>(softnessIndex_);
     status_.flatSpot = x + status_.flatSpot;
     if (status_.flatSpot > 1.0) status_.flatSpot = 1.0;
+}
+
+std::vector<std::uint8_t> Tyre::acsImage() const {
+    // acs.pdb: Tyre 0x858 — inputs 0x0 (TyreInputs: brakeTorque,
+    // handBrakeTorque, electricTorque), data 0xc (TyreData 0x48), modelData
+    // 0x58 (TyreModelData 0x290), status 0x2e8 (TyreStatus 0xb8), hub 0x3a0,
+    // worldRotation 0x3a8, unmodifiedContactPoint 0x3e8, contactPoint 0x3f4,
+    // contactNormal 0x400, surfaceDef 0x410, absOverride 0x41c,
+    // thermalModel 0x420 (TyreThermalModel 0xe0), aiMult 0x538,
+    // externalInputs 0x578, roadRight 0x588, roadHeading 0x594,
+    // useLoadForVKM 0x5a0, driven 0x5a1, oldAngularVelocity 0x5b0,
+    // worldPosition 0x5f8, slidingVelocityY 0x604, slidingVelocityX 0x608,
+    // roadVelocityX 0x60c, totalHubVelocity 0x614, index 0x628, car 0x640,
+    // currentCompoundIndex 0x648, tyreBlanketsOn 0x64c, flatSpotK 0x650,
+    // tyreModel 0x658, scTM 0x660 (SCTM 0x1e8), blanketTemperature 0x84c,
+    // pressureTemperatureGain 0x850, localMX 0x854.
+    std::vector<std::uint8_t> img(0x858, 0);
+    auto put = [&img](std::size_t off, const void* p, std::size_t n) { std::memcpy(img.data() + off, p, n); };
+    auto f = [&put](std::size_t off, float v) { put(off, &v, 4); };
+    f(0x0, brakeTorque_);
+    f(0x4, handBrakeTorque_);
+    f(0x8, electricTorque_);
+    // TyreData.
+    const float data[] = {width_, radius_, k_, d_, angularInertia_, thermalFrictionK_, thermalRollingK_, thermalRollingSurfaceK_,
+                          grainThreshold_, blisterThreshold_, grainGamma_, blisterGamma_, grainGain_, blisterGain_, rimRadius_,
+                          optimumTemp_, softnessIndex_, radiusRaiseK_};
+    put(0xc, data, sizeof data);
+    // TyreModelData (version 0x0, Fz0 0x14, relaxationLength 0x20, rr0..rr_slip
+    // 0x24..0x34, pressureSpringGain 0x3c, pressureRRGain 0x44, pressureGainD
+    // 0x48, idealPressure 0x4c, pressureRef 0x50; Dy0/Dy1/Dx0/Dx1, flexK,
+    // speedSensitivity, camberGain, pressureFlexGain are not held by ours).
+    const std::int32_t version = version_;
+    put(0x58, &version, 4);
+    f(0x58 + 0x14, Fz0_);
+    const float rr[] = {relaxationLength_, rr0_, rr1_, rrSA_, rrSR_, rrSlip_};
+    put(0x58 + 0x20, rr, sizeof rr);
+    f(0x58 + 0x3c, pressureSpringGain_);
+    f(0x58 + 0x44, pressureRRGain_);
+    f(0x58 + 0x48, pressureGainD_);
+    f(0x58 + 0x4c, idealPressure_);
+    f(0x58 + 0x50, pressureRef_);
+    f(0x58 + 0xd8, scTM_.dcamber0);
+    f(0x58 + 0xdc, scTM_.dcamber1);
+    // TyreStatus.
+    const std::size_t s = 0x2e8;
+    const float st0[] = {status_.depth, status_.load, status_.camberRAD, status_.slipAngleRAD, status_.slipRatio,
+                         status_.angularVelocity, status_.Fy, status_.Fx, status_.Mz};
+    put(s, st0, sizeof st0);
+    img[s + 0x24] = status_.isLocked ? 1 : 0;
+    const float st1[] = {status_.slipFactor, status_.ndSlip, status_.distToGround, status_.Dy, status_.Dx, status_.D,
+                         status_.dirtyLevel, status_.rollingResistence, thermalInput_, status_.feedbackTorque,
+                         status_.loadedRadius, status_.effectiveRadius, status_.liveRadius, status_.pressureStatic,
+                         status_.pressureDynamic};
+    put(s + 0x28, st1, sizeof st1);
+    put(s + 0x68, &status_.virtualKM, 8);
+    put(s + 0x80, &status_.grain, 8);
+    put(s + 0x88, &status_.blister, 8);
+    f(s + 0x90, status_.inflation);
+    put(s + 0x98, &status_.flatSpot, 8);
+    f(s + 0xa0, status_.lastGrain);
+    f(s + 0xa4, status_.lastBlister);
+    // The rest of Tyre.
+    put(0x3a8, &worldRotation_, 0x40);
+    put(0x3e8, &unmodifiedContactPoint_, 12);
+    put(0x3f4, &contactPoint_, 12);
+    put(0x400, &contactNormal_, 12);
+    f(0x41c, absOverride_);
+    // TyreThermalModel at 0x420: elements, stripes, phase 0x20, patchData
+    // 0x28, coreTemp 0x3c, isActive 0xc0, thermalMultD 0xc4, practicalTemp
+    // 0xc8, camberSpreadK 0xcc, coreTInput 0xd8 (patches, performanceCurve,
+    // car: pointers, left 0).
+    const std::size_t t = 0x420;
+    const std::int32_t es[2] = {thermal_.elements, thermal_.stripes};
+    put(t, es, 8);
+    put(t + 0x20, &thermal_.phase, 8);
+    put(t + 0x28, &thermal_.patchData, 0x14);
+    f(t + 0x3c, thermal_.coreTemp);
+    img[t + 0xc0] = thermal_.isActive ? 1 : 0;
+    f(t + 0xc4, thermal_.thermalMultD);
+    f(t + 0xc8, thermal_.practicalTemp);
+    f(t + 0xcc, thermal_.camberSpreadK);
+    f(t + 0xd8, thermal_.coreTInput);
+    f(0x538, aiMult_);
+    img[0x578] = externalInputs.isActive ? 1 : 0;
+    f(0x57c, externalInputs.load);
+    f(0x580, externalInputs.slipAngle);
+    f(0x584, externalInputs.slipRatio);
+    put(0x588, &roadRight_, 12);
+    put(0x594, &roadHeading_, 12);
+    img[0x5a0] = useLoadForVKM_ ? 1 : 0;
+    img[0x5a1] = driven_ ? 1 : 0;
+    f(0x5b0, oldAngularVelocity_);
+    put(0x5f8, &worldPosition_, 12);
+    f(0x604, slidingVelocityY_);
+    f(0x608, slidingVelocityX_);
+    f(0x60c, roadVelocityX_);
+    f(0x614, totalHubVelocity_);
+    const std::int32_t idx = index_, cc = compound_;
+    put(0x628, &idx, 4);
+    put(0x648, &cc, 4);
+    img[0x64c] = tyreBlanketsOn_ ? 1 : 0;
+    f(0x650, flatSpotK_);
+    // SCTM at 0x660 (op 7's layout): the floats 0x8..0x3c, pressureCfGain
+    // 0x140, brakeDXMod 0x144, useSmoothDCamberCurve 0x1c8, dCamberBlend
+    // 0x1cc, combinedFactor 0x1d0.
+    const std::size_t m = 0x660;
+    const float sc[] = {scTM_.lsMultY, scTM_.lsExpY, scTM_.lsMultX, scTM_.lsExpX, scTM_.Fz0, scTM_.maxSlip0, scTM_.maxSlip1,
+                        scTM_.asy, scTM_.falloffSpeed, scTM_.speedSensitivity, scTM_.camberGain, scTM_.dcamber0, scTM_.dcamber1,
+                        scTM_.cfXmult};
+    put(m + 0x8, sc, sizeof sc);
+    f(m + 0x140, scTM_.pressureCfGain);
+    f(m + 0x144, scTM_.brakeDXMod);
+    img[m + 0x1c8] = scTM_.useSmoothDCamberCurve ? 1 : 0;
+    f(m + 0x1cc, scTM_.dCamberBlend);
+    f(m + 0x1d0, scTM_.combinedFactor);
+    f(0x84c, blanketTemperature_);
+    f(0x850, pressureTemperatureGain_);
+    f(0x854, localMX_);
+    return img;
 }
 
 } // namespace oac::physics

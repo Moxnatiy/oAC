@@ -19,6 +19,15 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     requestedFuel_ = static_cast<float>(fuel_);
     steerLock_ = files.car->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
     steerRatio_ = files.car->getFloat("CONTROLS", "STEER_RATIO").value_or(0.0f);
+    // Car::steerLinearRatio (+0x17c): [CONTROLS] LINEAR_STEER_ROD_RATIO, 0
+    // (or missing) → 0.003f (initCarData, 0x14027…; physics_all.c 17036..17047).
+    // Car::Car copies it into SteeringSystem::linearRatio right after
+    // SteeringSystem::init (Car::Car, the write after 0x1402b80d0's call) —
+    // measured: the original's 0.00215 for lotus_elise_sc (tools/ac_car_dump).
+    {
+        const float r = files.car->getFloat("CONTROLS", "LINEAR_STEER_ROD_RATIO").value_or(0.0f);
+        steering_.linearRatio = r == 0.0f ? 0.003f : r;
+    }
     // The fuel tank: a 1 kg box of 0.5 m at [FUELTANK] POSITION (given as a
     // world position while the car is still at the origin), on a fixed joint.
     const auto tank = files.car->getVector3("FUELTANK", "POSITION").value_or(core::vec3f{});

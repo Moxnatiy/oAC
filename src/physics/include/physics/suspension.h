@@ -97,6 +97,10 @@ public:
     std::vector<std::uint8_t> acsImage() const;
     // The five links' ODE joints (joints[0..4]) — for the oracle.
     dJointID jointId(int i) const { return joints_[i] ? joints_[i]->id() : nullptr; }
+    float jointDistance(int i) const { return joints_[i] ? joints_[i]->distance() : 0.0f; }
+    // A diagnostic hook around setSteerLengthOffset (tools/rest_probe's
+    // --steer-case): before (after == false) and after, with the offset.
+    static inline std::function<void(Suspension&, bool after, float offset)> steerLengthHook;
 
     // An instrument, not behaviour: called in the constructor right before
     // attach (after == false; basePosition set, no joints yet) and at its

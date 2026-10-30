@@ -16,6 +16,10 @@
 #include "physics/track_surfaces.h"
 #include "physics/tyre_thermal.h"
 
+#include <cstdint>
+#include <functional>
+#include <vector>
+
 namespace oac::physics {
 
 // SCTM (acs.pdb, 0x1e8): the V10 tyre model.
@@ -87,7 +91,12 @@ struct TyreCompound {
     float softnessIndex = 0.0f;
     TyrePatchData thermalPatchData;      // TyreCompoundDef +0x35c
     // TyreModelData
-    float Fz0 = 0, relaxationLength = 0, rr0 = 0, rr1 = 0, rrSA = 0, rrSR = 0, rrSlip = 0;
+    // Fz0 is the tyre model's (FZ0, VERSION ≥ 5: SCTM and the brush model);
+    // TyreModelData::Fz0 (+0x14), which addTyreForcesV10's relaxation length
+    // and the wear's load ratio read (+0x6c in Tyre), stays at the
+    // TyreModelData ctor's 2000 (0x44fa0000, 0x14026df19): initCompounds
+    // never writes it (measured: tools/ac_car_dump, 2000 against FZ0 2465).
+    float Fz0 = 0, modelFz0 = 2000.0f, relaxationLength = 0, rr0 = 0, rr1 = 0, rrSA = 0, rrSR = 0, rrSlip = 0;
     float pressureSpringGain = 0, pressureRRGain = 0, pressureGainD = 0, idealPressure = 0;
     float pressureStatic = 0; // PRESSURE_STATIC; also the pressure reference
     SCTM scTM;
@@ -154,6 +163,25 @@ public:
         status_.isLocked = false;
     }
     const TyreThermalModel& thermalModel() const { return thermal_; }
+    // The tyre in acs.pdb's Tyre layout (0x858 bytes) for tools/ode_oracle's
+    // op 9: every field ours holds at its offset, pointers (hub, car,
+    // surfaceDef, tyreModel, the curves' vectors and vtables) left 0 for the
+    // case builder to patch; fields ours does not hold are 0.
+    std::vector<std::uint8_t> acsImage() const;
+    const SCTM& sctm() const { return scTM_; }
+    int index() const { return index_; }
+    Suspension& hubSuspension() const { return hub_; }
+    // Whether the tyre belongs to a car (Tyre::car ≠ null) and that car's
+    // Car::getSpeed (valueCache.speed) — for the oracle's car image.
+    bool hasCar() const { return carSpeed_ != nullptr; }
+    float carSpeed() const { return carSpeed_ ? *carSpeed_ : 0.0f; }
+    // A diagnostic hook around Tyre::step's calls (tools/rest_probe's
+    // --tyre-case): called before (after == false) and after each, with the
+    // function's acs.pdb name ("addGroundContact", "addTyreForcesV10") and
+    // its arguments.
+    static inline std::function<void(const Tyre&, const char* fn, bool after, const core::vec3f& contact, const core::vec3f& n,
+                                      const SurfaceDef* s, float dt)>
+        callHook;
     const config::Curve& wearCurve() const { return wearCurve_; } // modelData.wearCurve (Tyre +0xb0)
     float thermalInput() const { return thermalInput_; } // TyreStatus::thermalInput
     const core::vec3f& contactPoint() const { return contactPoint_; }

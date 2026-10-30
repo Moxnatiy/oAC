@@ -395,8 +395,14 @@ What the original offers, in the order to establish them:
   cutoff — held from before it). Each session has its own rear toe-link
   anchors (set at its first step; a respawn keeps them): take them from a
   world dump of that session (`rest_probe --inject-anchors`). With that,
-  `orig_case3` is bit-exact for 5134 steps, pulling away included; the first
-  divergence is tyre 0's slip angle (06-driven-case.md, second pass).
+  **`orig_case3` is bit-exact over all 9500 steps** — throttle, shifting,
+  pulling away, steering, braking (06-driven-case.md, third pass).
+* **Per-function oracle in batch** (06-driven-case.md, third pass): before
+  chasing a divergence in a capture, run `rest_probe --batch-cases` over the
+  steps and `ode_oracle.exe --batch`, then `batch_cmp.sh` — every ported
+  function against acs.exe's own code on every step at once. When all agree
+  and the capture still diverges, the state differs: `ac_car_dump` +
+  `rest_probe --car-image` + `car_diff.py` name the fields.
 * **Frames**: RenderDoc captures of the original (D3D11) are the only source for
   renderer measurements.
 
@@ -440,6 +446,8 @@ never for control flow.
 | `tools/ac_probe/` (Python 3.3 app for the original) | per-frame log of the car-state channels with the step counter | to make |
 | `tools/ac_world_dump` (Windows, `build.sh`) + `tools/ode_oracle/world_diff.py` | the running original's ODE world read from acs.exe's memory (`ReadProcessMemory` only, nothing written, `.bind` untouched — allowed by the maintainer 2026-10-22) as an op-3 case; `world_diff.py` compares it field by field with ours (`rest_probe --world-case <p> --world-step <k>`) | **works**: found the rear steer-link anchors (sixteenth pass) |
 | `tools/ac_setup_probe` (Windows, `build.sh`) | from before the session loads, the running original's `Car` found by its vtable; polls `PhysicsEngine::stepCounter` with the fuel, tyre 0's compound and pressure, suspension 0's camber, printing each change with the step counters around it (`ReadProcessMemory` only) | **works**: the setup screen's changes land on step 1 in both race starts (02-measuring-the-original.md) |
+| `ode_oracle` op 9 (generic call) + `--batch`, `rest_probe --batch-cases <dir> <from> <to>`, `batch_cmp.sh` | **any** acs.exe function on our state laid out in acs.pdb's layouts (`tools/ode_oracle/call_case.h`; images `Tyre::acsImage`, `Suspension::acsImage`, `car_case.h`, `tyre_case.h`, `suspension_case.h`); the batch writes every hooked function of every step (Tyre::step's calls, steer links, AeroMap, plus op 3 world and op 4 components) and runs them in one Wine process | **works**: 5610 cases over orig_case3's steps 4950–5136 in ~2 s, all identical (06-driven-case.md, third pass) |
+| `tools/ac_car_dump` (Windows, `build.sh`) + `rest_probe --car-image` + `tools/ode_oracle/car_diff.py` | the running original's Car (tyres inline) and four Suspensions as bytes (ReadProcessMemory only), against ours, every differing field named by its acs.pdb path — the state the oracle cannot see | **works**: found modelData.Fz0, the grain/blister keys' section, LINEAR_STEER_ROD_RATIO |
 | `ode_oracle` ops 7 and 8, `sctm_search` | op 7: acs.exe's `SCTM::solve` on our SCTM and input (`rest_probe --sctm-case <p> --sctm-step k --sctm-tyre i`); op 8: a tyre's ray against the hit mesh's triangles with acs.exe's ODE (`--ray-case <file>`, same step/tyre options); `sctm_search <case> <ndSlip>`: which single solve input, moved by ≤ 400 ulp, gives the original's page `wheelSlip` | **works**: both bit-exact on step 10; the search named the grip input |
 | `tools/crt_probe` — `crt_probe.exe` (Windows, `build.sh`) + `crt_cmp` | the C runtime's math as the bottle resolves acs.exe's `MSVCR120.dll` import, against ours (`core/crt.h`): `crt_cmp gen <cases>`, `crt_probe.exe <cases> <results>` in the bottle, `crt_cmp cmp <cases> <results>` — per function the records that differ and the largest ulp gap; `crt_cmp one <cases> <function> <a> [<b>]` makes a one-record case from a value printed in `%a` (e.g. `rest_probe --sctm-case`'s camber `asinf` argument) | **works**: the bottle's msvcr120 is Wine's builtin; with musl 22 of 27 functions identical |
 | `tools/ac_shm_log` (Windows, `build.sh` with mingw-w64) | per-step log of the original's shared-memory pages, run in the bottle; keeps for each packet the latest copy confirmed by re-reading `packetId` (two equal copies were not enough: torn reads under Wine) | **works**: no torn packets since 2026-10-22 (`orig_respawn8x_v2`); captures before that tear |

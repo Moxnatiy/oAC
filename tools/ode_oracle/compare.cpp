@@ -237,6 +237,46 @@ int main(int argc, char** argv) {
             }
         }
         std::printf("components: %s\n", diff ? "differ" : "identical bit for bit");
+    } else if (in.op == kOpCall) {
+        // Ours from rest_probe (<prefix>.ours) in the result's format: the
+        // blocks, then a patch per body, then the result's three words.
+        Blob ours;
+        if (argc < 4 || !readBlob(argv[3], ours) || ours.arrays.size() != theirs.arrays.size()) {
+            std::fprintf(stderr, "op 9 needs our result: ode_oracle_cmp <case> <oracle result> <ours>\n");
+            return 1;
+        }
+        const int nbodies = in.arrays.at(1).i()[0], njoints = in.arrays.at(1).i()[1];
+        const std::size_t nblocks = ours.arrays.size() - static_cast<std::size_t>(nbodies + njoints) - 1;
+        const std::size_t firstJoint = nblocks + static_cast<std::size_t>(nbodies);
+        const char* const dyn[] = {"pos", "R", "q", "lvel", "avel", "facc", "tacc"};
+        const int dynSize[] = {4, 12, 4, 4, 4, 4, 4};
+        for (std::size_t a = 0; a < ours.arrays.size(); ++a) {
+            const auto& x = ours.arrays[a].raw;
+            const auto& y = theirs.arrays[a].raw;
+            if (x == y) continue;
+            const bool body = a >= nblocks && a < nblocks + static_cast<std::size_t>(nbodies);
+            for (std::size_t w = body ? 2 : 0; w < x.size() && w < y.size(); ++w) {
+                if (x[w] == y[w]) continue;
+                ++diff;
+                float fx, fy;
+                std::memcpy(&fx, &x[w], 4);
+                std::memcpy(&fy, &y[w], 4);
+                if (body) {
+                    int f = 0, at2 = static_cast<int>(w) - 2;
+                    while (f < 6 && at2 >= dynSize[f]) at2 -= dynSize[f++];
+                    std::printf("  body %zu %s[%d]: ours %.9g  acs.exe %.9g  (%lld ulp)\n", a - nblocks, dyn[f], at2, fx, fy,
+                                ulps(x[w], y[w]));
+                } else if (a < nblocks) {
+                    std::printf("  block %zu +0x%zx: ours %.9g (0x%08x)  acs.exe %.9g (0x%08x)\n", a, w * 4, fx, x[w], fy, y[w]);
+                } else if (a < firstJoint + static_cast<std::size_t>(njoints)) {
+                    std::printf("  joint %zu patch word %zu: ours %.9g  acs.exe %.9g  (%lld ulp)\n", a - firstJoint, w, fx, fy,
+                                ulps(x[w], y[w]));
+                } else {
+                    std::printf("  result word %zu: ours 0x%08x  acs.exe 0x%08x\n", w, x[w], y[w]);
+                }
+            }
+        }
+        std::printf("call: %s (%d differing words)\n", diff ? "differs" : "identical bit for bit", diff);
     } else {
         std::fprintf(stderr, "unknown op %u\n", in.op);
         return 1;

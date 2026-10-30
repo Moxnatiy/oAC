@@ -134,6 +134,8 @@ constexpr int kTypeFixed = 7, kTypeDBall = 15; // dJointType (common.h): dJointT
 struct World {
     void* world = nullptr;
     std::vector<void*> bodies;
+    std::vector<void*> joints;
+    std::vector<int> jointTypes;
     float dt = 0;
 };
 
@@ -160,6 +162,8 @@ World buildWorld(Blob& in, std::size_t& k) {
         reinterpret_cast<void (*)(void*, void*, void*)>(at(kJointAttach))(j, head[1] < 0 ? nullptr : w.bodies[head[1]],
                                                                          head[2] < 0 ? nullptr : w.bodies[head[2]]);
         applyPatch(j, in.arrays.at(k++));
+        w.joints.push_back(j);
+        w.jointTypes.push_back(head[0]);
     }
     return w;
 }
@@ -410,6 +414,126 @@ Blob runSctm(Blob& in) {
     return out;
 }
 
+// Op 9: any function on blocks of memory (oracle_case.h). The call goes
+// through a function pointer whose parameter types follow the argument
+// kinds — a float in its XMM register, the rest in integer registers — up
+// to six arguments (the fifth and sixth on the stack, 8 bytes each).
+template <typename R, typename... A>
+R invokeAs(std::uintptr_t fn, A... a) {
+    return reinterpret_cast<R (*)(A...)>(fn)(a...);
+}
+
+template <typename R, int N, typename... A>
+R dispatchCall(std::uintptr_t fn, const std::int32_t* kinds, const std::uint64_t* vals, A... built) {
+    constexpr int I = static_cast<int>(sizeof...(A));
+    if constexpr (I == N) {
+        return invokeAs<R>(fn, built...);
+    } else {
+        if (kinds[I] == 1) {
+            float f;
+            const std::uint32_t bits = static_cast<std::uint32_t>(vals[I]);
+            std::memcpy(&f, &bits, 4);
+            return dispatchCall<R, N>(fn, kinds, vals, built..., f);
+        }
+        return dispatchCall<R, N>(fn, kinds, vals, built..., vals[I]);
+    }
+}
+
+template <typename R>
+R callWith(std::uintptr_t fn, int n, const std::int32_t* kinds, const std::uint64_t* vals) {
+    switch (n) {
+    case 0: return dispatchCall<R, 0>(fn, kinds, vals);
+    case 1: return dispatchCall<R, 1>(fn, kinds, vals);
+    case 2: return dispatchCall<R, 2>(fn, kinds, vals);
+    case 3: return dispatchCall<R, 3>(fn, kinds, vals);
+    case 4: return dispatchCall<R, 4>(fn, kinds, vals);
+    case 5: return dispatchCall<R, 5>(fn, kinds, vals);
+    default: return dispatchCall<R, 6>(fn, kinds, vals);
+    }
+}
+
+Blob runCall(Blob& in) {
+    std::size_t k = 0;
+    World w = buildWorld(in, k);
+    std::vector<std::vector<std::uint64_t>> wrappers;
+    for (void* b : w.bodies) {
+        std::vector<std::uint64_t> obj(kRigidBodyODESize / 8, 0);
+        obj[0] = at(kVtableRigidBodyODE);
+        obj[1] = reinterpret_cast<std::uint64_t>(b);
+        wrappers.push_back(std::move(obj));
+    }
+    // A PhysicsCore with acs.exe's vtable and the world (as op 5), for
+    // fixup kind 5.
+    std::vector<std::uint64_t> core(kPhysicsCoreSize / 8, 0);
+    core[0] = at(kVtablePhysicsCore);
+    core[1] = reinterpret_cast<std::uint64_t>(w.world);
+    const int nb = in.arrays.at(k++).value();
+    std::vector<std::vector<std::uint64_t>> blocks;
+    std::vector<std::size_t> sizes;
+    for (int i = 0; i < nb; ++i) {
+        const Array& a = in.arrays.at(k++);
+        sizes.push_back(a.raw.size() * 4);
+        blocks.emplace_back((a.raw.size() * 4 + 7) / 8 + 1, 0);
+        if (!a.raw.empty()) std::memcpy(blocks.back().data(), a.raw.data(), a.raw.size() * 4);
+    }
+    auto blockAddr = [&blocks](std::int32_t i) { return reinterpret_cast<std::uint64_t>(blocks.at(i).data()); };
+    const Array& fx = in.arrays.at(k++);
+    const std::int32_t* f = reinterpret_cast<const std::int32_t*>(fx.raw.data());
+    const std::size_t nf = fx.raw.size() / 5;
+    for (std::size_t i = 0; i < nf; ++i) {
+        const std::int32_t* e = f + 5 * i;
+        std::uint64_t v = 0;
+        if (e[2] == 0) v = blockAddr(e[3]) + static_cast<std::uint64_t>(static_cast<std::int64_t>(e[4]));
+        else if (e[2] == 1) v = at(kImageBase + static_cast<std::uint32_t>(e[3]));
+        else if (e[2] == 2) v = reinterpret_cast<std::uint64_t>(wrappers.at(e[3]).data());
+        else if (e[2] == 3) v = reinterpret_cast<std::uint64_t>(w.bodies.at(e[3]));
+        else if (e[2] == 4) v = reinterpret_cast<std::uint64_t>(w.joints.at(e[3]));
+        else v = reinterpret_cast<std::uint64_t>(core.data());
+        std::memcpy(reinterpret_cast<unsigned char*>(blocks.at(e[0]).data()) + e[1], &v, 8);
+    }
+    const std::int32_t* c = in.arrays.at(k++).i();
+    const std::uintptr_t fn = at(kImageBase + static_cast<std::uint32_t>(c[0]));
+    const int retKind = c[1], n = c[2] < 6 ? c[2] : 6;
+    std::int32_t kinds[6] = {};
+    std::uint64_t vals[6] = {};
+    for (int i = 0; i < n; ++i) {
+        const std::int32_t kind = c[3 + 2 * i], value = c[4 + 2 * i];
+        if (kind == 0) { kinds[i] = 0; vals[i] = blockAddr(value); }
+        else if (kind == 1) { kinds[i] = 1; vals[i] = static_cast<std::uint32_t>(value); }
+        else if (kind == 2) { kinds[i] = 0; vals[i] = static_cast<std::uint64_t>(static_cast<std::int64_t>(value)); }
+        else if (kind == 4) {
+            kinds[i] = 0;
+            vals[i] = blockAddr(value & 0xffff) + static_cast<std::uint32_t>(value) / 0x10000u;
+        }
+        else { kinds[i] = 0; vals[i] = reinterpret_cast<std::uint64_t>(wrappers.at(value).data()); }
+    }
+    float rf = 0.0f;
+    std::uint64_t ri = 0;
+    if (retKind == 1) rf = callWith<float>(fn, n, kinds, vals);
+    else if (retKind == 2) ri = callWith<std::uint64_t>(fn, n, kinds, vals);
+    else callWith<void>(fn, n, kinds, vals);
+    // The fixed-up pointers back to zero, as our images have them.
+    for (std::size_t i = 0; i < nf; ++i) {
+        const std::int32_t* e = f + 5 * i;
+        std::memset(reinterpret_cast<unsigned char*>(blocks.at(e[0]).data()) + e[1], 0, 8);
+    }
+    Blob out;
+    out.op = kOpCall;
+    for (int i = 0; i < nb; ++i) {
+        const auto* p = reinterpret_cast<const unsigned char*>(blocks[i].data());
+        out.arrays.push_back(bytesArray(std::vector<std::uint8_t>(p, p + sizes[i])));
+    }
+    for (void* b : w.bodies) out.arrays.push_back(makePatch(b, kBodyOut));
+    for (std::size_t j = 0; j < w.joints.size(); ++j)
+        out.arrays.push_back(w.jointTypes[j] == kTypeDBall ? makePatch(w.joints[j], kDBallIn) : makePatch(w.joints[j], kFixedIn));
+    std::int32_t r[3];
+    std::memcpy(&r[0], &rf, 4);
+    r[1] = static_cast<std::int32_t>(ri & 0xffffffffu);
+    r[2] = static_cast<std::int32_t>(ri >> 32);
+    out.arrays.push_back(Array::i32(r, 3));
+    return out;
+}
+
 // Op 8: a ray against a track mesh with acs.exe's ODE (acs.pdb publics).
 Blob runRaycastOp(Blob& in) {
     reinterpret_cast<int (*)(unsigned)>(at(kInitODE2))(0);
@@ -429,9 +553,25 @@ Blob runRaycastOp(Blob& in) {
 
 } // namespace
 
+// A crash inside acs.exe's code (a field a case left 0, a pointer not
+// patched) is reported with the address as acs.exe's VA and the access's
+// target, then the process exits — no debugger dialog to hang on.
+int runOne(const char* casePath, const char* resultPath);
+
+LONG WINAPI reportCrash(EXCEPTION_POINTERS* e) {
+    const auto* r = e->ExceptionRecord;
+    const auto a = reinterpret_cast<std::uintptr_t>(r->ExceptionAddress);
+    std::fprintf(stderr, "crash: code 0x%08lx at 0x%llx (acs.exe VA 0x%llx), access 0x%llx\n", r->ExceptionCode,
+                 static_cast<unsigned long long>(a), static_cast<unsigned long long>(a - g_base + kImageBase),
+                 static_cast<unsigned long long>(r->NumberParameters > 1 ? r->ExceptionInformation[1] : 0));
+    std::fflush(stderr);
+    ExitProcess(3);
+}
+
 int main(int argc, char** argv) {
+    SetUnhandledExceptionFilter(reportCrash);
     if (argc != 4) {
-        std::fprintf(stderr, "usage: ode_oracle.exe <acs.exe> <case> <result>\n");
+        std::fprintf(stderr, "usage: ode_oracle.exe <acs.exe> <case> <result> | <acs.exe> --batch <list of case/result pairs>\n");
         return 2;
     }
     HMODULE m = LoadLibraryExW(widen(argv[1]).c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
@@ -454,9 +594,31 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("imports filled: MSVCR120.dll %d, KERNEL32.dll %d\n", crt, kernel);
+    // --batch <list>: one "<case> <result>" pair per line, all in this
+    // process (no Wine start per case).
+    if (std::strcmp(argv[2], "--batch") == 0) {
+        std::FILE* l = std::fopen(argv[3], "r");
+        if (!l) {
+            std::fprintf(stderr, "cannot read %s\n", argv[3]);
+            return 1;
+        }
+        char a[1024], b[1024];
+        int done = 0, failed = 0;
+        while (std::fscanf(l, "%1023s %1023s", a, b) == 2) {
+            if (runOne(a, b) == 0) ++done;
+            else ++failed;
+        }
+        std::fclose(l);
+        std::printf("batch: %d done, %d failed\n", done, failed);
+        return failed == 0 ? 0 : 1;
+    }
+    return runOne(argv[2], argv[3]);
+}
+
+int runOne(const char* casePath, const char* resultPath) {
     Blob in;
-    if (!readBlob(argv[2], in)) {
-        std::fprintf(stderr, "cannot read case %s\n", argv[2]);
+    if (!readBlob(casePath, in)) {
+        std::fprintf(stderr, "cannot read case %s\n", casePath);
         return 1;
     }
     Blob out;
@@ -468,14 +630,14 @@ int main(int argc, char** argv) {
     else if (in.op == kOpBodyMass) out = runBodyMass(in);
     else if (in.op == kOpSctm) out = runSctm(in);
     else if (in.op == kOpRaycast) out = runRaycastOp(in);
+    else if (in.op == kOpCall) out = runCall(in);
     else {
         std::fprintf(stderr, "unknown op %u\n", in.op);
         return 1;
     }
-    if (!writeBlob(argv[3], out)) {
-        std::fprintf(stderr, "cannot write %s\n", argv[3]);
+    if (!writeBlob(resultPath, out)) {
+        std::fprintf(stderr, "cannot write %s\n", resultPath);
         return 1;
     }
-    std::printf("op %u: done\n", in.op);
     return 0;
 }

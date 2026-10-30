@@ -77,6 +77,83 @@ Physics reads the lock only there and in `AutoBlip::step`.
 | `orig_brakehold` | unlocked; brake held across the respawn (92580) | step 0 identical to the unlocked ones |
 | `orig_case2` | a fresh session after acs.exe had crashed; `pit` sent after 30 s; Drive; the case 1 inputs | no respawn in the log (no zero-load packet); before it the car carried 10 730 N against its 10 066 N weight, with a pit crew at the car (PitStop) — not understood, not used |
 
+## Third pass (2026-10-30): per-function oracle in batch — the whole case bit-exact
+
+**The method changed.** Instead of narrowing one divergence of one long
+capture at a time, every ported function is checked against acs.exe's own
+code on every step of a range, in one run:
+
+* **op 9** (oracle_case.h): one generic op for any function — the case lays
+  out blocks of memory in acs.pdb's layouts, the pointers between them
+  (another block, an acs.exe VA, a body's RigidBodyODE wrapper, a dxJoint*,
+  a PhysicsCore on the world) and the call (up to six arguments, floats in
+  XMM registers); the result is every block after the call, every body and
+  joint of the world, and the return value. A crash inside acs.exe is
+  reported with its VA instead of hanging on Wine's debugger.
+* Images on our side: `Tyre::acsImage`, `Suspension::acsImage`, and the
+  case builders `tools/ode_oracle/tyre_case.h` (Tyre::step's
+  addGroundContact, addTyreForcesV10, updateAngularSpeed, updateLockedState,
+  stepThermalModel, stepGrainBlister, stepFlatSpot — the thermal patches and
+  their connections included), `suspension_case.h` (setSteerLengthOffset, the
+  five DistanceJointODE links), `car_case.h` (the Car with its tyres inline,
+  AeroMap and wings — AeroMap::step). Ours after a call is the same case
+  built again from the state the call left.
+* `rest_probe --batch-cases <dir> <from> <to>` writes every case of every
+  step of the range (plus op 3 dWorldStep and op 4 suspensions/anti-roll
+  bars), `ode_oracle.exe --batch <list>` runs them in one process (5610 cases
+  in about two seconds), `tools/ode_oracle/batch_cmp.sh` lists the differing
+  ones in step order.
+
+**What it found.** On orig_case3, steps 4950–5136: 5610 cases, **all
+identical** — so every ported function computes what acs.exe computes on
+our state, and the remaining divergence had to be in the *state itself*:
+fields that the original holds and ours does not, invisible to an oracle
+fed our images. Hence a third instrument:
+
+* `tools/ac_car_dump` (ReadProcessMemory only, as ac_world_dump): the
+  running original's Car (0x3f00 bytes, tyres inline) and its four
+  Suspensions; `rest_probe --car-image` writes ours in the same format;
+  `tools/ode_oracle/car_diff.py` names every differing field by its path in
+  acs.pdb's layouts.
+
+It showed, at rest, three static differences that act only in motion:
+
+1. **`TyreModelData::Fz0` is 2000, not the tyre's FZ0.** The ctor
+   (0x14026df19, 0x44fa0000) sets 2000 and initCompounds never writes it;
+   FZ0 (2465 for lotus_elise_sc's front) goes to the SCTM and the brush
+   model only. addTyreForcesV10's relaxation length `L = (((load / Fz0) ·
+   R − R) · 0.3 + R) · 2` and the wear's load ratio read modelData.Fz0
+   (Tyre +0x6c). Ours used FZ0: a different L moved the step where the
+   relaxation factor `t = hv·dt/L` crosses its 0.04 floor — the jump of
+   tyre 0's slip at step 5136.
+2. **GRAIN_GAMMA, GRAIN_GAIN, BLISTER_GAMMA, BLISTER_GAIN come from the
+   THERMAL section** (outside its hasSection check, after the MAX WEAR
+   print), not the compound's: ours read 0 for lotus_elise_sc's 1, 0.4, 1,
+   0.4.
+3. **SteeringSystem::linearRatio is car.ini's LINEAR_STEER_ROD_RATIO**
+   (Car::steerLinearRatio, 0 → 0.003f), copied by Car::Car right after
+   SteeringSystem::init — not init's constant 0.003f. Ours diverged on the
+   first step with the wheel turned (5187).
+
+Two input-side corrections on the way: a released keyboard key gives 0 at
+once (not a ramp), so a drop of the page's gas to 0 is the auto shifter's
+cutoff only when the recorded gas comes back within GAS_CUTOFF_TIME (a
+look-ahead in the recorded log); the steer-link oracle's ours-after now
+carries every block.
+
+**Result: `orig_case3` is identical bit for bit over all 9500 compared
+steps** (respawn, rest, throttle in neutral to 8200 rpm, the shifter's cut
+and first gear, pulling away, steering, braking); the eight respawns of
+orig_respawn8x_v2 stay identical; 24/24 tests.
+
+Remaining static differences in car_diff (no effect with the bottle's
+settings): modelData copies ours keeps in the SCTM (lsMult/lsExp, asy,
+cfXmult, brakeDXMod, speedSensitivity, camberGain, pressureFlexGain) and
+ones ours does not hold (Dy0/Dy1/Dx0/Dx1, flexK, maxWearKM/maxWearMult);
+the damage data (explosionTemperature 350, the suspensions' damageData —
+damage is not ported, DAMAGE=0); Suspension::steerTorque (read by the
+force feedback only).
+
 ## Second pass (2026-10-29): what the respawn carries, and 5134 steps of driving
 
 **What survives `forcePosition`: the rear toe links' anchors.** World dumps

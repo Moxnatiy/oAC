@@ -129,6 +129,7 @@ public:
     AutoBlip& autoBlip() { return autoBlip_; }
     AutoShifter& autoShift() { return autoShift_; }
     StabilityControl& stabilityControl() { return stabilityControl_; }
+    AeroMap& aeroMap() { return aero_; } // Car::aeroMap (+0xab8)
     float ballastKG() const { return ballastKG_; }
     float airDensity() const { return aero_.airDensity; } // aeroMap.airDensity
     // Car::getCGHeight (0x1402703b0): body->getPosition().y (vtable +0xa0)

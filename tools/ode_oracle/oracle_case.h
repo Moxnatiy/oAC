@@ -100,6 +100,28 @@
 //   in:  f32 vertices[3n]; i32 indices[m]; f32[7] from, dir, length
 //   out: per order (mesh–ray, ray–mesh) i32[count] and f32[7] pos, normal,
 //        depth (zeros without a contact)
+//
+// op 9, CALL — any acs.exe function on memory the case lays out: one op for
+//   every function, so a new function needs only our side (acs_image.h).
+//   The world is rebuilt as in op 3 and every body wrapped in a RigidBodyODE
+//   (as op 4). Then blocks of memory (objects in acs.pdb's layout), the
+//   pointers patched into them, and the call.
+//   in:  op 3's in (no bodies is allowed); i32[block count]; per block its
+//        bytes as u32 words; i32 fixups, 5 per entry: [block, byte offset,
+//        kind, value, addend] — kind 0: the address of block `value` +
+//        addend; 1: acs.exe's VA 0x140000000 + value (a vtable, a
+//        function); 2: body `value`'s RigidBodyODE wrapper; 3: body
+//        `value`'s dxBody*; 4: joint `value`'s dxJoint*; 5: a PhysicsCore
+//        (vtable 0x140500600) on the world. The call: i32[function rva, result kind (0 none,
+//        1 float, 2 64-bit integer), argument count (≤ 6), then per
+//        argument kind and value] — argument kinds: 0 the address of block
+//        `value`, 1 a float (its bits), 2 an integer, 3 body `value`'s
+//        wrapper, 4 an address inside a block (block = value & 0xffff,
+//        offset = value >> 16).
+//   out: per block its bytes after (every fixed-up 8 bytes zeroed again);
+//        per body a patch of [0xc0, 0x150) (pose, velocities, facc, tacc);
+//        per joint its op-3 patch (DBall or Fixed); i32[3] the result:
+//        float bits, integer low and high words
 
 #include <cstdint>
 #include <cstdio>
@@ -118,6 +140,7 @@ constexpr std::uint32_t kOpSuspensionBuild = 5;
 constexpr std::uint32_t kOpBodyMass = 6;
 constexpr std::uint32_t kOpSctm = 7;
 constexpr std::uint32_t kOpRaycast = 8;
+constexpr std::uint32_t kOpCall = 9;
 constexpr std::int32_t kCompSuspension = 1, kCompAntirollBar = 2;
 
 // The ranges copied per object for op 3 (byte offsets in ODE 0.13.1's
@@ -219,7 +242,7 @@ inline bool readBlob(const std::string& path, Blob& b) {
     char magic[8];
     std::uint32_t count = 0;
     bool ok = std::fread(magic, 1, 8, f) == 8 && std::memcmp(magic, kMagic, 8) == 0 && std::fread(&b.op, 4, 1, f) == 1 &&
-              std::fread(&count, 4, 1, f) == 1 && count < 64;
+              std::fread(&count, 4, 1, f) == 1 && count < 4096;
     b.arrays.clear();
     for (std::uint32_t k = 0; ok && k < count; ++k) {
         Array a;
