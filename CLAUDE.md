@@ -391,8 +391,12 @@ What the original offers, in the order to establish them:
   click) lifts the controls lock (brake 1). The original's inputs are not
   replayed into it but **recorded**: the physics page's gas, brake and steer
   are the controls each step used, and `rest_probe --inputs` feeds them to
-  ours step for step. Open: the original's respawn carries some state from
-  before it that ours does not (06-driven-case.md, "Finding").
+  ours step for step (the page's gas is zeroed during the auto shifter's
+  cutoff — held from before it). Each session has its own rear toe-link
+  anchors (set at its first step; a respawn keeps them): take them from a
+  world dump of that session (`rest_probe --inject-anchors`). With that,
+  `orig_case3` is bit-exact for 5134 steps, pulling away included; the first
+  divergence is tyre 0's slip angle (06-driven-case.md, second pass).
 * **Frames**: RenderDoc captures of the original (D3D11) are the only source for
   renderer measurements.
 

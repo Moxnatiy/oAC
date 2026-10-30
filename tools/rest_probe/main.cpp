@@ -134,6 +134,11 @@ int main(int argc, char** argv) {
     std::string inputsPath;
     long inputsOffset = 0;
     float preBrake = 1.0f;
+    // --inject-anchors <case> <j,j,…>: a diagnostic — right before the logged
+    // steps, the anchors (dxJointDBall anchor1, anchor2: bytes 0x88..0xa8) of
+    // these joints (creation order) taken from an op-3 world case, e.g. the
+    // original's (tools/ac_world_dump).
+    std::string injectCase, injectJoints;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--root") root = argv[i + 1];
@@ -142,6 +147,11 @@ int main(int argc, char** argv) {
         else if (a == "--inputs") inputsPath = argv[i + 1];
         else if (a == "--inputs-offset") inputsOffset = std::atol(argv[i + 1]);
         else if (a == "--pre-brake") preBrake = static_cast<float>(std::atof(argv[i + 1]));
+        else if (a == "--inject-anchors" && i + 2 < argc) {
+            injectCase = argv[i + 1];
+            injectJoints = argv[i + 2];
+            ++i;
+        }
         else if (a == "--controls-ini") controlsIniPath = argv[i + 1];
         else if (a == "--seed-main") seedMain = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 0));
         else if (a == "--seed-physics") seedPhysics = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 0));
@@ -568,16 +578,65 @@ int main(int argc, char** argv) {
         inputs.emplace(*log);
         std::printf("--inputs: %zu pages, step 0 = packet %ld\n", inputs->size(), inputsOffset);
     }
-    long missedInputs = 0;
+    long missedInputs = 0, heldGas = 0, heldMismatch = 0;
+    float providerGas = 0.0f;
+    if (!injectCase.empty()) {
+        oracle::Blob b;
+        if (!oracle::readBlob(injectCase, b) || b.arrays.size() < 2) {
+            std::fprintf(stderr, "--inject-anchors: cannot read %s\n", injectCase.c_str());
+            return 1;
+        }
+        const int nb = b.arrays[1].i()[0];
+        const auto joints = oracle::jointsInCreationOrder(core.world());
+        for (std::size_t p = 0, q; p < injectJoints.size(); p = q + 1) {
+            q = injectJoints.find(',', p);
+            if (q == std::string::npos) q = injectJoints.size();
+            const int j = std::atoi(injectJoints.substr(p, q - p).c_str());
+            const std::size_t at = static_cast<std::size_t>(2 + nb + 2 * j + 1);
+            if (j < 0 || static_cast<std::size_t>(j) >= joints.size() || at >= b.arrays.size()) continue;
+            // Only the words at 0x88..0xa8 of the patch.
+            const auto& raw = b.arrays[at].raw;
+            for (std::size_t k = 0; k + 2 <= raw.size();) {
+                const std::uint32_t off = raw[k], n = raw[k + 1];
+                for (std::uint32_t w = 0; w < n; ++w) {
+                    const std::uint32_t o = off + 4 * w;
+                    if (o >= 0x88 && o < 0xa8) std::memcpy(reinterpret_cast<unsigned char*>(joints[j]) + o, &raw[k + 2 + w], 4);
+                }
+                k += 2 + n;
+            }
+            std::printf("--inject-anchors: joint %d from %s\n", j, injectCase.c_str());
+        }
+    }
     if (tr) std::fprintf(tr, "step\ttyre\tslipRatio\tslipAngle\tFx\tFy\troadVx\tslideVx\tslideVy\tfeedback\tomega\tload\tbodyX\tbodyY\tbodyZ\n");
     const long steps = static_cast<long>(seconds * 1000.0 / 3.0);
     for (long s = 0; s < steps; ++s) {
         // A missed page keeps the previous step's controls (counted).
         if (inputs) {
             if (const auto rc = inputs->at(static_cast<std::int32_t>(inputsOffset + s))) {
-                c.controls.gas = rc->gas;
+                // The page's gas is written after AutoShifter::step, which
+                // zeroes controls.gas while its gasCutoff runs (0x1402ba7f0)
+                // — after Autoclutch::step has read the provider's gas. The
+                // keyboard's gas only ramps (0.012 per step, measured on the
+                // page), so a drop to 0 from more than one ramp step is the
+                // cutoff: the provider's gas is held (06-driven-case.md). A
+                // key released inside a cutoff window is not seen: counted.
+                if (rc->gas == 0.0f && 0.0121f < providerGas) {
+                    c.controls.gas = providerGas;
+                    ++heldGas;
+                } else {
+                    if (heldGas > 0 && rc->gas != providerGas && 0.0121f < std::fabs(rc->gas - providerGas)) ++heldMismatch;
+                    providerGas = rc->gas;
+                    c.controls.gas = rc->gas;
+                }
                 c.controls.brake = rc->brake;
                 c.controls.steer = rc->steer;
+                // The keyboard provider writes the paddles from the keys every
+                // step (KeyboardCarControl::acquireControls, 0x14010f2e0): none
+                // pressed in these cases — false. AutoShifter::step returns
+                // early while either is set (0x1402ba7f0), so a request it
+                // made must not outlive the step.
+                c.controls.gearUp = false;
+                c.controls.gearDn = false;
             } else {
                 ++missedInputs;
             }
@@ -698,6 +757,10 @@ int main(int argc, char** argv) {
         p.gear = c.drivetrain().currentGear;                         // drivetrain.currentGear
         p.rpms = static_cast<std::int32_t>(c.drivetrain().getEngineRPM()); // (int)getEngineRPM()
         p.gas = c.controls.gas;
+        // steerAngle 0x18, clutch 0x16c: car->controls.steer, .clutch
+        // (updatePhysics, 0x140186ef0) — the clutch after Autoclutch::step.
+        p.steerAngle = c.controls.steer;
+        p.clutch = c.controls.clutch;
         p.speedKmh = c.getSpeed() * 3.6f; // SharedMemoryWriter: Car::getSpeed() * 3.6f (__real@40666666)
         telemetry::ShmLogRecordHeader r{static_cast<std::int64_t>(t), static_cast<std::uint32_t>(sizeof p),
                                         static_cast<std::uint8_t>(telemetry::PageKind::Physics), {0, 0, 0}};
@@ -709,7 +772,10 @@ int main(int argc, char** argv) {
         }
     }
     std::fclose(f);
-    if (inputs) std::printf("--inputs: %ld steps without a recorded page (previous controls kept)\n", missedInputs);
+    if (inputs) {
+        std::printf("--inputs: %ld steps without a recorded page (previous controls kept)\n", missedInputs);
+        std::printf("--inputs: gas held through a cutoff on %ld steps; %ld returns not matching the held gas\n", heldGas, heldMismatch);
+    }
     if (tr) std::fclose(tr);
     std::printf("wrote %s (%ld steps)\n", out.c_str(), steps);
     return 0;

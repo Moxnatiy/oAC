@@ -32,7 +32,19 @@ fi
 $C/wine --bottle assettocorsa build/windows/ac_shm_log.exe "$(win $out)" $seconds > "${out%.oacshm}.logger.txt" 2>&1 &
 logger=$!
 sleep 2
-python3 tools/ac_command.py pit
+# The datagram is sometimes not acted on (orig_case2, orig_case3: no respawn
+# in the log): check the log for the respawn's all-zero wheel loads and send
+# again, up to three times.
+info=build/macos-arm64-debug/tools/shm_tools/shm_log_info
+for try in 1 2 3; do
+  python3 tools/ac_command.py pit
+  sleep 1.5
+  first=$($info $out 2>/dev/null | head -1 | awk '{print $5}')
+  respawn=$($info $out --stats wheelLoad --packet $first --dump 100000 2>/dev/null |
+            awk '$1 ~ /^[0-9]+$/ && $2+0==0 && $3+0==0 && $4+0==0 && $5+0==0 {print $1; exit}')
+  [[ -n $respawn ]] && { echo "respawn at packet $respawn"; break; }
+  echo "no respawn yet (try $try)"
+done
 sleep $rest
 $C/wine --bottle assettocorsa build/windows/ac_input.exe "$(win $script)" | tee "${out%.oacshm}.input.txt"
 wait $logger

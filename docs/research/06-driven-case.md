@@ -77,7 +77,90 @@ Physics reads the lock only there and in `AutoBlip::step`.
 | `orig_brakehold` | unlocked; brake held across the respawn (92580) | step 0 identical to the unlocked ones |
 | `orig_case2` | a fresh session after acs.exe had crashed; `pit` sent after 30 s; Drive; the case 1 inputs | no respawn in the log (no zero-load packet); before it the car carried 10 730 N against its 10 066 N weight, with a pit crew at the car (PitStop) — not understood, not used |
 
-## Finding: the respawn carries state that ours does not
+## Second pass (2026-10-29): what the respawn carries, and 5134 steps of driving
+
+**What survives `forcePosition`: the rear toe links' anchors.** World dumps
+(`tools/ac_world_dump`) of one session, 30 s after a locked and after an
+unlocked respawn (`captures/orig_world_locked.case`, `…_unlocked.case`),
+against ours at the same step (`rest_probe --world-case … --world-step
+10000`, `--pre-brake 1/0`): the only parameters that differ are the DBall
+anchors of joints 5, 10 (front steer links) and 15, 20 (rear toe links).
+The front ones are reseated every step from the current pose
+(`SteeringSystem::step`); the rear ones only when a toe setup item
+"changes" — at the session start's first step (03-car-at-rest.md, sixteenth
+pass) — and keep the pose of that step through every respawn. Copying the
+original's rear anchors into ours before the respawn's first step
+(`rest_probe --inject-anchors <case> 15,20`, a diagnostic) makes ours' step 0
+equal the original's bit for bit (0.003890211, …); the front ones change
+nothing. So **the locked/unlocked difference was a coincidence**: the
+captures came from different sessions, and the session start — which is not
+bit-reproducible between runs (02-measuring-the-original.md) — leaves each
+session its own rear anchors. Within one session, locked and unlocked
+dumps have the same rear anchors.
+
+**The UDP respawn is sometimes not acted on** (`orig_case2`, the first
+`orig_case3`: no zero-load packet). `UDPCommandListener::update`
+(0x1401d1570) has no guard; it takes one datagram per call. Not explained;
+`drive_case.sh` now checks the log for the respawn and sends again (up to
+three times).
+
+**`orig_case3`** (the session of the two world dumps; respawn at 191279;
+script `captures/input_case1.txt`): gas from step 4662, the auto shifter's
+first gear at 5061, steering from 5187, brake from 5353. Ours: `rest_probe
+--respawn 45 --seconds 30 --inject-anchors captures/orig_world_unlocked.case
+15,20 --inputs captures/orig_case3.oacshm --inputs-offset 191279`. Three
+fixes on the way, none in the physics:
+
+* rest_probe did not publish `clutch` and `steerAngle` (both 0 at rest);
+  now `car->controls.clutch`, `.steer`.
+* **The page's gas is not always the provider's.** `AutoShifter::step`
+  (0x1402ba7f0) runs after `Autoclutch::step` and, while its `gasCutoff`
+  runs (`GAS_CUTOFF_TIME=0.30` for lotus_elise_sc: 100 steps), writes
+  `controls.gas = 0` — the page shows 0, the auto clutch saw the key's gas.
+  The keyboard's gas only ramps (±0.012 per step, measured), so a drop to 0
+  from more than one ramp step is the cutoff: rest_probe holds the
+  provider's previous gas (counted; a key released inside a cutoff window
+  would not be seen).
+* **The paddles must be released every step.** The keyboard provider writes
+  `gearUp`/`gearDn` from the keys on every step; `AutoShifter::step`
+  returns early while either is set, so a request it made must not survive
+  into the next step. rest_probe sets both false before each step.
+
+**Result: identical bit for bit for 5134 steps** — 14 s at rest, the gas
+ramp in neutral to 8200 rpm, the shifter's request and cutoff, first gear,
+the car pulling away to 5.4 km/h. **The first divergence is step 5136**:
+tyre 0 (front left, not driven) — its `wheelSlip` 0.187474191 against
+0.187454969, then `wheelAngularSpeed[0]` and the body's velocity by a few
+ulp. What was checked at that step:
+
+* `dWorldStep` on ours' world before steps 5135 and 5136 (op 3):
+  identical to acs.exe's;
+* every suspension's and anti-roll bar's step (op 4): identical;
+* `SCTM::solve` on ours' tyre-0 input (op 7): identical — so one of the
+  model's inputs differs;
+* `sctm_search --scan` (new: per input, the relative change within ±5 %
+  that reaches the original's ndSlip, with its Fx, Fy): load −0.53 %,
+  slip ratio +0.58 %, slip angle +0.0105 %, camber +0.47 %, grip −0.014 %,
+  pressure ratio −0.24 %. Load, camber and pressure are on the page and
+  equal. The original's wheel-0 spin (2.38e-6 rad/s below ours, inertia
+  1.2, radius 0.30) puts its Fx about 0.003 N below ours — the slip-angle
+  change gives 0.0024 N, the slip ratio's 0.66 N, the grip's 0.007 N: **the
+  slip angle**.
+* The slip angle is relaxed (`t = hv·dt/L`, 0.04 (0x1404ada44) floor, the
+  low-speed −5.5 (0x1404f8dd8) clamp): ours equals
+  `addTyreForcesV10`'s instructions (0x14027f084..0x14027f21f), and
+  `atanf` of this step's argument (0x1.366858p-8) is the bottle's bit for
+  bit (`crt_cmp one`).
+
+Left: the raw slip angle's own inputs — the hub's point velocity at the
+contact (ISuspension vtable +0x10) and the road frame (`roadRight`,
+`vec3f::normalize`) — and the relaxed angle's history before 5136, none of
+which the page shows. **Next**: an oracle op for the tyre's kinematics
+(`addTyreForcesV10` up to the SCTM input, on ours' hub and tyre state), or
+publishing ours' slip angle per step against a dump of the original's tyre 0
+state.
+
+## Finding (first pass): the respawn carries state that ours does not
 
 `rest_probe --respawn 45 --inputs captures/orig_case1.oacshm
 --inputs-offset 184841` diverges at **step 0**: the body velocity (and
