@@ -109,17 +109,9 @@ void Control::render(float dt, DrawList& out) {
         }
     }
     if (!text_.empty()) {
-        DrawCmd t;
-        t.kind = DrawCmd::Kind::Text;
-        t.color = (highlight && isHighlight) ? highlightTextColor : foreColor;
-        t.text = text_;
-        t.font = f.type;
-        t.size = f.size * fontScale;
-        t.align = fontAlign;
         // x: left, right, or the middle (0x3f000000).
-        t.x0 = fontAlign == Align::Left ? w.left : fontAlign == Align::Right ? w.right : (w.right - w.left) * 0.5f + w.left;
-        t.y0 = w.top;
-        out.push_back(t);
+        const float x = fontAlign == Align::Left ? w.left : fontAlign == Align::Right ? w.right : (w.right - w.left) * 0.5f + w.left;
+        out.push_back(blitString(f, x, w.top, text_, fontScale, fontAlign, (highlight && isHighlight) ? highlightTextColor : foreColor));
     }
     for (Control* c : controls_) {
         if (c->visible_) c->render(dt, out);

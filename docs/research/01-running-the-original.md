@@ -143,8 +143,9 @@ which converts the capture to sRGB and halves it with a box filter):
   AASAMPLES=2: GraphicsManager's safe mode writes kgl's aaSamples 1 back
   (docs/functions/acs.md) — ported;
 * the text is Segoe UI from `content/fonts` (kglCreateFont's own
-  collection, docs/functions/acs.md) — ported; what is left: lines 1 px
-  lower and 0–3 px narrower than the original's. The rasteriser differs
+  collection, docs/functions/acs.md) — ported; what is left: lines 0–3 px
+  narrower than the original's (the 1 px drop went with DirectWrite's
+  baseline, below). The rasteriser differs
   (FreeType through SDL_ttf here; DirectWrite through FW1FontWrapper under
   Wine there) — not chased: no Kunos code is involved.
 
@@ -175,6 +176,21 @@ Compared with ours (`openasetto --screenshot <bmp> --frames 400`):
   measured;
 * behind the column the scene differs (the `eStart` camera and the track
   render are not ported), so the 0.7-black column itself is not compared.
+
+The race control screen in the same frame against ours (`RaceControlScreen`,
+docs/functions/acs.md): the session tab, SESSION INFORMATION's six rows and
+SESSION CONTROL's three buttons are where the original has them — the bars,
+the icons, the texts (`RACE 1L`, `RACE not started`, `track grip: 100 %`,
+`time: 10:00`, `air: 26°C`, `wind: 0 km/h`, `asphalt: 32°C`,
+`single session`). The text's bounding boxes, measured on white pixels:
+equal rows for every string after one fix, 0–5 px wider or narrower
+(rasterisation). The fix: **DirectWrite puts the first baseline at the
+font's OS/2 `usWinAscent`, SDL_ttf at `hhea.ascender`**. Consolas has 1884
+against 1521 (of 2048): its titles were 4 px high at size 25 and 2 px at
+14. Segoe UI has 2210 in both, but SDL_ttf rounds the ascent to a pixel —
+the splash's 1 px. `Screen2D::text` now shifts each string by `usWinAscent
+· size − TTF_GetFontAscent`; the splash went from 0.27 % to 0.264 % of
+pixels differing. Not compared: the leaderboard on the right (not ported).
 
 ## Open
 

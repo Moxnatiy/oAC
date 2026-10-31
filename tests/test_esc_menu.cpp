@@ -46,9 +46,11 @@ int main() {
     CHECK(w.left == 15.0f && w.top == 26.0f && w.right == 22.0f && w.bottom == 34.0f);
     CHECK(parent->rectBase.left == 10.0f && parent->rectBase.right == 110.0f);
 
+    app::RaceControlState rc;
     app::EscMenu::Inputs in;
     in.screenWidth = 1512;
     in.screenHeight = 982;
+    in.raceControl = &rc;
     auto* menu = new app::EscMenu(&gui, in);
     gui.addControl(menu);
     CHECK(!menu->isVisible() && menu->lastSelected == nullptr);

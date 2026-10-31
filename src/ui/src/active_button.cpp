@@ -67,16 +67,8 @@ void ActiveButton::render(float dt, DrawList& out) {
 
     if (!activeButtonText.empty()) {
         const Font& f = font != nullptr ? *font : gui_->font();
-        DrawCmd s;
-        s.kind = DrawCmd::Kind::Text;
-        s.color = blanked ? Color{0.5f, 0.5f, 0.5f, 0.5f} : Color{1.0f, 1.0f, 1.0f, 1.0f};
-        s.text = activeButtonText;
-        s.font = f.type;
-        s.size = f.size * fontScale;
-        s.align = fontAlign;
-        s.x0 = (w.right - w.left) * 0.5f + w.left + textCoordX;
-        s.y0 = w.top + textCoordY;
-        out.push_back(s);
+        out.push_back(blitString(f, (w.right - w.left) * 0.5f + w.left + textCoordX, w.top + textCoordY, activeButtonText, fontScale,
+                                 fontAlign, blanked ? Color{0.5f, 0.5f, 0.5f, 0.5f} : Color{1.0f, 1.0f, 1.0f, 1.0f}));
     }
 }
 

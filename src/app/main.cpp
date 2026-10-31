@@ -178,6 +178,7 @@ int main(int argc, char** argv) {
     if (opt.raceIni.empty()) opt.raceIni = documents / "cfg" / "race.ini";
     std::string track, layout, car;
     bool fixedSetup = false; // RaceManager::initOffline: [RACE] FIXED_SETUP > 0
+    app::RaceControlState raceControl;
     std::optional<app::BenchmarkView> bench;
     if (!opt.benchmark.empty()) {
         std::string error;
@@ -206,6 +207,18 @@ int main(int argc, char** argv) {
         layout = race->getString("RACE", "CONFIG_TRACK");
         car = race->getString("RACE", "MODEL");
         fixedSetup = race->getInt("RACE", "FIXED_SETUP").value_or(0) > 0;
+        // What the race control screen reads (docs/functions/acs.md, "The
+        // race control screen"): initOffline's sessions, setCurrentSession(0);
+        // initLighting's sun angle when [LIGHTING] exists.
+        raceControl.sessions = app::readSessions(*race);
+        raceControl.currentSessionIndex = 0;
+        if (race->hasSection("LIGHTING")) raceControl.sunAngle = race->getFloat("LIGHTING", "SUN_ANGLE").value_or(0.0f);
+        // The session clock is not ported: before the drive button the
+        // original shows the session "not started" (captures/menu_orig), a
+        // positive time to the start.
+        raceControl.timeToSessionStart = 1.0;
+        // Grip, temperatures and wind keep PhysicsAvatar's constructor values
+        // (grip 1, {26, 32}, wind zero): their later writers are not ported.
     }
     std::printf("SESSION: track '%s' layout '%s' car '%s'\n", track.c_str(), layout.c_str(), car.c_str());
     // 11. initLocalization writes Documents/Assetto Corsa/dblocales and sets
@@ -310,6 +323,25 @@ int main(int argc, char** argv) {
     ui::GUI gui(opt.root, guiTextures);
     app::EscMenu* escMenu = nullptr;
 
+    // Font::getFontWrapper (0x1402010d0) keeps one wrapper per family +
+    // " Italic" + " Bold"; each is a file of content/fonts here, loaded on
+    // first use. Face 0 is Segoe UI regular (the splash's).
+    std::map<std::string, int> faces{{"Segoe UI", 0}};
+    auto faceFor = [&](const ui::DrawCmd& d) {
+        std::string key = d.font == ui::FontType::Proportional ? "Segoe UI" : "Consolas";
+        const std::string family = key;
+        if (d.italic) key += " Italic";
+        if (d.bold) key += " Bold";
+        auto it = faces.find(key);
+        if (it == faces.end()) {
+            std::printf("KGL CREATE FONT %s with locale \n", family.c_str());
+            const fs::path file = gfx::findFont(opt.root / "content" / "fonts", family, d.bold, d.italic);
+            if (file.empty()) std::printf("WARNING: no %s in content/fonts; no text drawn with it\n", key.c_str());
+            it = faces.emplace(key, screen.addFont(file)).first;
+        }
+        return it->second;
+    };
+
     // The 2D layer of a frame: the GUI (Game::onIdle's GUI::render), then
     // the splash's renderHUD over it.
     auto drawSplash = [&](const gfx::Frame& frame, float dt, bool clear) {
@@ -322,12 +354,10 @@ int main(int argc, char** argv) {
             } else if (d.kind == ui::DrawCmd::Kind::Line) {
                 screen.line(d.x0, d.y0, d.x1, d.y1, d.color.r, d.color.g, d.color.b, d.color.a);
             } else {
-                // Monospaced (Consolas) is drawn with the proportional font
-                // for now: one font file is loaded.
                 const gfx::Align align = d.align == ui::Align::Left     ? gfx::Align::Left
                                          : d.align == ui::Align::Center ? gfx::Align::Center
                                                                         : gfx::Align::Right;
-                screen.text(d.text, d.x0, d.y0, d.size, align, d.color.r, d.color.g, d.color.b, d.color.a);
+                screen.text(d.text, d.x0, d.y0, d.size, align, d.color.r, d.color.g, d.color.b, d.color.a, faceFor(d));
             }
         }
         if (!splash.isActive()) {
@@ -414,6 +444,7 @@ int main(int argc, char** argv) {
         menuIn.screenWidth = video.width;
         menuIn.screenHeight = video.height;
         menuIn.fixedSetup = fixedSetup;
+        menuIn.raceControl = &raceControl;
         menuIn.escMenuFadeMS = escMenuFadeMS;
         escMenu = new app::EscMenu(&gui, menuIn);
         gui.addControl(escMenu);

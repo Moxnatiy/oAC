@@ -26,11 +26,6 @@ struct Texture {
     std::string fileName;
 };
 
-struct Font {
-    FontType type = FontType::Proportional;
-    float size = 0.0f;
-};
-
 class Control {
 public:
     // Control::Control(name, gui) (0x140244150).

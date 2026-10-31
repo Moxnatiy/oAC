@@ -39,9 +39,9 @@ EscMenu::EscMenu(ui::GUI* gui, const Inputs& in) : ui::Control("ESCMenu", gui), 
     // ComparativeTelemetry(sim): not ported.
 
     butRaceControl = addButton("racecontrol", 525.0f); // 0x44034000
-    // RaceControlScreen(sim): not ported — an empty control at (100, 0),
-    // W − 100 × H, hidden, no border or background, as the ctor sets it.
-    raceControl = new ui::Control("RaceControlScreen", gui);
+    // RaceControlScreen(sim) at (100, 0), W − 100 × H, hidden, no border or
+    // background, as the ctor sets it.
+    raceControl = new RaceControlScreen(gui, gui->textures(), in.raceControl);
     addControl(raceControl);
     butRaceControl->tag = raceControl;
     raceControl->setVisible(false);

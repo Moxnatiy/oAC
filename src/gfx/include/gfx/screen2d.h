@@ -23,8 +23,11 @@ enum class Align { Left, Center, Right };
 class Screen2D {
 public:
     ~Screen2D();
-    // `fontFile`: a TrueType file for the text; empty = no text drawn.
+    // `fontFile`: a TrueType file for the text (face 0); empty = no text
+    // drawn with face 0.
     bool init(Device& device, const std::filesystem::path& fontFile, std::string* error);
+    // Another TrueType file; its face index for text(), −1 when empty.
+    int addFont(const std::filesystem::path& fontFile);
 
     // A PNG as a texture (SDL_LoadPNG); -1 when it cannot be read. Its size in pixels.
     int loadPng(const std::filesystem::path& file, int& width, int& height);
@@ -41,8 +44,9 @@ public:
     // horizontal line takes the row below it — not measured.
     void line(float x0, float y0, float x1, float y1, float r, float g, float b, float a);
     // `size` in pixels of the virtual screen (the em size). (x, y) is the
-    // top of the line at the alignment point.
-    void text(const std::string& utf8, float x, float y, float size, Align align, float r, float g, float b, float a);
+    // top of the line at the alignment point; `face` from init (0) or
+    // addFont.
+    void text(const std::string& utf8, float x, float y, float size, Align align, float r, float g, float b, float a, int face = 0);
     void end(const Frame& frame, bool clear);
 
 private:
@@ -57,8 +61,12 @@ private:
     };
     struct TextKey {
         std::string text;
+        int face;
         int size100; // size · 100, rounded
-        bool operator<(const TextKey& o) const { return size100 != o.size100 ? size100 < o.size100 : text < o.text; }
+        bool operator<(const TextKey& o) const {
+            if (face != o.face) return face < o.face;
+            return size100 != o.size100 ? size100 < o.size100 : text < o.text;
+        }
     };
     struct CachedText {
         Texture texture;
@@ -66,15 +74,16 @@ private:
     };
 
     SDL_GPUTexture* upload(const void* rgba, int width, int height);
-    void* fontFor(float size);
+    void* fontFor(int face, float size);
 
     SDL_GPUDevice* gpu_ = nullptr;
     SDL_GPUGraphicsPipeline* pipeline_ = nullptr;
     SDL_GPUSampler* sampler_ = nullptr;
     SDL_GPUTexture* white_ = nullptr;
     std::vector<Texture> textures_;
-    std::filesystem::path fontFile_;
-    std::map<int, void*> fonts_; // size · 100 → TTF_Font*
+    std::vector<std::filesystem::path> fontFiles_; // by face
+    std::vector<float> winAscentEm_;               // by face: OS/2 usWinAscent / unitsPerEm
+    std::map<std::pair<int, int>, void*> fonts_;   // (face, size · 100) → TTF_Font*
     std::map<TextKey, CachedText> textCache_;
     int frameNumber_ = 0;
     float screenWidth_ = 1, screenHeight_ = 1;
@@ -82,11 +91,12 @@ private:
 };
 
 // kglCreateFont (acs.exe 0x1400198b0) asks FW1FontWrapper for `family` at
-// weight 400 (700 when bold), normal style, from `acFontCollection` — the
-// DirectWrite collection CCollectionLoader (0x140017de0) builds from
-// content/fonts/*.ttf. This finds that file in `fontsDir` by the fonts' own
-// family name, weight and style; empty when none matches. DirectWrite's
-// fallback when nothing matches is not ported.
-std::filesystem::path findFont(const std::filesystem::path& fontsDir, const std::string& family, bool bold);
+// weight 400 (700 when bold), style normal (italic, DWRITE_FONT_STYLE 2,
+// when italic), from `acFontCollection` — the DirectWrite collection
+// CCollectionLoader (0x140017de0) builds from content/fonts/*.ttf. This
+// finds that file in `fontsDir` by the fonts' own family name, weight and
+// style; empty when none matches. DirectWrite's fallback when nothing
+// matches is not ported.
+std::filesystem::path findFont(const std::filesystem::path& fontsDir, const std::string& family, bool bold, bool italic = false);
 
 } // namespace oac::gfx

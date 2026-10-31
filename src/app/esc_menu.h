@@ -4,10 +4,11 @@
 // with its screens — what the original shows after loading
 // (docs/functions/acs.md, "The ESC menu after loading"). Ported: the column
 // (background, line, logo, the buttons and their selection), the race
-// control button's click. The screens (SetupScreen, ComparativeTelemetry,
-// RaceControlScreen, EscMenuTimeTable) are empty placeholder controls; the
-// online texts are not ported.
+// control button's click, the race control screen (offline). The other
+// screens (SetupScreen, ComparativeTelemetry, EscMenuTimeTable) are empty
+// placeholder controls; the online texts are not ported.
 
+#include "race_control_screen.h"
 #include "ui/active_button.h"
 #include "ui/gui.h"
 
@@ -23,6 +24,7 @@ public:
         bool fixedSetup = false;               // race.ini [RACE] FIXED_SETUP
         bool online = false;                   // sim->client
         float escMenuFadeMS = 0.0f;            // system/cfg/fades.ini [ESC_MENU_FADE] MS
+        const RaceControlState* raceControl = nullptr; // what the race control screen reads (not null)
     };
     EscMenu(ui::GUI* gui, const Inputs& in);
 
@@ -46,7 +48,7 @@ public:
     ui::ActiveButton* butRaceControl = nullptr;
     ui::ActiveButton* butExit = nullptr;
     ui::ActiveButton* lastSelected = nullptr;
-    ui::Control* raceControl = nullptr;
+    RaceControlScreen* raceControl = nullptr;
     float fadeTime = 0.0f; // 0x1b4: ESC_MENU_FADE · 0.001 — not used yet (its reader is not read)
 
 private:

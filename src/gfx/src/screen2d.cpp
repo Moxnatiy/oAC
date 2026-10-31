@@ -51,9 +51,34 @@ SDL_GPUShader* createShader(SDL_GPUDevice* gpu, SDL_GPUShaderStage stage, const 
     return SDL_CreateGPUShader(gpu, &info);
 }
 
+// A TrueType file's OS/2 usWinAscent over head's unitsPerEm; 0 when the
+// tables cannot be read. Big-endian fields: the table directory at 12,
+// 16-byte records (tag, checksum, offset, length); head.unitsPerEm at 18,
+// OS/2.usWinAscent at 74.
+float winAscentEm(const std::filesystem::path& file) {
+    std::FILE* f = std::fopen(file.string().c_str(), "rb");
+    if (f == nullptr) return 0.0f;
+    std::vector<unsigned char> data;
+    unsigned char buf[4096];
+    for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) data.insert(data.end(), buf, buf + n);
+    std::fclose(f);
+    auto u16 = [&](std::size_t at) { return at + 2 <= data.size() ? static_cast<unsigned>(data[at] << 8 | data[at + 1]) : 0u; };
+    auto u32 = [&](std::size_t at) { return (static_cast<std::size_t>(u16(at)) << 16) | u16(at + 2); };
+    std::size_t head = 0, os2 = 0;
+    for (unsigned i = 0, n = u16(4); i < n; ++i) {
+        const std::size_t rec = 12 + 16 * static_cast<std::size_t>(i);
+        if (rec + 16 > data.size()) break;
+        if (std::memcmp(&data[rec], "head", 4) == 0) head = u32(rec + 8);
+        if (std::memcmp(&data[rec], "OS/2", 4) == 0) os2 = u32(rec + 8);
+    }
+    const unsigned upm = head != 0 ? u16(head + 18) : 0u;
+    if (upm == 0 || os2 == 0) return 0.0f;
+    return static_cast<float>(u16(os2 + 74)) / static_cast<float>(upm);
+}
+
 } // namespace
 
-std::filesystem::path findFont(const std::filesystem::path& fontsDir, const std::string& family, bool bold) {
+std::filesystem::path findFont(const std::filesystem::path& fontsDir, const std::string& family, bool bold, bool italic) {
     if (!TTF_Init()) return {};
     const int weight = bold ? 700 : 400; // DWRITE_FONT_WEIGHT_BOLD / _NORMAL
     std::filesystem::path found;
@@ -63,11 +88,12 @@ std::filesystem::path findFont(const std::filesystem::path& fontsDir, const std:
         if (entry.path().extension() != ".ttf") continue;
         TTF_Font* font = TTF_OpenFont(entry.path().string().c_str(), 12.0f);
         if (font == nullptr) continue;
-        // The face's own style name: DWRITE_FONT_STYLE_NORMAL is not italic.
+        // The face's own style name: DWRITE_FONT_STYLE_ITALIC (2) is
+        // "Italic" in it, DWRITE_FONT_STYLE_NORMAL is not.
         const char* name = TTF_GetFontFamilyName(font);
         const char* style = TTF_GetFontStyleName(font);
-        const bool italic = style != nullptr && std::strstr(style, "Italic") != nullptr;
-        const bool match = name != nullptr && family == name && TTF_GetFontWeight(font) == weight && !italic;
+        const bool isItalic = style != nullptr && std::strstr(style, "Italic") != nullptr;
+        const bool match = name != nullptr && family == name && TTF_GetFontWeight(font) == weight && isItalic == italic;
         TTF_CloseFont(font);
         if (match && (found.empty() || entry.path() < found)) found = entry.path();
     }
@@ -79,8 +105,8 @@ Screen2D::~Screen2D() {
     if (gpu_ == nullptr) return;
     for (auto& [key, cached] : textCache_) SDL_ReleaseGPUTexture(gpu_, cached.texture.texture);
     for (auto& t : textures_) SDL_ReleaseGPUTexture(gpu_, t.texture);
-    for (auto& [size, font] : fonts_) TTF_CloseFont(static_cast<TTF_Font*>(font));
-    if (!fonts_.empty() || !fontFile_.empty()) TTF_Quit();
+    for (auto& [key, font] : fonts_) TTF_CloseFont(static_cast<TTF_Font*>(font));
+    if (!fontFiles_.empty()) TTF_Quit();
     if (white_) SDL_ReleaseGPUTexture(gpu_, white_);
     if (sampler_) SDL_ReleaseGPUSampler(gpu_, sampler_);
     if (pipeline_) SDL_ReleaseGPUGraphicsPipeline(gpu_, pipeline_);
@@ -132,11 +158,16 @@ bool Screen2D::init(Device& device, const std::filesystem::path& fontFile, std::
     white_ = upload(&white, 1, 1);
     if (!white_) return fail("texture");
 
-    if (!fontFile.empty()) {
-        if (!TTF_Init()) return fail("TTF_Init");
-        fontFile_ = fontFile;
-    }
+    if (!fontFile.empty() && addFont(fontFile) < 0) return fail("TTF_Init");
     return true;
+}
+
+int Screen2D::addFont(const std::filesystem::path& fontFile) {
+    if (fontFile.empty()) return -1;
+    if (fontFiles_.empty() && !TTF_Init()) return -1;
+    fontFiles_.push_back(fontFile);
+    winAscentEm_.push_back(winAscentEm(fontFile));
+    return static_cast<int>(fontFiles_.size()) - 1;
 }
 
 SDL_GPUTexture* Screen2D::upload(const void* rgba, int width, int height) {
@@ -202,14 +233,14 @@ int Screen2D::loadPng(const std::filesystem::path& file, int& width, int& height
     return static_cast<int>(textures_.size()) - 1;
 }
 
-void* Screen2D::fontFor(float size) {
-    if (fontFile_.empty()) return nullptr;
-    const int key = static_cast<int>(std::lround(size * 100.0f));
+void* Screen2D::fontFor(int face, float size) {
+    if (face < 0 || face >= static_cast<int>(fontFiles_.size())) return nullptr;
+    const std::pair<int, int> key{face, static_cast<int>(std::lround(size * 100.0f))};
     auto it = fonts_.find(key);
     if (it != fonts_.end()) return it->second;
     // SDL_ttf's point size at its 72 dpi is a pixel size: the em size in
     // pixels, as DirectWrite's size in DIPs at 96 dpi.
-    TTF_Font* font = TTF_OpenFont(fontFile_.string().c_str(), size);
+    TTF_Font* font = TTF_OpenFont(fontFiles_[static_cast<std::size_t>(face)].string().c_str(), size);
     fonts_[key] = font;
     return font;
 }
@@ -234,11 +265,11 @@ void Screen2D::line(float x0, float y0, float x1, float y1, float r, float g, fl
     draws_.push_back({left == right ? left - 1.0f : left, top, right, top == bottom ? bottom + 1.0f : bottom, r, g, b, a, white_});
 }
 
-void Screen2D::text(const std::string& utf8, float x, float y, float size, Align align, float r, float g, float b, float a) {
+void Screen2D::text(const std::string& utf8, float x, float y, float size, Align align, float r, float g, float b, float a, int face) {
     if (utf8.empty()) return;
-    TTF_Font* font = static_cast<TTF_Font*>(fontFor(size));
+    TTF_Font* font = static_cast<TTF_Font*>(fontFor(face, size));
     if (font == nullptr) return;
-    const TextKey key{utf8, static_cast<int>(std::lround(size * 100.0f))};
+    const TextKey key{utf8, face, static_cast<int>(std::lround(size * 100.0f))};
     auto it = textCache_.find(key);
     if (it == textCache_.end()) {
         SDL_Surface* s = TTF_RenderText_Blended(font, utf8.c_str(), utf8.size(), SDL_Color{255, 255, 255, 255});
@@ -262,7 +293,14 @@ void Screen2D::text(const std::string& utf8, float x, float y, float size, Align
     const float w = static_cast<float>(it->second.texture.width);
     const float h = static_cast<float>(it->second.texture.height);
     const float left = align == Align::Left ? x : align == Align::Center ? x - w * 0.5f : x - w;
-    draws_.push_back({left, y, left + w, y + h, r, g, b, a, it->second.texture.texture});
+    // DirectWrite puts the first baseline usWinAscent below the layout's top
+    // (FW1FontWrapper draws at the top); SDL_ttf's surface has it at hhea's
+    // ascender. Consolas: 1884 against 1521 of 2048 — measured on the
+    // original's race control titles, 4 px at size 25, 2 px at 14
+    // (docs/research/01-running-the-original.md).
+    const float winAscent = winAscentEm_[static_cast<std::size_t>(face)];
+    const float shift = winAscent > 0.0f ? winAscent * size - static_cast<float>(TTF_GetFontAscent(font)) : 0.0f;
+    draws_.push_back({left, y + shift, left + w, y + shift + h, r, g, b, a, it->second.texture.texture});
 }
 
 void Screen2D::end(const Frame& frame, bool clear) {

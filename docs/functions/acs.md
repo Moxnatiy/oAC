@@ -344,6 +344,142 @@ after loading.
 
 `W`, `H` are the graphics' videoSettings width/height.
 
+## The race control screen (read 2026-10-31)
+
+Decompilation in `ghidra_projects/decomp/racecontrol.c` (the four classes and
+`ACStandardLeaderboard`), the offsets the decompiler hides in
+`racecontrol.asm`. Ported as `src/app/race_control_*` and `race_session`.
+
+**The bar colours.** A header defines `colTitleBar`, `colDarkBar`,
+`colDarkTransp` per translation unit (acs.pdb has 14 copies of each; the
+race control reads 0x1415158f0/0x141515900, 0x141515a10…0x141515a30,
+0x141515c50). They are static data in `.data`, the same bytes in every copy
+read: `colTitleBar` (0.74 0x3f3d70a4, 0, 0, 1), `colDarkBar` (0.21
+0x3e570a3d ×3, 1), `colDarkTransp` (0.1 0x3dcccccd ×3, 0.7 0x3f333333).
+
+**`Font(type, scale, italic, bold)`** (0x140200bb0; KunosSim): "Segoe UI"
+for eFontProportional, "Consolas" for anything else; `getFontWrapper(family,
+italic, bold)` (0x1402010d0) caches one wrapper per `family [+ " Italic"]
+[+ " Bold"]` and calls `kglCreateFont(family, italic, bold)` (weight 700 when
+bold, style 2 when italic). `blitString(x, y, s, scale, align)`
+(0x140200e20): a shadow pass when `shadowed`, then `kglBlitStringWide(…,
+scale · this.scale, align, color)`.
+
+**`RaceControlScreen::RaceControlScreen(sim)`** (0x1400b2370), name
+`RACE_CONTROL_SCREEN`:
+
+* `RaceControlSessionInfo` at (20, 55), `setSize(290, 203)` (0x41a00000,
+  0x425c0000, 0x43910000, 0x434b0000), the word +0x110 cleared;
+* **offline** (`sim->client` null): `RaceControlSPSession` at (20,
+  sessionInfo.bottom + 15 (0x41700000)), `setSize(290, 100)` (0x42c80000),
+  `backColor` = 0x1404b9910 (0.12 0x3df5c28f ×3, 0.8 0x3f4ccccd), byte +0x110
+  (drawBorder) 0; the leaderboard `ACStandardLeaderboard(sim, rows, false)`
+  with `rows = min(cars, (int)((float)(H − 200) · 0.0327868834 (0x3d064b8a,
+  1/30.5)))` (H from `gui->graphics->videoSettings` +0x8), at (325, 55)
+  (0x43a28000), `setSize(780, rows · 30.5 + 20)` (0x44430000, 0x41f40000);
+* **online**: `RaceControlSessionServer` and `RaceControlVoting` stacked
+  below the info with 15 between, 290 wide (the server 325 high, 0x1404b8650;
+  the voting 175, 0x1404b1aa8), the voting with the same back colour; `ACChat` at
+  (325, 425), 780 × (voting.bottom − 425); a ten-row leaderboard at (325,
+  55), 780 wide;
+* the leaderboard's `showModeButtons` (+0x18c) = true, added;
+* `titleFont` = `Font(eFontMonospaced, 25 (0x41c80000), italic, bold)`.
+
+**`RaceControlScreen::render`** (0x1400b29c0): `Control::render`; from the
+world rect's (left + 20, top + 8) (0x41a00000, 0x41000000), per session i:
+a quad 290 × 32 (0x43910000, 0x42000000) in `colTitleBar` for the current
+session (`getCurrentSessionIndex`) else `colDarkBar`; the text — the
+session name through `toupper`, then `acTranslate`; `x2` for a race with
+inverted grid positions (`getInvertedGridPositions`: online only); `" "`;
+a race that is not timed: `<laps>L`; anything else
+`timeToWString((int)(durationMinutes · 60000 (0x476a6000)), true, false)`
+and, online, `+` for a race with an extra lap — centred at x + 145
+(0x43110000) in the title font, scale 1; for a race with a pit window
+(`getPitWindowEnd`, online only) a second quad 152 wide (0x43180000) at x +
+290 and `PIT OPEN: lap n` / `PIT CLOSE: lap n` (or `… minutes left` for a
+timed race) right-aligned at x + 440, y and y + 16, scale 0.5; then x += 308
+(0x439a0000). Online: the voting panel shown in a race or with more than
+30000 ms (0x40dd4c0000000000) of the session left.
+
+**`RaceControlSessionInfo`** (ctor 0x1400b3660, name
+`RACE_CONTROL_SESSION_INFO`): `titleFont` = Font(monospaced, 14
+(0x41600000), italic, bold); `dataFont` = Font(proportional, 14, bold);
+textures `content/gui/raceControl/remaining.png`, `conditions.png`,
+`time_of_day.png`, `air_temp.png`, `asphalt_temp.png`, `next_session.png`,
+`content/gui/wind_indicator.png`; the word +0x110 cleared (0x1400b3d58).
+
+**`RaceControlSessionInfo::render`** (0x1400b3f80): `Control::render`; x, y
+the world left/top. A title bar `quad(x, y, width, 20)` in `colTitleBar`,
+`SESSION INFORMATION` (translated) at (x + 10, y + 1) in the title font,
+white; y += 20. Then six rows, each `quad(x, y, width, 30.5)` (0x41f40000),
+its icon `quad(x + 5, y + 8, texture width, height)` (0x40a00000,
+0x41000000) in white, its text at (x + 30, y + 6.1) (0x41f00000,
+0x40c33333) in the data font, white, left; y += 30.5:
+
+| row | bar | text |
+|---|---|---|
+| 1 | dark | `getTimeToSessionStart()` > 0: `<NAME> not started`; else `remaining: <NAME> - ` and, for a race that is not timed, `laps − getLapCount(leaderboard[0])` clamped to [0, 9999] + `" L"`, otherwise, when `getSessionTimeLeft() > 0`, `timeToWString((int)left, false, false)` |
+| 2 | transp | `track grip: ` (int)(track.dynamicGripLevel · 100 (0x42c80000)) ` %` |
+| 3 | dark | `time: ` h `:` mm — `t = (graphics.lightingSettings.angle (+0xd4) + 80) · 0.0625 + 8` (0x42a00000, 0x3d800000), h = floor(t), mm = (int)((t − h) · 60 (0x42700000)), width 2 fill '0' |
+| 4 | transp | `air: ` (int)temperatureInfo.ambient `°C ` (a narrow string widened); on the same row `wind: ` (int)(windData.speed · 3.6 (0x40666666)) ` km/h` at x + 170 (0x432a0000), and `quadCentredRotated(x + 155, y + 15, w, h, windData.directionDEG · 0.0174529999 (0x3c8ef998))` with the wind texture |
+| 5 | dark | `asphalt: ` (int)temperatureInfo.road `°C` |
+| 6 | transp | the current session the last: `single session` (one session) or `last session`; else `next session: <NAME> - ` and its `<laps> L` (a race not timed) or `timeToWString((int)(duration · 60000), true, false)` |
+
+The labels go through `acTranslate`; `<NAME>` is the session name through
+`toupper`. `getTimeToSessionStart` (0x14013a0a0) = `currentSession.startTime
+− the session clock` (online: the client's session); `getSessionTimeLeft`
+(0x140139e60) = `durationMinutes · 60 · 1000 + startTime − clock` (−1 in
+replay mode). `temperatureInfo` is `PhysicsAvatar` +0x408
+(`getTemperatureInfo` 0x140121fc0 copies it); `windData` +0x310;
+`lightingSettings.angle` is written by **`RaceManager::initLighting`**
+(0x14013a3d0): when race.ini has `[LIGHTING]`, `SUN_ANGLE`, `TIME_MULT`
+(below 1 → 1), `CLOUD_SPEED` → `new SunAnimator(sim, angle, timeMult,
+cloudSpeed)` added to the sim, `graphics.lightingSettings.angle = SUN_ANGLE`,
+`updateLightingSetttings` (sic).
+
+**`RaceControlSPSession`** (ctor 0x1400b7e90, name `RACE_CONTROL_SESSION`):
+`setSize(620, 200)` (0x441b0000, 0x43480000; the screen resizes it);
+`titleFont` = Font(monospaced, 14, italic, bold); its Control `font` =
+Font(proportional, 20 (0x41a00000)), white. Three ActiveButtons, each
+`setMultipleTexture(icon)`, `setText(acTranslate(text))`, at (x, 30)
+(0x41f00000), `setSize(40, 40)` (0x42200000), `textCoord = (0, right −
+left)`, a click handler, added:
+
+| field | name | icon | text | x | click |
+|---|---|---|---|---|---|
+| `butRestart` | `BUT_VOTE_NEXT_SESSION` | `content/gui/raceControl/restart_icon` | Restart Session | 45 (0x42340000) | lambda `2800876d` |
+| `butSkip` | `BUT_VOTE_RESTART_SESSION` | `…/skip_icon` | Skip Session | 130 (0x43020000) | lambda `209ecef5` |
+| `butExit` | `BUT_VOTE_YES` | `…/vote_no` | Exit | 215 (0x43570000) | lambda `1b9330ea` |
+
+(The names are the voting panel's, reused.) **`render`** (0x1400b8870):
+`Control::render`, then the title bar `quad(x, y, width, 20)` in
+`colTitleBar` and `SESSION CONTROL` at (x + 10, y + 1).
+
+**Sessions** (`RaceManager::initOffline`, the `SESSION_n` loop): for n = 0,
+1, … while `[SESSION_n]` exists: `Session()` (0x140094f70: name `UNNAMED`,
+type `Pratice`, laps 0, duration 30, startTime 0, forcedPosition −1,
+overtime −1); `NAME`; `TYPE` (getInt); 1–2: `DURATION_MINUTES`; 3: `LAPS`,
+duration 0, timed false, extra lap false, and when `LAPS` is 0
+`DURATION_MINUTES`, timed true, `ADDITITIONAL_LAP` ≠ 0; then
+`forcedPosition` = `STARTING_POSITION` when the section has that key, else
+`[RACE] CARS`; 4: a flag of initOffline's own; `SPAWN_SET`; pushed.
+(Where the decompiler stores the extra lap — through `this` — is not
+checked against the instructions.)
+
+**`timeToWString(ms, ticks, hours)`** (0x1400b34c0): s = ms / 1000, h = s /
+3600, m = s / 60 − h · 60, sec = s − (h · 60 + m) · 60; ms < 1 → `0'00"`
+(ticks) or `0:00`; h < 1 → `%i'%02i"` / `%i:%02i` (m, sec); else with
+`hours` `%i'%02i'%02i` / `%i:%02i:%02i`, without `%ih%02im` (h, m).
+
+**`acTranslate(key)`** (0x140240cf0, ksGame's LocalizationManager.obj): the
+global `translatedText` map's value when the key is there, else the key.
+
+**Not read yet:** `ACStandardLeaderboard` (its 1700 decompiled lines are in
+`racecontrol.c`), `RaceControlSessionServer`, `RaceControlVoting`,
+`ACChat`, `GLRenderer::quadCentredRotated`, the SP buttons' lambdas, who
+writes `PhysicsAvatar::temperatureInfo`/`windData` after the constructor,
+and the session clock.
+
 ## The session's entry: from the splash screen to the first physics step (map, 2026-10-22)
 
 The call order, read from the disassembly (`DisassembleByName`, calls only;
