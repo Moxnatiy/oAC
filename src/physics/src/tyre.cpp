@@ -259,8 +259,9 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
 } // namespace
 
 Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, int index, bool driven,
-           const PhysicsEngine& physics, const CurveReader& curves, const float* carSpeed)
+           const PhysicsEngine& physics, const CurveReader& curves, const float* carSpeed, RigidBody* carBody)
     : hub_(hub), track_(track), index_(index), driven_(driven) {
+    carBody_ = carBody;
     // Tyre::init: TyreThermalModel::init(&thermalModel, 0xc, 3, car) — 12
     // elements, 3 stripes (immediates).
     thermal_.init(12, 3, carSpeed ? &physics : nullptr, carSpeed);
@@ -750,8 +751,15 @@ void Tyre::step(float dt) {
         if (callHook) callHook(*this, "addTyreForcesV10", false, contactPoint_, n, sd, dt);
         addTyreForcesV10(contactPoint_, n, sd, dt);
         if (callHook) callHook(*this, "addTyreForcesV10", true, contactPoint_, n, sd, dt);
-        if (sd && 0.0f < sd->damping) {
-            // the body's damping force (needs the car body; not wired yet)
+        // The surface's damping (0x140283fa0..0x140284059): with damping > 0,
+        // the car body gets addForceAtLocalPos(((−damping) · velocity) ·
+        // mass, (0, 0, 0)) — IRigidBody's getVelocity (+0x78), getMass
+        // (+0x28), addForceAtLocalPos (+0xf8); the negation is an XORPS.
+        if (sd && 0.0f < sd->damping && carBody_) {
+            const float k = -sd->damping;
+            const core::vec3f v = carBody_->getVelocity();
+            const float m = carBody_->getMass();
+            carBody_->addForceAtLocalPos({(k * v.x) * m, (k * v.y) * m, (k * v.z) * m}, {0.0f, 0.0f, 0.0f});
         }
     }
     if (!contact) {

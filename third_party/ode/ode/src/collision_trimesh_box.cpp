@@ -368,10 +368,14 @@ static void _cldClipPolyToPlane( dVector3 avArrayIn[], int ctIn,
         if( (fDistance0 > 0 && fDistance1 < 0) || ( fDistance0 < 0 && fDistance1 > 0) ) {
 
             // find intersection point of edge and plane
+            // OpenAsetto: acs.exe (FUN_140387880, 0x1403879ab; the copy inlined
+            // into _cldClipping, 0x1403883c5) divides once, 1.0f (0x1414196f0)
+            // by (d0 - d1), and multiplies ((in0 - in1) * d0) by it.
+            const dReal fInvDistance = 1.0f/(fDistance0-fDistance1);
             dVector3 vIntersectionPoint;
-            vIntersectionPoint[0]= avArrayIn[i0][0] - (avArrayIn[i0][0]-avArrayIn[i1][0])*fDistance0/(fDistance0-fDistance1);
-            vIntersectionPoint[1]= avArrayIn[i0][1] - (avArrayIn[i0][1]-avArrayIn[i1][1])*fDistance0/(fDistance0-fDistance1);
-            vIntersectionPoint[2]= avArrayIn[i0][2] - (avArrayIn[i0][2]-avArrayIn[i1][2])*fDistance0/(fDistance0-fDistance1);
+            vIntersectionPoint[0]= avArrayIn[i0][0] - (avArrayIn[i0][0]-avArrayIn[i1][0])*fDistance0*fInvDistance;
+            vIntersectionPoint[1]= avArrayIn[i0][1] - (avArrayIn[i0][1]-avArrayIn[i1][1])*fDistance0*fInvDistance;
+            vIntersectionPoint[2]= avArrayIn[i0][2] - (avArrayIn[i0][2]-avArrayIn[i1][2])*fDistance0*fInvDistance;
 
             // emit intersection point
             avArrayOut[ctOut][0] = vIntersectionPoint[0];

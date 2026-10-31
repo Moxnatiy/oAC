@@ -951,7 +951,9 @@ void dSolveLCP (dxWorldProcessMemArena *memarena, int n, dReal *A, dReal *x, dRe
 
                 int cmd = 1;		// index switching command
                 int si = 0;		// si = index to switch if cmd>3
-                dReal s = -w[i]/delta_w[i];
+                // OpenAsetto: acs.exe (dSolveLCP, 0x14039283e) divides -1.0f
+                // (0x1404abb9c) by delta_w[i] and multiplies by w[i].
+                dReal s = (REAL(-1.0)/delta_w[i])*w[i];
                 if (dir > 0) {
                     if (hi[i] < dInfinity) {
                         dReal s2 = (hi[i]-x[i])*dirf;	// was (hi[i]-x[i])/dirf	// step to x(i)=hi(i)
@@ -978,7 +980,9 @@ void dSolveLCP (dxWorldProcessMemArena *memarena, int n, dReal *A, dReal *x, dRe
                         if (!state[indexN_k] ? delta_w[indexN_k] < 0 : delta_w[indexN_k] > 0) {
                             // don't bother checking if lo=hi=0
                             if (lo[indexN_k] == 0 && hi[indexN_k] == 0) continue;
-                            dReal s2 = -w[indexN_k] / delta_w[indexN_k];
+                            // OpenAsetto: as s above (0x140392a1a, unrolled by 4
+                            // to 0x140392b2e, the rest 0x140392bdf).
+                            dReal s2 = (REAL(-1.0)/delta_w[indexN_k])*w[indexN_k];
                             if (s2 < s) {
                                 s = s2;
                                 cmd = 4;

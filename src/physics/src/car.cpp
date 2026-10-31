@@ -48,7 +48,8 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
         suspensions_[i] = std::make_unique<Suspension>(core, *body_, *files.suspensions, i, files.mainRandom);
         const bool rear = i >= 2;
         const bool driven = (traction == "RWD" && rear) || (traction == "FWD" && !rear) || traction == "AWD";
-        tyres_[i] = std::make_unique<Tyre>(*suspensions_[i], track, *files.tyres, i, driven, engine, files.curves, &speed_);
+        tyres_[i] = std::make_unique<Tyre>(*suspensions_[i], track, *files.tyres, i, driven, engine, files.curves, &speed_,
+                                           body_.get());
     }
     // initHeaveSprings (not ported), Car::initAeroMap (0x140272a80) →
     // AeroMap::init with aero.ini.

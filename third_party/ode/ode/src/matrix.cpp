@@ -25,6 +25,9 @@
 #include "matrix.h"
 #include "util.h"
 
+// OpenAsetto: RCPPS as the bottle computes it (src/core/src/sse_approx.cpp).
+extern "C" float oac_sse_rcpps(float x);
+
 // misc defines
 #define ALLOCA dALLOCA16
 
@@ -355,9 +358,25 @@ void _dLDLTRemove (dReal **A, const int *p, dReal *L, dReal *d,
             dReal *t = (dReal *)((char *)tmp + LDLTAddTL_size);
             {
                 dReal *Lcurr = L + r*nskip;
-                for (int i=0; i<r; ++Lcurr, ++i) {
+                // OpenAsetto: acs.exe vectorises this loop (_dLDLTRemove,
+                // 0x14034c65b..0x14034c7ce). With r >= 8 and t overlapping
+                // neither L's row nor d, the first r rounded down to a
+                // multiple of 8 go four lanes at a time as
+                // L * ((rc + rc) - (rc * rc) * d), rc = RCPPS(d) (0x14034c6bc,
+                // 0x14034c6ea: one Newton-Raphson step, not IEEE division);
+                // the rest divide (DIVSS, 0x14034c75c).
+                int i = 0;
+                const bool apart = (t > Lcurr + (r-1) || t + (r-1) < Lcurr) && (t > d + (r-1) || t + (r-1) < d);
+                if (r >= 8 && apart) {
+                    const int blocks = r - r % 8;
+                    for (; i < blocks; ++i) {
+                        const dReal rc = oac_sse_rcpps(d[i]);
+                        t[i] = ((rc + rc) - (rc * rc) * d[i]) * Lcurr[i];
+                    }
+                }
+                for (; i<r; ++i) {
                     dIASSERT(d[i] != dReal(0.0));
-                    t[i] = *Lcurr / d[i];
+                    t[i] = Lcurr[i] / d[i];
                 }
             }
             dReal *a = t + r;

@@ -84,6 +84,8 @@ bool bboxContacts = false;   // --bbox-contacts 1
 std::string rayCasePath;     // --ray-case (uses --sctm-step / --sctm-tyre)
 std::string collideCasePrefix; // --collide-case <prefix> <from> <to>
 int collideFrom = 0, collideTo = -1;
+int lcpFrom = -1, lcpTo = -1; // --lcp-steps <from> <to>: every LCP of those logged steps
+int lcpStep = -1;             // the logged step the LCP hook is in (with --lcp-steps)
 std::string sctmCasePrefix;  // --sctm-case
 std::string tyreCasePrefix;  // --tyre-case
 std::string tyreCaseFn = "addTyreForcesV10"; // --tyre-fn: which of Tyre::step's calls
@@ -99,16 +101,23 @@ int sctmStep = 0, sctmTyre = 2; // --sctm-step (logged step), --sctm-tyre (0..3)
 // *joints*, not rows (step.cpp stage 0: mix_start - unb_start), so with
 // joints of more than one row the general Dantzig path runs even when every
 // row is unbounded — acs.exe's stepper does the same.
+// With --lcp-steps every LCP of those steps goes to <path>_<step>_<i>.case.
 void captureLcp(int n, int nskip, int nub, const dReal* A, const dReal* b, const dReal* lo, const dReal* hi, const int* findex) {
-    dOpenAsettoSetLcpHook(nullptr);
+    std::string path = lcpCasePath;
+    if (lcpFrom < 0) dOpenAsettoSetLcpHook(nullptr);
+    else {
+        static int index = 0;
+        if (lcpStep < lcpFrom || lcpStep > lcpTo) return;
+        path = lcpCasePath + "_" + std::to_string(lcpStep) + "_" + std::to_string(index++) + ".case";
+    }
     oracle::Blob c;
     c.op = oracle::kOpLcp;
     c.arrays = {oracle::Array::scalar(n), oracle::Array::scalar(nub), oracle::Array::f32(A, static_cast<std::size_t>(n) * nskip),
                 oracle::Array::f32(b, static_cast<std::size_t>(n)), oracle::Array::f32(lo, static_cast<std::size_t>(n)),
                 oracle::Array::f32(hi, static_cast<std::size_t>(n)),
                 oracle::Array::i32(findex, findex ? static_cast<std::size_t>(n) : 0)};
-    if (!oracle::writeBlob(lcpCasePath, c)) std::fprintf(stderr, "--lcp-case: cannot write %s\n", lcpCasePath.c_str());
-    else std::printf("--lcp-case: LCP n %d nub %d -> %s\n", n, nub, lcpCasePath.c_str());
+    if (!oracle::writeBlob(path, c)) std::fprintf(stderr, "--lcp-case: cannot write %s\n", path.c_str());
+    else std::printf("--lcp-case: LCP n %d nub %d -> %s\n", n, nub, path.c_str());
 }
 
 } // namespace
@@ -214,6 +223,10 @@ int main(int argc, char** argv) {
             collideCasePrefix = argv[i + 1];
             collideFrom = std::atoi(argv[i + 2]);
             collideTo = std::atoi(argv[i + 3]);
+        }
+        else if (a == "--lcp-steps" && i + 2 < argc) {
+            lcpFrom = std::atoi(argv[i + 1]);
+            lcpTo = std::atoi(argv[i + 2]);
         }
         else if (a == "--sctm-step") sctmStep = std::atoi(argv[i + 1]);
         else if (a == "--sctm-tyre") sctmTyre = std::atoi(argv[i + 1]);
@@ -789,6 +802,9 @@ int main(int argc, char** argv) {
             std::printf("\n");
         };
     }
+    // --lcp-steps <from> <to> (with --lcp-case <prefix>): the logged step the
+    // LCP hook is in, counted as --collide-case counts.
+    if (lcpFrom >= 0) engine.onPreStep.push_back([](double) { ++lcpStep; });
     if (!worldCasePrefix.empty()) {
         core.beforeWorldStep = [](dWorldID w, float dt) {
             // --world-step k: the k-th logged step (0 = the first).

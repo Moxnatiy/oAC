@@ -24,23 +24,13 @@ original's), then confirmed in the original's disassembly.
 
 | `dSin`, `dCos`, `dAcos`, `dAtan2` (`include/ode/common.h`) | `dxStepBody` 0x140353860 calls MSVCR120's `sinf`/`cosf` for the finite rotation every body uses | the platform's `sinf`/`cosf`/`acosf`/`atan2f` → `oac_crt_sinf`, `oac_crt_cosf`, `oac_crt_acosf` (src/core/src/msvcrt_math.cpp, msvcr120's bits) and `oac_musl_atan2f`; `oac_ode` links `oac_crt` and `oac_musl` | the lap case (06-driven-case.md, fourth pass): `dWorldStep` at step 9635 gave a wheel body's `q` and `R` 1–4 ulp off acs.exe's (θ = \|ω\|·h/2 past the series' 1e-4); identical after |
 
+| `_cldClipPolyToPlane` (`ode/src/collision_trimesh_box.cpp`) | FUN_140387880 (0x1403879ab), its copy inlined into `_cldClipping` (0x1403883c5) | the edge–plane intersection `in0 − (in0 − in1)·d0/(d0 − d1)` → `in0 − ((in0 − in1)·d0)·r`, `r = 1.0f/(d0 − d1)` (1.0f at 0x1414196f0) | the lap case, step 25157 (op 10): a contact depth 7.45e-9 in acs.exe, −0 in ours; 76 of 76 box–curb cases identical after |
+| `dSolveLCP` (`ode/src/lcp.cpp`) | 0x14039283e; the N-set loop 0x140392a1a (unrolled by 4 to 0x140392b2e), its rest 0x140392bdf | `s = −w[i]/delta_w[i]` and `s2 = −w[k]/delta_w[k]` → `(−1.0f/delta_w)·w` (−1.0f at 0x1404abb9c). The C-set's `(lo − x)/delta_x`, `(hi − x)/delta_x` stay divisions | the lap case, steps 25150–25159 (op 2, n 50 with contacts): x 1–30 ulp off; identical after |
+| `_dLDLTRemove` (`ode/src/matrix.cpp`) | 0x14034c65b..0x14034c7ce | `t[i] = L[i]/d[i]`: with r ≥ 8 and t apart from L's row and d, the first r − r % 8 as `L·((rc + rc) − (rc·rc)·d)`, `rc = RCPPS(d)` (0x14034c6bc, 0x14034c6ea), the rest DIVSS. RCPPS is not IEEE: `oac_sse_rcpps` (src/core/src/sse_approx.cpp) gives the bottle's bits, measured over every float by tools/rcp_probe | the scan below; op 11 (100 random cases, n 1..64) identical to acs.exe's |
+
 ### Found, not changed yet
 
-* The box–trimesh collider (`collision_trimesh_box.cpp`,
-  `sTrimeshBoxColliderData::_cldClipping` 0x140387a40): on the lap case's
-  step 25157 (`captures/lap_case/collide3/c_25157_61.case`, op 10) acs.exe's
-  13th contact has depth 7.4505806e-09 where ours has −0. The depth loop
-  itself (0x140388700..0x14038875b: `(x·n0 + y·n1) + z·n2`, clamped to 0,
-  negated) is upstream's; the clipped points differ — the planes,
-  `_dSafeNormalize3`, `_cldClipPolyToPlane` (0x140387880) are still to be
-  read against the binary. All 74 other box–curb cases of steps
-  25140–25162 are identical.
-
-* `_dLDLTRemove` (0x14034c420): the loop `t[i] = L[i] / d[i]` is vectorised
-  with `RCPPS` and one Newton–Raphson step, `L · (2r − r·r·d)` (0x14034c6b0..
-  0x14034c708), 8 at a time; the tail divides with DIVSS. Not IEEE division.
-  Reached only when the LCP drops a row (bounded rows: contacts, limits) —
-  not in the cases measured so far. To port with the loop's exact split.
+(none open)
 
 ### Audited against the binary, same arithmetic as upstream
 
@@ -64,11 +54,17 @@ How they were found: every function on the path disassembled
 `dxStepIsland`'s calls), then scanned for DIVSS/SQRTSS counts against the
 source, packed arithmetic (MULPS/ADDPS/SUBPS: a vectorised loop, possibly
 reassociated), RCPPS/RSQRTPS (approximations). Not audited yet: stage 2c's
-`MultiplySub0_p81` (FUN_14034fa50), `_dFactorLDLT` and its helpers
-(FUN_140399190, FUN_140398fc0 — scalar, no packed arithmetic, order not
-read), `_dSolveL1T`, the 4-row blocks of `_dSolveL1`, `dSolveLCP`'s general
-path (`dLCP::*`), the colliders, and the order in which bodies and joints
-are created (it orders the LCP's rows, and so the factorisation's rounding).
+`MultiplySub0_p81` (FUN_14034fa50), the colliders other than box–trimesh
+and ray–trimesh, and the order in which bodies and joints are created (it
+orders the LCP's rows, and so the factorisation's rounding). Since
+2026-10-31 checked by running instead of reading: `_dSolveL1`, `_dSolveL1T`,
+`_dFactorLDLT`, `_dSolveLDLT`, `_dLDLTAddTL`, `_dLDLTRemove`, `_dDot` (op 11,
+700 random cases), `dSolveLCP` with contacts (op 2, the lap case), the
+box–trimesh collider (op 10). `dLCP::*` read in the disassembly: the
+vectorised loops (`pC_plusequals_s_times_qC`, `pN_plusequals_ANi`,
+`pN_plusequals_s_times_qN`, `solve1`'s `ell = Dell·d`) are element-wise,
+so exact; `transfer_*` divide as upstream (`dRecip`); `_dDot`'s 4-unrolled
+tail is dead code (the remainder after the pairs is 0 or 1).
 
 The first step after a respawn still differs (03-car-at-rest.md, eleventh
 pass) after all of the above: what is left is either in this list or on

@@ -19,6 +19,7 @@
 #include "oracle_case.h"
 #include "raycast_case.h"
 #include "collide_case.h"
+#include "kernel_case.h"
 
 #include <windows.h>
 
@@ -554,6 +555,19 @@ Blob runRaycastOp(Blob& in) {
 
 // Op 10: a box on a body against a track mesh with acs.exe's ODE (acs.pdb
 // publics).
+// Op 11: one of ODE's matrix kernels under dSolveLCP (acs.pdb publics).
+Blob runKernelOp(Blob& in) {
+    KernelApi api;
+    api.solveL1 = reinterpret_cast<decltype(api.solveL1)>(at(0x140390610));       // _dSolveL1
+    api.solveL1T = reinterpret_cast<decltype(api.solveL1T)>(at(0x140390fd0));     // _dSolveL1T
+    api.factorLDLT = reinterpret_cast<decltype(api.factorLDLT)>(at(kFactorLDLT)); // _dFactorLDLT
+    api.solveLDLT = reinterpret_cast<decltype(api.solveLDLT)>(at(kSolveLDLT));    // _dSolveLDLT
+    api.addTL = reinterpret_cast<decltype(api.addTL)>(at(0x14034bda0));           // _dLDLTAddTL
+    api.remove = reinterpret_cast<decltype(api.remove)>(at(0x14034c420));         // _dLDLTRemove
+    api.dot = reinterpret_cast<decltype(api.dot)>(at(0x140390530));               // _dDot
+    return runKernel(in, api);
+}
+
 Blob runCollideBoxOp(Blob& in) {
     reinterpret_cast<int (*)(unsigned)>(at(kInitODE2))(0);
     reinterpret_cast<int (*)(unsigned)>(at(0x140340b90))(~0u); // dAllocateODEDataForThread(dAllocateMaskAll)
@@ -654,6 +668,7 @@ int runOne(const char* casePath, const char* resultPath) {
     else if (in.op == kOpRaycast) out = runRaycastOp(in);
     else if (in.op == kOpCall) out = runCall(in);
     else if (in.op == kOpCollideBox) out = runCollideBoxOp(in);
+    else if (in.op == kOpKernel) out = runKernelOp(in);
     else {
         std::fprintf(stderr, "unknown op %u\n", in.op);
         return 1;

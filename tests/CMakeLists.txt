@@ -6,6 +6,7 @@ function(oac_test name)
 endfunction()
 
 oac_test(test_fp oac_core)
+oac_test(test_sse_approx oac_core)
 oac_test(test_kn5 oac_model)
 oac_test(test_ini oac_config)
 oac_test(test_curve oac_config)

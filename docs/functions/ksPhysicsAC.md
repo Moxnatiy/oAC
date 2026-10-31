@@ -1653,8 +1653,11 @@ Still open, in the order the comparison asks for them:
 * `DynamicWingController` (67 cars), `SlipStream`, `DRS`, the damage
   zones' levels (`Car::damageZoneLevel`);
 * the anti-roll bars' `DynamicController` (`ctrl_arb_*.ini`) and setup
-  items; heave springs; the tyre's normal rotation when `cosA <= 0.96`;
-  the wear curve; the surface's damping force on the body.
+  items; heave springs; the wear curve. (The tyre's normal rotation when
+  `cosA <= 0.96` and the surface's damping force on the body are ported
+  since 2026-10-31: the force is `((−damping)·v)·mass` through
+  `addForceAtLocalPos(f, 0)`, 0x140283fa0..0x140284059 —
+  docs/research/06-driven-case.md, fourth pass.)
 
 ## Not read yet (block B continues)
 

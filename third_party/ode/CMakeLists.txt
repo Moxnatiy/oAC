@@ -71,6 +71,8 @@ target_link_libraries(oac_ode PRIVATE oac_fp)
 # dSin, dCos, dAcos, dAtan2 are msvcr120's (include/ode/common.h): src/core's
 # oac_crt and third_party/musl.
 target_link_libraries(oac_ode PUBLIC oac_crt oac_musl)
+# _dLDLTRemove's RCPPS (ode/src/matrix.cpp): src/core's oac_sse.
+target_link_libraries(oac_ode PUBLIC oac_sse)
 if(APPLE)
   # ode/src/timer.cpp's macOS branch uses Microseconds() from CoreServices.
   target_link_libraries(oac_ode PUBLIC "-framework CoreServices")

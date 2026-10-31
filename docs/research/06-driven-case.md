@@ -105,20 +105,37 @@ respawn — a respawn keeps the tyres' heat, lap1 diverged at step 0 on
 | 16385 | tyre 0's load, camber (a curb) | the steep-hit branch of `Tyre::step` (cosA ≤ 0.96) was a stub: the normal is turned by `acosf(cosA) − acosf(0.96)` about `up × n` (createFromAxisAngle 0x140283d63, the row-vector product with the translation row 0x140283d6f..0x140283df4) | ported (tyre.cpp) |
 | 21287 | `wheelAngularSpeed[0]` under ABS | ABS (RATE_HZ 240 → every 2nd step) and TC (120 → every 3rd) tick on an accumulated time that the respawn keeps; ours ran 15000 steps before the respawn, the original packet + 300 (`updatePhysics` 0x140186ef0 counts its first 300 calls) | `rest_probe --respawn-steps <packet + 300>` |
 | 31597 (lap2) | `speedKmh` | a packet the logger never confirmed: the step's inputs unknown | two loggers at once, merged (`shm_log_merge`) |
-| **25159** (lap3) | `wheelSlip[3]` (a few ulp) | the car's box collider on a curb: one contact of the box–trimesh collider has depth 7.45e-9 in acs.exe's ODE, −0 in ours (op 10, step 25157) | **open**: `_cldClipping` against the binary |
+| 25159 (lap3) | `wheelSlip[3]` (a few ulp) | (a) the box–trimesh collider: `_cldClipPolyToPlane` (FUN_140387880, and its copy inlined into `_cldClipping`) divides once, `1/(d0 − d1)`, and multiplies — one contact's depth 7.45e-9 where ours was −0 (op 10, step 25157). (b) Not enough: `dSolveLCP` with the box's contacts (n 50, op 2 at steps 25150–25159) differed by 1–30 ulp in x | (a) ported (`collision_trimesh_box.cpp`); (b) next row |
+| 25159 (lap3) | the LCP's x, 1 ulp | `dSolveLCP` computes `s = −w[i]/δw[i]` and the N-set's `s2 = −w[k]/δw[k]` as `(−1.0f/δw)·w` (0x14039283e; 0x140392a1a.. unrolled by 4, 0x140392bdf); also `_dLDLTRemove`'s `t = L/d` is RCPPS + one Newton–Raphson step for its first r − r % 8 rows (0x14034c6bc) | ported (`lcp.cpp`, `matrix.cpp`; RCPPS as the bottle computes it: `core/sse_approx.h`, measured by `tools/rcp_probe`) |
+| 42766 | `velocity[0]` (1.6 mm/s) | tyre 0 on SAND (system/data/surfaces.ini: `DAMPING=0.1`; magione's own surfaces have 0): Tyre::step puts `addForceAtLocalPos(((−damping)·v)·mass, 0)` on the car body (0x140283fa0..0x140284059) — it was a stub in ours | ported (tyre.cpp; `Tyre` gets the car body) |
+| **44975** | `speedKmh` | packets 62127, 62128 lost by both loggers, the steer changing every step there (0.0916 → 0.1005): the two steps' inputs are unknown — **the measurement's end, not the physics'** | a lossless logger (open) |
 
-lap3 is bit-exact for **25 159 steps (75.5 s)**: the respawn, rest, the pit
+lap3 is bit-exact for **44 975 steps (135 s)**: the respawn, rest, the pit
 lane on the auto shifter, the lap line with throttle, braking with ABS and
-TC, curbs, two spins. Two loggers still lose packets that only live while
-the physics catches up (`WAS LATE, HAD TO LOOP`): 5 at packets
-62127–62337 (step ≈ 45 000) — past the open divergence.
+TC, curbs and the car's box colliders on them, two spins, grass and sand.
+Two loggers still lose packets that only live while the physics catches up
+(`WAS LATE, HAD TO LOOP`): 5 at packets 62127–62337, the first two of them
+end the comparison.
+
+Instruments added for it: `rest_probe --lcp-steps <from> <to>` (with
+`--lcp-case <prefix>`: every LCP of those steps as an op-2 case); **op 11**
+(`tools/ode_oracle/kernel_case.h`: one of ODE's matrix kernels —
+`_dSolveL1`, `_dSolveL1T`, `_dFactorLDLT`, `_dSolveLDLT`, `_dLDLTAddTL`,
+`_dLDLTRemove`, `_dDot` — on a case; `ode_oracle_cmp --gen-kernels <dir> <n>`
+writes n cases on random positive definite systems of n 1..64): 700 cases,
+all seven kernels identical to acs.exe's; **`tools/rcp_probe`**:
+`rcp_probe.exe` runs RCPPS and RSQRTPS on every float in the bottle,
+`rcp_table.py` checks that the result depends on sign, exponent and the top
+12 mantissa bits only (every entry; under Rosetta 2 `rcp(1.0)` is
+0x3f7ff800) and writes `src/core/src/sse_approx_tables.inc`.
 
 New instruments: `PhysicsCore::collideHook` + `rest_probe --collide-case
 <prefix> <from> <to>` + op 10 (`tools/ode_oracle/collide_case.h`: a box on
 a body against the mesh's nearby triangles through acs.exe's `dCollide`);
-`TrackSurfaces::meshData`. **The oracle's world snapshot has no contact
-joints**: a batch case on a step with a box contact crashes (op 9's world
-rebuild) — to add before the batch can cover collisions.
+`TrackSurfaces::meshData`: 76 of 76 box–curb cases of steps 25140–25162
+identical after the clipping fix. **The oracle's world snapshot has no
+contact joints**: a batch case on a step with a box contact crashes (op 9's
+world rebuild) — to add before the batch can cover collisions.
 
 Not ported, seen on the way: `SpeedLimiter::step` (0x1402bb910: on a
 `isPitlane` surface, above 80 km/h `acEngine.electronicOverride = 0`, above

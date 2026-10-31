@@ -12,6 +12,7 @@
 #include "core/math.h"
 #include "physics/curve_reader.h"
 #include "physics/engine.h"
+#include "physics/rigid_body.h"
 #include "physics/suspension.h"
 #include "physics/track_surfaces.h"
 #include "physics/tyre_thermal.h"
@@ -115,9 +116,11 @@ public:
     // initCompounds — every compound of the wheel's section — then
     // setCompound(0) and reset. `carSpeed` is the car's Car::getSpeed
     // (valueCache.speed); null builds the tyre without a car (the thermal
-    // model's no-car branch).
+    // model's no-car branch). `carBody` is Tyre::car->body (+0x640, +0x118):
+    // the surface damping's force goes on it; null without a car.
     Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& tyresIni, int index, bool driven,
-         const PhysicsEngine& physics, const CurveReader& curves, const float* carSpeed = nullptr);
+         const PhysicsEngine& physics, const CurveReader& curves, const float* carSpeed = nullptr,
+         RigidBody* carBody = nullptr);
 
     void step(float dt);   // 0x140283800
     void reset();          // 0x140283380
@@ -216,6 +219,7 @@ private:
     TyreThermalModel thermal_;
     const PhysicsEngine* physics_ = nullptr; // Tyre::car->ksPhysics
     const float* carSpeed_ = nullptr;        // Car::getSpeed; null without a car
+    RigidBody* carBody_ = nullptr;           // Tyre::car->body; null without a car
     // TyreData's thermal keys of the current compound.
     float thermalFrictionK_ = 0, thermalRollingK_ = 0, thermalRollingSurfaceK_ = 0;
     float thermalInput_ = 0.0f;              // TyreStatus::thermalInput (+0x48)

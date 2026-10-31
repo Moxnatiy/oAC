@@ -4,4 +4,8 @@ target_include_directories(oac_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/includ
 # for the functions where msvcr120 differs from musl.
 add_library(oac_crt STATIC src/msvcrt_math.cpp)
 target_link_libraries(oac_crt PRIVATE oac_flags oac_fp oac_musl)
-target_link_libraries(oac_core INTERFACE oac_flags oac_fp oac_crt oac_musl)
+# core/sse_approx.h: RCPPS and RSQRTPS as the bottle computes them.
+add_library(oac_sse STATIC src/sse_approx.cpp)
+target_include_directories(oac_sse PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(oac_sse PRIVATE oac_flags oac_fp)
+target_link_libraries(oac_core INTERFACE oac_flags oac_fp oac_crt oac_musl oac_sse)

@@ -10,16 +10,21 @@
 #include "oracle_case.h"
 #include "raycast_case.h"
 #include "collide_case.h"
+#include "kernel_case.h"
 
 #include <ode/ode.h>
 
-// ODE's internals: dSolveLCP and the stepper's memory arena.
+// ODE's internals: dSolveLCP and the stepper's memory arena, the matrix
+// kernels.
 #include "lcp.h"
+#include "matrix.h"
 #include "util.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <random>
 
 using namespace oac::oracle;
 
@@ -88,9 +93,86 @@ Blob runLcp(const Blob& in) {
     return out;
 }
 
+KernelApi oursKernels() {
+    KernelApi api;
+    api.solveL1 = _dSolveL1;
+    api.solveL1T = _dSolveL1T;
+    api.factorLDLT = _dFactorLDLT;
+    api.solveLDLT = _dSolveLDLT;
+    api.addTL = _dLDLTAddTL;
+    api.remove = _dLDLTRemove;
+    api.dot = _dDot;
+    return api;
+}
+
+// --gen-kernels <dir> <count>: op-11 cases on random symmetric positive
+// definite systems of n 1..64 (a fixed seed, so the set is the same each
+// time), every kernel in turn; L and d are our factorisation of the matrix
+// (the kernels' inputs, whichever side made them).
+int generateKernelCases(const char* dir, int count) {
+    std::mt19937 rng(20261031);
+    std::uniform_real_distribution<float> u(-1.0f, 1.0f);
+    for (int c = 0; c < count; ++c) {
+        const int kernel = c % 7;
+        const int n = 1 + static_cast<int>(rng() % 64);
+        const int extra = kernel == kLDLTRemove ? static_cast<int>(rng() % 8) : 0;
+        const int n1 = n + extra, nskip = dPAD(n1);
+        // A = M M^T + n1 I: symmetric positive definite.
+        std::vector<float> M(static_cast<std::size_t>(n1 * n1)), A(static_cast<std::size_t>(n1 * nskip), 0.0f);
+        for (float& x : M) x = u(rng);
+        for (int i = 0; i < n1; ++i)
+            for (int j = 0; j < n1; ++j) {
+                float s = i == j ? static_cast<float>(n1) : 0.0f;
+                for (int k = 0; k < n1; ++k) s += M[static_cast<std::size_t>(i * n1 + k)] * M[static_cast<std::size_t>(j * n1 + k)];
+                A[static_cast<std::size_t>(i * nskip + j)] = s;
+            }
+        // p: n distinct rows of the n1 (identity when n1 == n).
+        std::vector<std::int32_t> p(static_cast<std::size_t>(n1));
+        for (int i = 0; i < n1; ++i) p[static_cast<std::size_t>(i)] = i;
+        if (extra) std::shuffle(p.begin(), p.end(), rng);
+        p.resize(static_cast<std::size_t>(n));
+        // L, d: our factorisation of A(p, p).
+        std::vector<float> L(static_cast<std::size_t>(n * nskip), 0.0f), d(static_cast<std::size_t>(n), 0.0f);
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+                L[static_cast<std::size_t>(i * nskip + j)] = A[static_cast<std::size_t>(p[i] * nskip + p[j])];
+        _dFactorLDLT(L.data(), d.data(), n, nskip);
+        std::vector<float> b(static_cast<std::size_t>(n));
+        for (float& x : b) x = u(rng) * (kernel == kLDLTAddTL ? 0.01f : 1.0f);
+        const std::int32_t q[4] = {n, nskip, static_cast<std::int32_t>(rng() % static_cast<unsigned>(n)), n1};
+        Blob blob;
+        blob.op = kOpKernel;
+        Array first;
+        switch (kernel) {
+        case kFactorLDLT_: {
+            std::vector<float> a(static_cast<std::size_t>(n * nskip), 0.0f);
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < n; ++j) a[static_cast<std::size_t>(i * nskip + j)] = A[static_cast<std::size_t>(i * nskip + j)];
+            first = Array::f32(a.data(), a.size());
+            std::fill(d.begin(), d.end(), 0.0f);
+            break;
+        }
+        case kLDLTRemove: first = Array::f32(A.data(), A.size()); break;
+        case kDot: first = Array::f32(M.data(), static_cast<std::size_t>(n)); break;
+        default: first = Array::f32(L.data(), L.size()); break;
+        }
+        blob.arrays = {Array::scalar(kernel), Array::i32(q, 4), first, Array::f32(d.data(), d.size()), Array::f32(b.data(), b.size()),
+                       Array::i32(p.data(), p.size()), Array::f32(L.data(), L.size())};
+        char path[1024];
+        std::snprintf(path, sizeof path, "%s/k_%04d.case", dir, c);
+        if (!writeBlob(path, blob)) {
+            std::fprintf(stderr, "cannot write %s\n", path);
+            return 1;
+        }
+    }
+    std::printf("%d kernel cases -> %s\n", count, dir);
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 4 && std::strcmp(argv[1], "--gen-kernels") == 0) return generateKernelCases(argv[2], std::atoi(argv[3]));
     if (argc != 3 && argc != 4) {
         std::fprintf(stderr, "usage: ode_oracle_cmp <case> <oracle result> [<ours> for op 3]\n");
         return 2;
@@ -206,6 +288,12 @@ int main(int argc, char** argv) {
         diff += compare("contact count", ours.arrays[0], theirs.arrays.at(0));
         diff += compare("contacts pos normal depth", ours.arrays[1], theirs.arrays.at(1));
         std::printf("box-mesh collide: %s\n", diff ? "differs" : "identical bit for bit");
+    } else if (in.op == kOpKernel) {
+        const Blob ours = runKernel(in, oursKernels());
+        const char* names[] = {"L/A after", "d after", "b after", "result", "L after"};
+        static const char* kernels[] = {"_dSolveL1", "_dSolveL1T", "_dFactorLDLT", "_dSolveLDLT", "_dLDLTAddTL", "_dLDLTRemove", "_dDot"};
+        for (std::size_t a = 0; a < ours.arrays.size(); ++a) diff += compare(names[a], ours.arrays[a], theirs.arrays.at(a));
+        std::printf("%s n %d: %s\n", kernels[in.arrays[0].value()], in.arrays[1].raw[0], diff ? "differs" : "identical bit for bit");
     } else if (in.op == kOpSctm) {
         Blob ours;
         if (argc < 4 || !readBlob(argv[3], ours) || ours.arrays.empty()) {

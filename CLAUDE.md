@@ -299,7 +299,12 @@ the last bit outward, so:
   0.15915507152579872, not 1/2π. `tools/literal_check.py` finds the misses;
 * MSVC also **vectorised some loops** (`_dSolveL1`'s remainder rows: a
   reassociated sum; `_dLDLTRemove`: division by `RCPPS` + Newton–Raphson).
-  Scan each function for packed arithmetic, not only for divisions;
+  Scan each function for packed arithmetic, not only for divisions.
+  `RCPPS`/`RSQRTPS` are the CPU's own tables, not IEEE: ours are the
+  bottle's, measured over every float (`core/sse_approx.h`, tools/rcp_probe).
+  A division can also become a reciprocal times something
+  (`−w/δw` → `(−1/δw)·w` in `dSolveLCP`): count DIVSS against the source
+  *and* look at what each one divides;
 * the CRT's transcendental functions (`sinf`, `cosf`, `powf`, `expf`,
   `atan2f`…) are not bit-identical between MSVC and Apple's libm. acs.exe takes
   the CRT from **`MSVCR120.dll`** (imported, not linked statically —
@@ -457,7 +462,9 @@ never for control flow.
 | `tools/ac_key` — `ac_key.exe <vk>` (Windows, `build.sh`) | one key press posted to acs.exe's window in the bottle; `0x77` (F8) is the game's own screenshot (`Sim::onKeyDown` → `ScreenCapturer::takeScreen`) into `Documents/Assetto Corsa/screens` — the frame capture of the original | **works** (docs/research/04-benchmark.md) |
 | `tools/ac_drive` — `ac_drive.exe <fast_lane.ai> <s> [--pit <pit_lane.ai>] [--flip]` (Windows, `build.sh`) | a bot that drives the original along a track's AI line with the keyboard (SendInput), reading the pages; `drive_case.sh` runs it for a `.drive` script | **works**: a lap of magione from the pit box (06-driven-case.md, fourth pass) |
 | `shm_log_merge <a> <b> <out>` (C++) | two ac_shm_log captures of one run merged by packetId (drive_case.sh runs two loggers) | works: packets lost by both only during the physics' catch-up |
-| `rest_probe --respawn-steps N`, `--collide-case <prefix> <from> <to>` + `ode_oracle` op 10 | the steps before the respawn as the original's count (respawn packet + 300: ABS/TC tick phase); a car box collider against the track through acs.exe's `dCollide` | works: found the box–curb contact difference (open) |
+| `rest_probe --respawn-steps N`, `--collide-case <prefix> <from> <to>` + `ode_oracle` op 10 | the steps before the respawn as the original's count (respawn packet + 300: ABS/TC tick phase); a car box collider against the track through acs.exe's `dCollide` | works: found `_cldClipPolyToPlane`'s reciprocal; 76/76 box–curb cases identical |
+| `rest_probe --lcp-case <prefix> --lcp-steps <from> <to>` (op 2); `ode_oracle` op 11 + `ode_oracle_cmp --gen-kernels <dir> <n>` | every LCP of those steps as a case; ODE's matrix kernels (`_dSolveL1`, `_dSolveL1T`, `_dFactorLDLT`, `_dSolveLDLT`, `_dLDLTAddTL`, `_dLDLTRemove`, `_dDot`) against acs.exe's on random positive definite systems | works: found `dSolveLCP`'s `(−1/δw)·w`; 700/700 kernel cases identical |
+| `tools/rcp_probe` — `rcp_probe.exe` (Windows, `build.sh`) + `rcp_table.py` | RCPPS and RSQRTPS on every float as the bottle (Rosetta 2) computes them; the script checks the model (sign, exponent, top 12 mantissa bits) on every entry and writes `src/core/src/sse_approx_tables.inc` for `core/sse_approx.h` | works: the model holds on all inputs |
 | `tools/ac_input/bench_capture.sh <out> [s]` + `tools/bench_track.py` | one run of the original's benchmark with the pages logged (race.ini switched and put back, acs.exe started and closed); the graphics page's track per record | works: in the benchmark the physics page is never written and `carCoordinates` stays 0 (04-benchmark.md) |
 | `tools/ac_command.py` | the original's own remote control (UDP 9666, `UDPCommandListener`): `pit` puts car 0 back on its spot, `restart` restarts the session — repeated starts and landings without relaunching | **works**: a respawn lands inside the page (03-car-at-rest.md, eighth pass) |
 | `shm_log_info`, `telemetry_diff` (C++) | a log's rate and gaps; two logs → the first diverging channel and step, `--summary` per channel, `--offset N` (A's packet N against B's step 0: the original's respawn against `rest_probe --respawn`), `--steps M`, `--tolerate-stale` (A's torn reads: an element equal to the previous step in both logs counts as equal, counted), `--drop-a p1,p2`; `shm_log_info --stats f --dump n --packet k`: a field's values from packet k | works |
