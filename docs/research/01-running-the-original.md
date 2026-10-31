@@ -114,6 +114,43 @@ Missing pieces it reported, not yet looked at: `system/locales/.ini` (empty loca
 `apps/python/acnotify/acnotify.py not found`, `GEAR COULD NOT FIND GEAR_1..`,
 `WARNING: TRACK :: NO POSITION DATA FOUND`, `flames.ini not found`.
 
+## Capturing the loading screen (2026-10-31)
+
+F8 (`ac_key`) needs the Sim, which does not exist while the splash screen
+shows (docs/functions/acs.md, "The program's entry"). Tried:
+
+* **GDI from inside the bottle** (a tool that `BitBlt`s the screen DC over
+  acs.exe's client rect, every 0.4 s): every frame is black — Wine's GDI does
+  not see the D3D11 swap chain's contents on macOS. The tool was removed.
+* **macOS `screencapture`** (`tools/ac_input/splash_capture.sh`): fails with
+  `could not create image from display` — the process running it has no
+  Screen Recording permission. With the permission granted, the script takes
+  the frames.
+* The computer-use tools capture only macOS applications with a bundle; the
+  Wine window is not one.
+
+**Captured** after Screen Recording was granted to Terminal.app (the script
+run from there): `captures/splash_orig/frame_*.png`, 3024×1964 — the
+1512×982 back buffer doubled by macOS, in the display's profile (Display
+P3). Frame 17 is `Loading Car 1: Lotus Elise SC`.
+
+Compared with ours (`openasetto --splash-screenshot`, `tools/frame_diff.py`,
+which converts the capture to sRGB and halves it with a box filter):
+
+* the background (26, 26, 26), every quad's position and size, both images
+  (AC logo ≤ 1/255, Lotus logo ≤ 4/255 — the doubling's filtering) — equal;
+* the version line read `AA: OFF` in the original while video.ini has
+  AASAMPLES=2: GraphicsManager's safe mode writes kgl's aaSamples 1 back
+  (docs/functions/acs.md) — ported;
+* the text is Segoe UI from `content/fonts` (kglCreateFont's own
+  collection, docs/functions/acs.md) — ported; what is left: lines 1 px
+  lower and 0–3 px narrower than the original's. The rasteriser differs
+  (FreeType through SDL_ttf here; DirectWrite through FW1FontWrapper under
+  Wine there) — not chased: no Kunos code is involved.
+
+0.27 % of the pixels differ by more than 8/255, all of them glyph edges and
+the screen-recording indicator in the top right corner of the capture.
+
 ## Open
 
 * The launcher's UI needs .NET Framework 4.x in the bottle (wine-mono fails, above).

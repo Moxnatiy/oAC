@@ -1,0 +1,85 @@
+#pragma once
+
+// Screen-space drawing: coloured and textured quads, and strings, in a
+// virtual screen of the caller's size (the original's video settings width
+// × height) stretched over the swapchain. What the original does with them
+// is GLRenderer::quad / Font::blitString (KunosSim; FW1FontWrapper over
+// DirectWrite for the text) — their shaders and blend state are not read:
+// this modulates the texture by the colour and blends straight alpha
+// (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), which is not measured against a capture.
+
+#include "gfx/device.h"
+
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace oac::gfx {
+
+enum class Align { Left, Center, Right };
+
+class Screen2D {
+public:
+    ~Screen2D();
+    // `fontFile`: a TrueType file for the text; empty = no text drawn.
+    bool init(Device& device, const std::filesystem::path& fontFile, std::string* error);
+
+    // A PNG as a texture (SDL_LoadPNG); -1 when it cannot be read. Its size in pixels.
+    int loadPng(const std::filesystem::path& file, int& width, int& height);
+
+    // The frame: draws are recorded, then end() renders them in order over
+    // what the frame already holds (clear = false) or over black.
+    void begin(float screenWidth, float screenHeight);
+    void quad(float x, float y, float w, float h, int texture, float r, float g, float b, float a);
+    // `size` in pixels of the virtual screen (the em size). (x, y) is the
+    // top of the line at the alignment point.
+    void text(const std::string& utf8, float x, float y, float size, Align align, float r, float g, float b, float a);
+    void end(const Frame& frame, bool clear);
+
+private:
+    struct Texture {
+        SDL_GPUTexture* texture = nullptr;
+        int width = 0, height = 0;
+    };
+    struct Draw {
+        float x0, y0, x1, y1;
+        float r, g, b, a;
+        SDL_GPUTexture* texture; // nullptr = untextured
+    };
+    struct TextKey {
+        std::string text;
+        int size100; // size · 100, rounded
+        bool operator<(const TextKey& o) const { return size100 != o.size100 ? size100 < o.size100 : text < o.text; }
+    };
+    struct CachedText {
+        Texture texture;
+        int lastFrame = 0;
+    };
+
+    SDL_GPUTexture* upload(const void* rgba, int width, int height);
+    void* fontFor(float size);
+
+    SDL_GPUDevice* gpu_ = nullptr;
+    SDL_GPUGraphicsPipeline* pipeline_ = nullptr;
+    SDL_GPUSampler* sampler_ = nullptr;
+    SDL_GPUTexture* white_ = nullptr;
+    std::vector<Texture> textures_;
+    std::filesystem::path fontFile_;
+    std::map<int, void*> fonts_; // size · 100 → TTF_Font*
+    std::map<TextKey, CachedText> textCache_;
+    int frameNumber_ = 0;
+    float screenWidth_ = 1, screenHeight_ = 1;
+    std::vector<Draw> draws_;
+};
+
+// kglCreateFont (acs.exe 0x1400198b0) asks FW1FontWrapper for `family` at
+// weight 400 (700 when bold), normal style, from `acFontCollection` — the
+// DirectWrite collection CCollectionLoader (0x140017de0) builds from
+// content/fonts/*.ttf. This finds that file in `fontsDir` by the fonts' own
+// family name, weight and style; empty when none matches. DirectWrite's
+// fallback when nothing matches is not ported.
+std::filesystem::path findFont(const std::filesystem::path& fontsDir, const std::string& family, bool bold);
+
+} // namespace oac::gfx

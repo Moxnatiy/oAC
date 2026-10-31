@@ -2,6 +2,15 @@
 
 namespace oac::gfx {
 
+bool desktopSize(int& width, int& height) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) return false;
+    const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+    if (mode == nullptr) return false;
+    width = mode->w;
+    height = mode->h;
+    return true;
+}
+
 Device::~Device() {
     if (gpu_ != nullptr && depth_ != nullptr) SDL_ReleaseGPUTexture(gpu_, depth_);
     if (gpu_ != nullptr) {
@@ -21,8 +30,9 @@ std::unique_ptr<Device> Device::create(const WindowDesc& desc, std::string* erro
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) return fail("SDL_Init");
 
     auto device = std::unique_ptr<Device>(new Device());
-    SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_WindowFlags flags = desc.highPixelDensity ? SDL_WINDOW_HIGH_PIXEL_DENSITY : 0;
     if (desc.resizable) flags |= SDL_WINDOW_RESIZABLE;
+    if (desc.fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
     device->window_ = SDL_CreateWindow(desc.title.c_str(), desc.width, desc.height, flags);
     if (device->window_ == nullptr) return fail("SDL_CreateWindow");
 

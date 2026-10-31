@@ -1,0 +1,55 @@
+#pragma once
+
+// What `new Sim` loads that ours can draw today: the track's kn5 files and
+// the cars' kn5 files, flattened for the debug geometry view (not the
+// original's renderer; no physics yet). It runs inside SplashScreen's
+// postRender, as Sim::Sim does (docs/functions/acs.md), and reports the
+// splash messages the original sets on the way: TrackAvatar's `loading
+// track <track>` and CarAvatar::initCommon's `Loading Car <n>: <name>`.
+
+#include "benchmark.h"
+#include "gfx/debug_view.h"
+#include "model/kn5_flatten.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace oac::app {
+
+// One LOD of a replay car, split into the parts drawn apart.
+struct LodGeometry {
+    gfx::DrawItem parts[5]; // body, COCKPIT_HR, COCKPIT_LR, STEER_HR, STEER_LR
+    core::mat44f steerHR;   // STEER_HR's world in the car's frame
+    bool hasSteerHR = false;
+};
+
+struct SessionView {
+    model::FlatGeometry geometry;
+    model::FlattenStats stats;
+    std::uint32_t trackIndexCount = 0;
+    core::mat44f spawn;
+    bool haveSpawn = false;
+    std::vector<std::vector<LodGeometry>> modelLods; // bench->models × LODs
+};
+
+struct SessionRequest {
+    std::filesystem::path root;
+    std::string track, layout, car;            // car: the offline session's [RACE] MODEL
+    const BenchmarkView* bench = nullptr;      // set: the replay's cars instead of `car`
+    std::set<std::int32_t> dlcKeys;
+    std::function<void(const std::string&)> splashMessage;
+};
+
+// nullopt after printing the error (the original would stop at a critical error).
+std::optional<SessionView> loadSessionView(const SessionRequest& request);
+
+// CarAvatar's guiName (CarAvatar::initCommon 0x1400d56e0): the folder name,
+// replaced by data/car.ini [INFO] SCREEN_NAME when [INFO] exists.
+std::string carGuiName(const std::filesystem::path& root, const std::string& car, const std::set<std::int32_t>& dlcKeys);
+
+} // namespace oac::app

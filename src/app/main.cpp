@@ -1,21 +1,32 @@
-// openasetto: the entry point. Arguments, loading the session, the frame loop.
+// openasetto: the entry point — wWinMain's order (acs.exe 0x1400c29c0,
+// docs/functions/acs.md "The program's entry"), Game::run's frame loop, the
+// splash screen while the session loads.
 //
-// What runs today: the session from race.ini (TRACK, MODEL), the track's kn5
-// files from its models.ini, the car's main kn5, all through the engine's own
-// readers; drawn by the debug geometry view (gfx/debug_view.h — not the
-// original's renderer). No physics yet.
+// What the session is today: the track's and the car's kn5 files through the
+// engine's own readers, drawn by the debug geometry view (gfx/debug_view.h —
+// not the original's renderer). No physics in the window yet.
 //
 //   openasetto [--root <install>] [--race-ini <race.ini>]
-//              [--top] [--screenshot <out.bmp> [--frames N]]
+//              [--top] [--screenshot <out.bmp> [--frames N]] [--splash-screenshot <out.bmp>]
+//              [--benchmark <acr> [--replay-frame k] [--onboard-ini <ini>]]
+//              [--size W H]
 //
 // Controls: mouse looks, W/A/S/D move, Q/E down/up, Shift faster, Esc quits.
+// Everything printed goes to the terminal and to
+// Documents/Assetto Corsa/logs/openasetto_log.txt (app/debug_log.h).
 
 #include "benchmark.h"
+#include "car_hints.h"
 #include "config/ini.h"
+#include "debug_log.h"
+#include "documents.h"
 #include "gfx/debug_view.h"
 #include "gfx/device.h"
-#include "model/kn5.h"
-#include "model/kn5_flatten.h"
+#include "gfx/screen2d.h"
+#include "race_ini_check.h"
+#include "session_view.h"
+#include "splash_screen.h"
+#include "video_settings.h"
 #include "vfs/dlc.h"
 
 #include <algorithm>
@@ -25,9 +36,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -38,10 +47,13 @@ namespace {
 
 struct Options {
     fs::path root = "Game Files";
-    fs::path raceIni;
+    fs::path raceIni; // default: the documents folder's cfg/race.ini
     bool top = false;
     std::string screenshot;
     int frames = 3;
+    // --splash-screenshot <bmp>: each splash redraw during the load is saved
+    // there, so the file ends as the last loading frame.
+    std::string splashScreenshot;
     // --benchmark <acr> --replay-frame k: a replay played from frame k, seen
     // from the cockpit camera of its car 0 (docs/research/04-benchmark.md);
     // with --screenshot, frame k itself;
@@ -49,43 +61,47 @@ struct Options {
     fs::path benchmark;
     int replayFrame = 0;
     fs::path onboardIni;
-    int width = 1600, height = 900;
+    int width = 0, height = 0; // --size; 0 = the video settings'
 };
 
-std::optional<model::Kn5File> loadKn5(const fs::path& path, const std::set<std::int32_t>& dlcKeys) {
-    // KN5IO::load prints this line for every model (log.txt).
-    std::printf("LOADING MODEL %s\n", path.string().c_str());
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        std::printf("ERROR: cannot open %s\n", path.string().c_str());
-        return std::nullopt;
-    }
-    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
-    auto result = model::parseKn5(bytes);
-    if (!result.file) {
-        std::printf("ERROR: %s: %s\n", path.string().c_str(), result.error.c_str());
-        return std::nullopt;
-    }
-    std::printf("VERSION=%d\n", result.file->version);
-    // KN5IO::load returns no model for a non-zero key not registered by
-    // SteamInit (KN5IO::addDLCKey); registered = installed per the manifest.
-    if (result.file->dlcKey && *result.file->dlcKey != 0 && dlcKeys.count(*result.file->dlcKey) == 0) {
-        std::printf("ERROR: %s needs DLC key %d, which is not registered (DLC not installed)\n", path.string().c_str(),
-                    *result.file->dlcKey);
-        return std::nullopt;
-    }
-    return std::move(result.file);
+double nowMS() {
+    using namespace std::chrono;
+    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
 
-bool isZero(const std::optional<core::vec3f>& v) { return !v || (v->x == 0 && v->y == 0 && v->z == 0); }
+// changelog.txt's first line (wWinMain, SplashScreen's ctor); nullopt
+// without the file.
+std::optional<std::string> changelogFirstLine(const fs::path& root) {
+    std::ifstream in(root / "changelog.txt");
+    if (!in) return std::nullopt;
+    std::string line;
+    std::getline(in, line);
+    if (!line.empty() && line.back() == '\r') line.pop_back(); // wifstream text mode drops the CR
+    return line;
+}
+
+// checkRedirect (0x1400c1430): redirect.ini [REDIRECT] PATH →
+// SetCurrentDirectoryW; ours moves the install root instead of the process.
+void checkRedirect(fs::path& root) {
+    const auto ini = config::Ini::load((root / "redirect.ini").string());
+    if (!ini) return;
+    const std::string path = ini->getString("REDIRECT", "PATH");
+    root = fs::path(path);
+}
+
+// A verbose INIReader::getInt (0x140235c70): a non-empty value is printed
+// as "[SECTION] KEY: value"; an empty one is 0, silently.
+int verboseInt(const config::Ini& ini, const char* section, const char* key) {
+    const auto v = ini.getInt(section, key);
+    if (!v) return 0;
+    std::printf("[%s] %s: %d\n", section, key, *v);
+    return *v;
+}
 
 } // namespace
 
 int main(int argc, char** argv) {
     Options opt;
-    if (const char* home = std::getenv("HOME")) {
-        opt.raceIni = fs::path(home) / "Documents" / "Assetto Corsa" / "cfg" / "race.ini";
-    }
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--root" && i + 1 < argc) opt.root = argv[++i];
@@ -93,37 +109,72 @@ int main(int argc, char** argv) {
         else if (a == "--top") opt.top = true;
         else if (a == "--screenshot" && i + 1 < argc) opt.screenshot = argv[++i];
         else if (a == "--frames" && i + 1 < argc) opt.frames = std::atoi(argv[++i]);
+        else if (a == "--splash-screenshot" && i + 1 < argc) opt.splashScreenshot = argv[++i];
         else if (a == "--benchmark" && i + 1 < argc) opt.benchmark = argv[++i];
         else if (a == "--replay-frame" && i + 1 < argc) opt.replayFrame = std::atoi(argv[++i]);
         else if (a == "--onboard-ini" && i + 1 < argc) opt.onboardIni = argv[++i];
         else if (a == "--size" && i + 2 < argc) {
             opt.width = std::atoi(argv[++i]);
             opt.height = std::atoi(argv[++i]);
+        } else if (a == "-request" || a == "-video_modes" || a == "-test" || a == "-get_car_range" ||
+                   a == "-get_car_bestlap" || a == "-autodrive" || a == "-online") {
+            // wWinMain's own switches (0x1400c29c0): each a tool mode, or the
+            // multiplayer for -online — not ported.
+            std::fprintf(stderr, "ERROR: %s is not ported\n", a.c_str());
+            return 2;
         } else {
             std::fprintf(stderr, "unknown argument: %s\n", a.c_str());
             return 2;
         }
     }
 
-    // SteamInit's DLC registration, from the Steam client's manifest.
+    // 3. DebugLog: from here every printf goes to the log too.
+    const app::DebugLog debugLog(opt.root);
+    // 4. CrashGuard: the original installs its fault handler when acs.pdb
+    // exists and prints "Installing CrashGuard Fault Handler"; ours has none.
+    // 5. checkRedirect.
+    checkRedirect(opt.root);
+
+    // 7. SteamInit's DLC registration, from the Steam client's manifest.
     const auto dlcKeys = vfs::installedDlcKeys(vfs::appManifestFor(opt.root));
     std::printf("DLC keys registered: %zu of %zu\n", dlcKeys.size(), vfs::dlcTable().size());
 
+    // 8. The version, from changelog.txt.
+    const auto changelog = changelogFirstLine(opt.root);
+    if (changelog) {
+        std::printf("LOADING AC VERSION : %s ", changelog->c_str());
+        std::printf("(x64)\n");
+    }
+
+    // 9. loadVideoSettings.
+    const fs::path documents = app::documentsBase(opt.root);
+    app::VideoSettings video = app::loadVideoSettings((documents / "cfg" / "video.ini").string());
+
+    // 10. checkRaceINI (the benchmark plays a replay: no race.ini session).
+    if (opt.raceIni.empty()) opt.raceIni = documents / "cfg" / "race.ini";
     std::string track, layout, car;
     std::optional<app::BenchmarkView> bench;
     if (!opt.benchmark.empty()) {
         std::string error;
         bench = app::loadBenchmarkView(opt.root, opt.benchmark, opt.onboardIni, dlcKeys, &error);
         if (!bench) {
-            std::fprintf(stderr, "ERROR: %s\n", error.c_str());
+            std::printf("ERROR: %s\n", error.c_str());
             return 1;
         }
         track = bench->replay.track;
         layout = bench->replay.trackLayout;
     } else {
         const auto race = config::Ini::load(opt.raceIni.string());
-        if (!race) {
-            std::fprintf(stderr, "ERROR: cannot open %s\n", opt.raceIni.string().c_str());
+        std::string error;
+        // A race.ini that does not open: what checkRaceINI returns then is
+        // not read; ours stops with RaceManager::loadSessions' message.
+        bool ok = false;
+        if (!race) error = "race.ini not found";
+        else ok = app::checkRaceIni(opt.root, *race, dlcKeys, error);
+        if (!ok) {
+            std::printf("ERROR: %s\n", error.c_str());
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ERROR", error.c_str(), nullptr);
+            std::printf("CLEAN EXIT\n");
             return 1;
         }
         track = race->getString("RACE", "TRACK");
@@ -131,215 +182,284 @@ int main(int argc, char** argv) {
         car = race->getString("RACE", "MODEL");
     }
     std::printf("SESSION: track '%s' layout '%s' car '%s'\n", track.c_str(), layout.c_str(), car.c_str());
-    if (!layout.empty()) {
-        std::fprintf(stderr, "ERROR: track layouts are not supported yet (which models ini a layout uses is not reversed)\n");
-        return 1;
-    }
+    // 11. initLocalization writes Documents/Assetto Corsa/dblocales and sets
+    // the locale (acLocaleSaveTemplate / acLocaleSaveDefault not read): not ported.
 
-    model::FlatGeometry geometry;
-    model::FlattenStats stats;
-    core::mat44f spawn;
-    bool haveSpawn = false;
-
-    // The track: every [MODEL_n] FILE of content/tracks/<track>/models.ini.
-    const fs::path trackDir = opt.root / "content" / "tracks" / track;
-    const auto models = config::Ini::load((trackDir / "models.ini").string());
-    if (!models) {
-        std::fprintf(stderr, "ERROR: no models.ini in %s\n", trackDir.string().c_str());
-        return 1;
+    // 12. Game::Game: the window. A WIDTH/HEIGHT of 0 (missing keys) falls
+    // back to the desktop resolution, windowed — the original's log.txt
+    // ("trying safe mode with desktop res", the swap chain "Windowed: 1").
+    if (opt.width > 0 && opt.height > 0) {
+        video.width = opt.width;
+        video.height = opt.height;
+        video.isFullscreen = false;
     }
-    for (int n = 0; models->hasSection("MODEL_" + std::to_string(n)); ++n) {
-        const std::string section = "MODEL_" + std::to_string(n);
-        if (!isZero(models->getVector3(section, "POSITION")) || !isZero(models->getVector3(section, "ROTATION"))) {
-            std::printf("WARNING: %s has a POSITION/ROTATION; how it is applied is not reversed — ignored\n", section.c_str());
+    bool fullscreen = video.isFullscreen;
+    if (video.width <= 0 || video.height <= 0) {
+        int w = 0, h = 0;
+        if (!gfx::desktopSize(w, h)) {
+            std::printf("ERROR: no display: %s\n", SDL_GetError());
+            return 1;
         }
-        const auto file = loadKn5(trackDir / models->getString(section, "FILE"), dlcKeys);
-        if (!file) return 1;
-        model::FlattenOptions trackOptions;
-        trackOptions.skipAlphaBlended = bench.has_value();
-        model::flattenKn5(*file, core::mat44f{}, geometry, stats, trackOptions);
-        // AC_PIT_0 is where the debug view puts the car — the engine's spawn
-        // rule is not reversed (log.txt even says "NO POSITION DATA FOUND").
-        if (!haveSpawn) haveSpawn = model::findNodeWorld(*file, "AC_PIT_0", spawn);
+        // GraphicsManager::GraphicsManager's safe mode (0x140201938): kglInit
+        // again with the desktop's size, aaSamples 1, aaQuality 0, anisotropic
+        // 4, windowed, no vsync, no triple buffer; then width, height,
+        // aaSamples and aaQuality are written back into its videoSettings —
+        // the splash's version line reads "AA: OFF" (captures/splash_orig).
+        std::printf("Could not find a suitable video mode\n");
+        std::printf("Could not initialize DirectX11 subsystem, trying safe mode with desktop res %d %d\n", w, h);
+        video.width = w;
+        video.height = h;
+        video.aaSamples = 1;
+        video.aaQuality = 0;
+        fullscreen = false;
     }
-
-    const auto trackIndexCount = static_cast<Uint32>(geometry.indices.size());
-
-    // The car: content/cars/<model>/<model>.kn5 — the path log.txt shows the
-    // original loading first for the car.
-    // With a replay: every model's LOD kn5s (CarLodManager::loadLod
-    // 0x1400e4370 hangs one under CarAvatar::bodyTransform) in the car's own
-    // frame, split into the parts drawn apart — the body, COCKPIT_HR,
-    // COCKPIT_LR, STEER_HR, STEER_LR — and drawn per car under its body
-    // matrix each frame. The wheels and suspensions stay where the kn5 puts
-    // them (the replay's suspension/tyre transforms are not applied yet); the
-    // driver (driver.kn5) is not drawn.
-    static const char* const kParts[4] = {"COCKPIT_HR", "COCKPIT_LR", "STEER_HR", "STEER_LR"};
-    struct LodGeometry {
-        gfx::DrawItem parts[5]; // body, then kParts in order
-        core::mat44f steerHR;   // STEER_HR's world in the car's frame
-        bool hasSteerHR = false;
-    };
-    std::vector<std::vector<LodGeometry>> modelLods; // bench->models × LODs
-    if (bench) {
-        for (const auto& m : bench->models) {
-            auto& lods = modelLods.emplace_back();
-            for (const auto& lod : m.lods) {
-                const auto file = loadKn5(opt.root / lod.kn5, dlcKeys);
-                if (!file) return 1;
-                LodGeometry g;
-                for (int p = 0; p < 5; ++p) {
-                    std::set<std::string> hidden;
-                    for (int q = 0; q < 4; ++q) {
-                        if (q + 1 != p) hidden.insert(kParts[q]);
-                    }
-                    const std::string part = p > 0 ? kParts[p - 1] : "";
-                    model::FlattenOptions o;
-                    o.hidden = &hidden;
-                    o.skipAlphaBlended = true;
-                    if (p > 0) o.only = &part;
-                    const auto first = static_cast<Uint32>(geometry.indices.size());
-                    model::flattenKn5(*file, core::mat44f{}, geometry, stats, o);
-                    g.parts[p] = {first, static_cast<Uint32>(geometry.indices.size()) - first, {}};
-                }
-                g.hasSteerHR = model::findNodeWorld(*file, "STEER_HR", g.steerHR);
-                lods.push_back(g);
-            }
-        }
-    } else {
-        const auto carFile = loadKn5(opt.root / "content" / "cars" / car / (car + ".kn5"), dlcKeys);
-        if (!carFile) return 1;
-        model::flattenKn5(*carFile, spawn, geometry, stats);
-    }
-
-    std::printf("debug view: %zu meshes drawn, %zu inactive, %zu invisible, %zu skinned skipped; %zu vertices, %zu triangles\n",
-                stats.meshesDrawn, stats.meshesSkippedInactive, stats.meshesSkippedInvisible, stats.skinnedSkipped,
-                geometry.vertices.size(), geometry.indices.size() / 3);
-    if (!haveSpawn) std::printf("WARNING: no AC_PIT_0 node; the car is at the origin\n");
-
     std::string error;
-    auto device = gfx::Device::create({"OpenAsetto — debug view", opt.width, opt.height, !bench, false}, &error);
+    // The back buffer is width × height pixels (log.txt's swap chain
+    // BufferDesc.Width/Height), scaled to the display by the system.
+    auto device = gfx::Device::create(
+        {"Assetto Corsa", video.width, video.height, false, fullscreen && opt.screenshot.empty(), false, false}, &error);
     if (!device) {
-        std::fprintf(stderr, "ERROR: %s\n", error.c_str());
+        std::printf("ERROR: %s\n", error.c_str());
         return 1;
     }
     std::printf("GPU: %s\n", std::string(device->driver()).c_str());
-    gfx::DebugView view;
-    if (!view.init(*device, geometry, &error)) {
-        std::fprintf(stderr, "ERROR: %s\n", error.c_str());
+
+    // 13. system/cfg/assetto_corsa.ini, verbose.
+    int sleepTime = 0;
+    if (const auto acIni = config::Ini::load((opt.root / "system" / "cfg" / "assetto_corsa.ini").string())) {
+        sleepTime = verboseInt(*acIni, "ASSETTO_CORSA", "SLEEP_TIME");
+        verboseInt(*acIni, "ASSETTO_CORSA", "WARNINGS_AS_ERRORS");
+        // [TIMER] FORCE_TGT → ksTimerForceTGT: the Windows timer source; no
+        // counterpart here.
+        if (acIni->hasSection("TIMER")) verboseInt(*acIni, "TIMER", "FORCE_TGT");
+    }
+
+    // 14. The SplashScreen, then Game::run.
+    gfx::Screen2D screen;
+    // kglCreateFont (0x1400198b0) prints this for every font; the family
+    // comes from content/fonts (acFontCollection).
+    std::printf("KGL CREATE FONT Segoe UI with locale \n");
+    const fs::path fontFile = gfx::findFont(opt.root / "content" / "fonts", "Segoe UI", false);
+    if (fontFile.empty()) std::printf("WARNING: no Segoe UI in content/fonts; no text drawn\n");
+    if (!screen.init(*device, fontFile, &error)) {
+        std::printf("ERROR: %s\n", error.c_str());
         return 1;
     }
 
-    // Camera: behind the car, along its +Z (the third row of its matrix).
-    const core::vec3f carPos{spawn.M41, spawn.M42, spawn.M43};
-    const core::vec3f carFwd{spawn.M31, spawn.M32, spawn.M33};
-    core::vec3f eye{carPos.x - carFwd.x * 7.0f, carPos.y + 2.5f, carPos.z - carFwd.z * 7.0f};
-    float yaw = std::atan2(carFwd.x, carFwd.z);
-    float pitch = -0.15f;
-
-    // Bounds for the top view.
-    core::vec3f lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
-    for (const auto& v : geometry.vertices) {
-        lo = {std::fmin(lo.x, v.pos.x), std::fmin(lo.y, v.pos.y), std::fmin(lo.z, v.pos.z)};
-        hi = {std::fmax(hi.x, v.pos.x), std::fmax(hi.y, v.pos.y), std::fmax(hi.z, v.pos.z)};
+    app::SplashScreen::Init splashInit;
+    splashInit.screenWidth = video.width;
+    splashInit.screenHeight = video.height;
+    splashInit.aaSamples = video.aaSamples;
+    splashInit.changelogFirstLine = changelog;
+    if (const auto fades = config::Ini::load((opt.root / "system" / "cfg" / "fades.ini").string())) {
+        splashInit.haveFades = true;
+        splashInit.fadeOutLoadingMS = fades->getFloat("FADE_OUT_LOADING", "MS").value_or(0.0f);
     }
+    auto loadImage = [&](const fs::path& relative) -> std::optional<app::SplashImage> {
+        if (!fs::exists(opt.root / relative)) return std::nullopt;
+        app::SplashImage image;
+        image.file = relative;
+        image.id = screen.loadPng(opt.root / relative, image.width, image.height);
+        return image;
+    };
+    splashInit.splash = loadImage("content/gui/splash.png");
+    // initHints: unless [REMOTE] or [REPLAY] ACTIVE — the offline session's car.
+    if (!bench) {
+        splashInit.car = car;
+        splashInit.carLogo = loadImage("content/cars/" + car + "/logo.png");
+        splashInit.hints = app::loadCarHints(opt.root, car, documents / "cfg" / "assists.ini", dlcKeys);
+    }
+    app::SplashScreen splash(splashInit);
 
-    const bool interactive = opt.screenshot.empty();
-    device->setRelativeMouse(interactive && !bench);
-    // The replay's clock: from --replay-frame, advanced by wall time while
-    // the window is open (a screenshot shows that frame at blend 0).
+    // One frame of the splash alone: renderHUD then the present
+    // (setCurrentMessage's redraw, and the frames before the load).
+    auto drawSplash = [&](const gfx::Frame& frame, float dt, bool clear) {
+        screen.begin(static_cast<float>(video.width), static_cast<float>(video.height));
+        for (const app::SplashDraw& d : splash.renderHUD(dt)) {
+            if (d.kind == app::SplashDraw::Kind::Quad) {
+                screen.quad(d.x, d.y, d.w, d.h, d.image, d.r, d.g, d.b, d.a);
+            } else {
+                const gfx::Align align = d.align == app::TextAlign::Left     ? gfx::Align::Left
+                                         : d.align == app::TextAlign::Center ? gfx::Align::Center
+                                                                             : gfx::Align::Right;
+                screen.text(d.text, d.x, d.y, d.size, align, d.r, d.g, d.b, d.a);
+            }
+        }
+        screen.end(frame, clear);
+    };
+    auto presentSplash = [&](float dt) {
+        device->pumpEvents();
+        auto frame = device->beginFrame();
+        if (!frame) return;
+        drawSplash(*frame, dt, true);
+        if (opt.splashScreenshot.empty()) device->submit(*frame);
+        else if (!device->submitAndSave(*frame, opt.splashScreenshot.c_str(), &error)) std::printf("ERROR: %s\n", error.c_str());
+    };
+
+    std::optional<app::SessionView> session;
+    gfx::DebugView view;
+    core::vec3f eye{}, lo{}, hi{};
+    float yaw = 0.0f, pitch = -0.15f;
+    int recordedFrames = 0;
     app::ReplayClock clock;
     clock.currentFrame = opt.replayFrame;
-    int recordedFrames = 0;
-    if (bench) {
-        // ReplayManager::recordedFrames: taken as the cars' common frame count.
-        recordedFrames = static_cast<int>(bench->replay.cars[0].frames.size());
-        for (const auto& c : bench->replay.cars) recordedFrames = std::min(recordedFrames, static_cast<int>(c.frames.size()));
-        if (opt.replayFrame < 0 || opt.replayFrame >= recordedFrames) {
-            std::fprintf(stderr, "ERROR: --replay-frame outside 0..%d\n", recordedFrames - 1);
-            return 1;
+
+    // SplashScreen::postRender (0x1401a0e50): after the first presented
+    // frame, the Sim is built here, synchronously; each splash message
+    // redraws (setCurrentMessage: renderHUD(1.0f) and endScene).
+    auto loadSim = [&]() -> bool {
+        const double t0 = nowMS();
+        app::SessionRequest request;
+        request.root = opt.root;
+        request.track = track;
+        request.layout = layout;
+        request.car = car;
+        request.bench = bench ? &*bench : nullptr;
+        request.dlcKeys = dlcKeys;
+        request.splashMessage = [&](const std::string& m) {
+            splash.setCurrentMessage(m);
+            presentSplash(1.0f);
+        };
+        session = app::loadSessionView(request);
+        if (!session) return false;
+        if (!view.init(*device, session->geometry, &error)) {
+            std::printf("ERROR: %s\n", error.c_str());
+            return false;
         }
-    }
+        // Camera: behind the car, along its +Z (the third row of its matrix).
+        const core::mat44f& spawn = session->spawn;
+        const core::vec3f carPos{spawn.M41, spawn.M42, spawn.M43};
+        const core::vec3f carFwd{spawn.M31, spawn.M32, spawn.M33};
+        eye = {carPos.x - carFwd.x * 7.0f, carPos.y + 2.5f, carPos.z - carFwd.z * 7.0f};
+        yaw = std::atan2(carFwd.x, carFwd.z);
+        // Bounds for the top view.
+        lo = {1e30f, 1e30f, 1e30f};
+        hi = {-1e30f, -1e30f, -1e30f};
+        for (const auto& v : session->geometry.vertices) {
+            lo = {std::fmin(lo.x, v.pos.x), std::fmin(lo.y, v.pos.y), std::fmin(lo.z, v.pos.z)};
+            hi = {std::fmax(hi.x, v.pos.x), std::fmax(hi.y, v.pos.y), std::fmax(hi.z, v.pos.z)};
+        }
+        if (bench) {
+            // ReplayManager::recordedFrames: taken as the cars' common frame count.
+            recordedFrames = static_cast<int>(bench->replay.cars[0].frames.size());
+            for (const auto& c : bench->replay.cars) recordedFrames = std::min(recordedFrames, static_cast<int>(c.frames.size()));
+            if (opt.replayFrame < 0 || opt.replayFrame >= recordedFrames) {
+                std::printf("ERROR: --replay-frame outside 0..%d\n", recordedFrames - 1);
+                return false;
+            }
+        }
+        splash.onLoaded();
+        std::printf("TIME TO INIT: %f\n", nowMS() - t0);
+        return true;
+    };
+
+    const bool interactive = opt.screenshot.empty();
     std::vector<gfx::DrawItem> items;
     auto last = std::chrono::steady_clock::now();
-    for (int frameNo = 0; device->pumpEvents(); ++frameNo) {
+    int exitCode = 0;
+    // Game::run: one onIdle per pass while the window lives.
+    while (device->pumpEvents()) {
         const auto now = std::chrono::steady_clock::now();
         const float dt = std::chrono::duration<float>(now - last).count();
         last = now;
 
-        float mdx = 0, mdy = 0;
-        device->takeMouseDelta(mdx, mdy);
-        yaw += mdx * 0.003f;
-        pitch = std::fmax(-1.5f, std::fmin(1.5f, pitch - mdy * 0.003f));
-        const core::vec3f fwd{std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
-        const core::vec3f right{std::cos(yaw), 0.0f, -std::sin(yaw)};
-        const float speed = (device->isKeyDown(SDL_SCANCODE_LSHIFT) ? 60.0f : 12.0f) * dt;
-        auto move = [&](core::vec3f d, float s) { eye = {eye.x + d.x * s, eye.y + d.y * s, eye.z + d.z * s}; };
-        if (device->isKeyDown(SDL_SCANCODE_W)) move(fwd, speed);
-        if (device->isKeyDown(SDL_SCANCODE_S)) move(fwd, -speed);
-        if (device->isKeyDown(SDL_SCANCODE_D)) move(right, speed);
-        if (device->isKeyDown(SDL_SCANCODE_A)) move(right, -speed);
-        if (device->isKeyDown(SDL_SCANCODE_E)) move({0, 1, 0}, speed);
-        if (device->isKeyDown(SDL_SCANCODE_Q)) move({0, 1, 0}, -speed);
-
         auto frame = device->beginFrame();
         if (!frame) continue;
-        const float aspect = static_cast<float>(frame->width) / static_cast<float>(frame->height);
-        gfx::Mat4 viewProj;
-        if (bench) {
-            if (interactive) clock.advance(dt, bench->replay.recordIntervalMS, recordedFrames);
-            const app::BenchmarkPose pose =
-                app::benchmarkPose(*bench, clock.currentFrame, clock.blend(bench->replay.recordIntervalMS));
-            // The original's matrices are row-vector (clip = p · V · P); the
-            // shader's column-major clip = M · p takes the same 16 floats.
-            const core::mat44f vp = core::mul(pose.camera.getViewMatrix(), pose.camera.getPerspectiveMatrix(aspect));
-            const float* s = &vp.M11;
-            for (int k = 0; k < 16; ++k) viewProj[static_cast<std::size_t>(k)] = s[k];
-            items.clear();
-            items.push_back({0, trackIndexCount, {}});
-            for (std::size_t i = 0; i < pose.cars.size(); ++i) {
-                const app::BenchmarkCarPose& cp = pose.cars[i];
-                if (cp.lod < 0) continue;
-                const LodGeometry& g = modelLods[bench->carModel[i]][static_cast<std::size_t>(cp.lod)];
-                items.push_back({g.parts[0].firstIndex, g.parts[0].indexCount, cp.body});
-                const gfx::DrawItem& cockpit = g.parts[cp.cockpitHR ? 1 : 2];
-                items.push_back({cockpit.firstIndex, cockpit.indexCount, cp.body});
-                if (cp.cockpitHR) {
-                    // CarAvatar::update (0x1400db830): STEER_HR's matrix =
-                    // Rz(steerDeg · 0.017453292) · orgSteerMatrix. Its
-                    // vertices were flattened at the original matrix W, so
-                    // the turn is W⁻¹ · Rz · W in the car's frame.
-                    core::mat44f m = cp.body;
-                    if (g.hasSteerHR) {
-                        const core::mat44f rz = gfx::createFromAxisAngle({0, 0, 1}, cp.steerDeg * 0.017453292f);
-                        m = core::mul(core::mul(core::mul(gfx::inverseRigid(g.steerHR), rz), g.steerHR), cp.body);
+        if (session) {
+            device->setRelativeMouse(interactive && !bench);
+            float mdx = 0, mdy = 0;
+            device->takeMouseDelta(mdx, mdy);
+            yaw += mdx * 0.003f;
+            pitch = std::fmax(-1.5f, std::fmin(1.5f, pitch - mdy * 0.003f));
+            const core::vec3f fwd{std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
+            const core::vec3f right{std::cos(yaw), 0.0f, -std::sin(yaw)};
+            const float speed = (device->isKeyDown(SDL_SCANCODE_LSHIFT) ? 60.0f : 12.0f) * dt;
+            auto move = [&](core::vec3f d, float s) { eye = {eye.x + d.x * s, eye.y + d.y * s, eye.z + d.z * s}; };
+            if (device->isKeyDown(SDL_SCANCODE_W)) move(fwd, speed);
+            if (device->isKeyDown(SDL_SCANCODE_S)) move(fwd, -speed);
+            if (device->isKeyDown(SDL_SCANCODE_D)) move(right, speed);
+            if (device->isKeyDown(SDL_SCANCODE_A)) move(right, -speed);
+            if (device->isKeyDown(SDL_SCANCODE_E)) move({0, 1, 0}, speed);
+            if (device->isKeyDown(SDL_SCANCODE_Q)) move({0, 1, 0}, -speed);
+
+            const float aspect = static_cast<float>(frame->width) / static_cast<float>(frame->height);
+            gfx::Mat4 viewProj;
+            if (bench) {
+                if (interactive) clock.advance(dt, bench->replay.recordIntervalMS, recordedFrames);
+                const app::BenchmarkPose pose =
+                    app::benchmarkPose(*bench, clock.currentFrame, clock.blend(bench->replay.recordIntervalMS));
+                // The original's matrices are row-vector (clip = p · V · P); the
+                // shader's column-major clip = M · p takes the same 16 floats.
+                const core::mat44f vp = core::mul(pose.camera.getViewMatrix(), pose.camera.getPerspectiveMatrix(aspect));
+                const float* s = &vp.M11;
+                for (int k = 0; k < 16; ++k) viewProj[static_cast<std::size_t>(k)] = s[k];
+                items.clear();
+                items.push_back({0, session->trackIndexCount, {}});
+                for (std::size_t i = 0; i < pose.cars.size(); ++i) {
+                    const app::BenchmarkCarPose& cp = pose.cars[i];
+                    if (cp.lod < 0) continue;
+                    const app::LodGeometry& g = session->modelLods[bench->carModel[i]][static_cast<std::size_t>(cp.lod)];
+                    items.push_back({g.parts[0].firstIndex, g.parts[0].indexCount, cp.body});
+                    const gfx::DrawItem& cockpit = g.parts[cp.cockpitHR ? 1 : 2];
+                    items.push_back({cockpit.firstIndex, cockpit.indexCount, cp.body});
+                    if (cp.cockpitHR) {
+                        // CarAvatar::update (0x1400db830): STEER_HR's matrix =
+                        // Rz(steerDeg · 0.017453292) · orgSteerMatrix. Its
+                        // vertices were flattened at the original matrix W, so
+                        // the turn is W⁻¹ · Rz · W in the car's frame.
+                        core::mat44f m = cp.body;
+                        if (g.hasSteerHR) {
+                            const core::mat44f rz = gfx::createFromAxisAngle({0, 0, 1}, cp.steerDeg * 0.017453292f);
+                            m = core::mul(core::mul(core::mul(gfx::inverseRigid(g.steerHR), rz), g.steerHR), cp.body);
+                        }
+                        items.push_back({g.parts[3].firstIndex, g.parts[3].indexCount, m});
+                    } else {
+                        items.push_back({g.parts[4].firstIndex, g.parts[4].indexCount, cp.body});
                     }
-                    items.push_back({g.parts[3].firstIndex, g.parts[3].indexCount, m});
-                } else {
-                    items.push_back({g.parts[4].firstIndex, g.parts[4].indexCount, cp.body});
                 }
+            } else if (opt.top) {
+                // Looking down -Y with +Z up the screen.
+                const core::vec3f c{(lo.x + hi.x) * 0.5f, hi.y + 10.0f, (lo.z + hi.z) * 0.5f};
+                const float w = std::fmax(hi.x - lo.x, (hi.z - lo.z) * aspect) * 1.05f;
+                viewProj = gfx::multiply(gfx::orthoLH(w, w / aspect, 1.0f, hi.y - lo.y + 20.0f),
+                                         gfx::lookAtLH(c, {c.x, c.y - 1.0f, c.z}, {0, 0, 1}));
+            } else {
+                viewProj = gfx::multiply(gfx::perspectiveLH(1.0f, aspect, 0.1f, 5000.0f),
+                                         gfx::lookAtLH(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
             }
-        } else if (opt.top) {
-            // Looking down -Y with +Z up the screen.
-            const core::vec3f c{(lo.x + hi.x) * 0.5f, hi.y + 10.0f, (lo.z + hi.z) * 0.5f};
-            const float w = std::fmax(hi.x - lo.x, (hi.z - lo.z) * aspect) * 1.05f;
-            viewProj = gfx::multiply(gfx::orthoLH(w, w / aspect, 1.0f, hi.y - lo.y + 20.0f),
-                                     gfx::lookAtLH(c, {c.x, c.y - 1.0f, c.z}, {0, 0, 1}));
+            if (bench) view.draw(*device, *frame, viewProj, items);
+            else view.draw(*device, *frame, viewProj);
+            // The splash keeps drawing over the Sim until its fade-out ends.
+            if (splash.isActive()) drawSplash(*frame, dt, false);
         } else {
-            viewProj = gfx::multiply(gfx::perspectiveLH(1.0f, aspect, 0.1f, 5000.0f),
-                                     gfx::lookAtLH(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
+            drawSplash(*frame, dt, true);
         }
-        if (bench) view.draw(*device, *frame, viewProj, items);
-        else view.draw(*device, *frame, viewProj);
-        if (!interactive && frameNo + 1 >= opt.frames) {
+
+        // A screenshot is of the session, the fade-out over (`--frames`
+        // counts the frames after the load).
+        if (!interactive && session && !splash.isActive() && --opt.frames <= 0) {
             if (!device->submitAndSave(*frame, opt.screenshot.c_str(), &error)) {
-                std::fprintf(stderr, "ERROR: %s\n", error.c_str());
-                return 1;
+                std::printf("ERROR: %s\n", error.c_str());
+                exitCode = 1;
+            } else {
+                std::printf("saved %s\n", opt.screenshot.c_str());
             }
-            std::printf("saved %s\n", opt.screenshot.c_str());
             break;
         }
         device->submit(*frame);
+        if (sleepTime > 0) SDL_Delay(static_cast<Uint32>(sleepTime)); // ksSleep(sleepTime) unless −1
+
+        // evOnEndFrame → SplashScreen::postRender.
+        if (splash.wantsLoad() && !loadSim()) {
+            exitCode = 1;
+            break;
+        }
+        if (!interactive && splash.loadedSim() && splash.isActive()) {
+            // A screenshot does not wait for wall time: the fade runs out.
+            last = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
+        }
     }
-    return 0;
+    // 15. The shutdown.
+    std::printf("CLEAN EXIT\n");
+    return exitCode;
 }

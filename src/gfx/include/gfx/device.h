@@ -18,8 +18,16 @@ struct WindowDesc {
     int width = 1280;
     int height = 720;
     bool resizable = true;
+    bool fullscreen = false;
     bool debugDevice = false; // the GPU backend's validation layer
+    // false: the swapchain has width × height pixels and the system scales it
+    // to the display, as the original's D3D11 back buffer is under CrossOver.
+    bool highPixelDensity = true;
 };
+
+// The desktop's resolution (the primary display's current mode), in the
+// units SDL creates windows in. false when there is no display.
+bool desktopSize(int& width, int& height);
 
 struct Color {
     float r = 0.0f, g = 0.0f, b = 0.0f, a = 1.0f;

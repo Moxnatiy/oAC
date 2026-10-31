@@ -66,8 +66,15 @@ leading spaces stay. An all-blank value becomes empty.
 
 * `getString`: the stored value; a missing section/key reports
   `KEY_NOT_FOUND: [<section>] <key>` through `errorReport` and returns `""`.
-* `getInt`: `std::stoi` (`wcstol(…, 10)`; no digits → `invalid stoi argument`
-  exception, overflow → `stoi argument out of range`).
+* `getInt` (read whole 2026-10-31): `getString`, then **an empty value
+  (missing key included) returns 0** with no exception; otherwise `wcstol(…,
+  10)` (no digits → `invalid stoi argument` exception, overflow → `stoi
+  argument out of range`). With `verbose` (`setVerboseMode` 0x140238270
+  sets/clears `verbose` 0x41) a non-empty value is also printed as
+  `[%S] %S: %d\n` — section, key, value (log.txt's `[ASSETTO_CORSA]
+  SLEEP_TIME: -1`).
+* `printCode` (0x140238250): `printf("%S\n", code)` — the file's text as
+  read, comments included (`loadVideoSettings` prints video.ini with it).
 * `getFloat`: `std::stof` — `wcstod`, then narrowed to float (out of float range
   → exception). Whether MSVC 2013's `wcstod` rounds every decimal correctly is
   not checked (the 2013 CRT was not fully correct-rounding; rule 14).

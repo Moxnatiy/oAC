@@ -4,6 +4,263 @@ Addresses: acs.exe 1.16.4, sha256 `0df569c8…`, ImageBase 0x140000000
 (docs/research/00-install.md). Decompilation lives in `ghidra_projects/decomp/`
 (not in git); these notes are what was read from it.
 
+## The program's entry: `wWinMain` → `Game::run` → the splash screen (read 2026-10-31)
+
+Decompilation in `ghidra_projects/decomp/entry*.c`, the byte stores of the
+splash in `splash.asm`. Ported as `src/app` (`main.cpp`, `debug_log`,
+`video_settings`, `race_ini_check`, `car_hints`, `splash_screen`).
+
+**`wWinMain`** (0x1400c29c0), in order:
+
+1. The command line as one wstring; `SetDllDirectoryW(L"system/x64")`.
+2. Exact whole-line matches, each a separate tool mode that runs and returns:
+   `-request` → `printRequestCode`, `-video_modes` → `printVideoModes`,
+   `-test`, `-get_car_range`, `-get_car_bestlap`, `-autodrive` (bodies not
+   read); `-online` sets `Sim::forceOnline` and goes on.
+3. **`DebugLog::DebugLog`** (0x140217ef0): a UTF-8 codecvt locale;
+   `system/cfg/assetto_corsa.ini` **`[LOG] SUPPRESS`** — when the section is
+   missing or SUPPRESS is 0: `Documents/Assetto Corsa`, `…/logs`, `…/out`
+   created (`Path::createFolder`), then **`_wfreopen(Documents + L"/Assetto
+   Corsa/logs/log.txt", L"w", stdout)`** — every `printf` of the program goes
+   to log.txt from here. `Path::getDocumentPath` (0x140230890) is
+   `SHGetFolderPathW(CSIDL_PERSONAL = 5)`.
+4. **`CrashGuard::CrashGuard(L"acs.pdb")`** (0x140218800): when `acs.pdb`
+   exists, `Installing CrashGuard Fault Handler` and `InstallFaultHandler`.
+5. **`checkRedirect`** (0x1400c1430): `redirect.ini` `[REDIRECT] PATH`, when
+   the file is there → `SetCurrentDirectoryW(PATH)`.
+6. `SetDllDirectory`'s failure → `ERROR: SetDllDirectory failed`; the delay-
+   loaded `python33.dll` and `openvr_api.dll` (each failure: a message box
+   `Failed to load Python, exiting` / `…OpenVR…` and `exit(2)`).
+7. **`SteamInit`** (below); only when it succeeds does the rest run (else
+   straight to the shutdown).
+8. **`changelog.txt`**'s first line (a wifstream, `getline`): `LOADING AC
+   VERSION : %S ` then `(x64)\n`.
+9. `CoInitializeEx`; **`loadVideoSettings`** (below); `InitKSNetwork`.
+10. **`checkRaceINI(&error)`** (below). False → `ERROR: %S\n` and a message
+    box with the error, then the shutdown.
+11. `initLocalization` (0x1400c15c0): creates `Documents/Assetto Corsa/
+    dblocales/` and `…/templates`, writes `templates/template.ini` and
+    `en.ini` (`acLocaleSaveTemplate`, `acLocaleSaveDefault` — not read), then
+    `acLocaleSetLocale(cfg/launcher.ini [WINDOW] LANGUAGE)` (no file → `en`).
+12. **`Game::Game(L"Assetto Corsa", videoSettings)`** (below).
+13. `system/cfg/assetto_corsa.ini`, verbose: `[ASSETTO_CORSA] SLEEP_TIME` →
+    `game.sleepTime`, `WARNINGS_AS_ERRORS`, and when `[TIMER]` exists
+    `FORCE_TGT` (non-zero → `ksTimerForceTGT(true)`).
+14. DirectInput gets the window; **`new SplashScreen(game)`** added to
+    `game.root`; **`Game::run`**.
+15. Shutdown: `ShutdownKSNetwork`, `CoUninitialize`, `SteamShutdown`, **`CLEAN
+    EXIT`**, `fflush`.
+
+**`loadVideoSettings`** (0x1400c18d0): `cfg/video.ini` through
+`INIReaderDocuments`; `-----------PRINTING VIDEO INI-----------`, the file's
+text (`printCode`), `-----------END VIDEO INI-----------`. `VideoSettings`
+(0x50 bytes) — defaults, then the keys (every `getInt` of an empty value is 0,
+ksCommon.md):
+
+| offset | field | default | key |
+|---|---|---|---|
+| 0x0 | `aaSamples` int | 1 | `[VIDEO] AASAMPLES`; < 1 → `WARNING: AASAMPLES was % but set to 1 to avoid crashes` (sic, no conversion) and 1 |
+| 0x4 | `width` int | 1680 (0x690) | `[VIDEO] WIDTH` |
+| 0x8 | `height` int | 1050 (0x41a) | `[VIDEO] HEIGHT` |
+| 0x10 | `hWnd` | null | — |
+| 0x18 | `isFullscreen` bool | true | `[VIDEO] FULLSCREEN` ≠ 0 |
+| 0x19 | `vSync` bool | false | `[VIDEO] VSYNC` ≠ 0 |
+| 0x1c | `anisotropic` int | 4 | `[VIDEO] ANISOTROPIC` |
+| 0x20 | `aaQuality` int | 0 | — (not read here) |
+| 0x24 | `shadowMapSize` int | 2048 | `[VIDEO] SHADOW_MAP_SIZE`; 0 → 2048 |
+| 0x28 | `fpsCapMS` double | 0 | `[VIDEO] FPS_CAP_MS` (getFloat, widened) |
+| 0x30 | `dxgiModeIndex` int | 0 | `[VIDEO] INDEX` |
+| 0x34 | `worldDetail` int | 5 | `[ASSETTOCORSA] WORLD_DETAIL` |
+| 0x38 | `ppHDREnabled` bool | false | `[POST_PROCESS] ENABLED` |
+| 0x39 | `ppHeatShimmer` bool | false | `[POST_PROCESS] HEAT_SHIMMER` |
+| 0x3a | `ppFXAA` bool | false | `[POST_PROCESS] FXAA` |
+| 0x3b | `ppRaysOfGod` bool | false | `[POST_PROCESS] RAYS_OF_GOD` |
+| 0x3c | `ppQuality` int | 5 | `[POST_PROCESS] QUALITY` |
+| 0x40 | `ppGlare` int | 5 | `[POST_PROCESS] GLARE` |
+| 0x44 | `ppDof` int | 5 | `[POST_PROCESS] DOF` |
+| 0x48 | `tripleBuffer` bool | false | `[TRIPLE_BUFFER] ENABLED` when the section exists |
+| 0x4c | `refresh` float | 0 | `[REFRESH] VALUE` when the section exists |
+
+The getters run in the table's key order except: WIDTH, HEIGHT, AASAMPLES,
+ANISOTROPIC, REFRESH, FULLSCREEN, VSYNC, SHADOW_MAP_SIZE, FPS_CAP_MS, INDEX,
+WORLD_DETAIL, the POST_PROCESS keys, then the two fix-ups and TRIPLE_BUFFER.
+A missing WIDTH/HEIGHT is 0: the graphics then fall back to the desktop
+resolution — log.txt (captures/acs-run2-log.txt): `Could not find a suitable
+video mode`, `Could not initialize DirectX11 subsystem, trying safe mode with
+desktop res 1512 982`, the swap chain `Windowed: 1`. **`GraphicsManager::
+GraphicsManager`** (read 2026-10-31, the branch at 0x140201938): the
+videoSettings copied in; `kglInit` with them; when it fails, the desktop
+window's rect (`GetDesktopWindow`, `GetWindowRect`), the message, and
+`kglInit` again with `anisotropic 4, aaQuality 0, aaSamples 1, isFullscreen
+0, vSync 0, tripleBuffer 0` and the desktop's width/height (written into
+videoSettings, `SetWindowPos`); a second failure → `Safe mode
+initialization failed, exiting`, `exit(1)`. After either: when videoSettings'
+aaSamples ≠ kgl's and is 1, `DirectX 10.0 card detected, AA is not supported
+and was disabled` goes to `errorStrings`; then **`videoSettings.aaQuality`
+and `aaSamples` take kgl's values** — so in safe mode the splash's version
+line says `AA: OFF` (measured: captures/splash_orig). Why `kglInit` fails
+with WIDTH = HEIGHT = 0 (`getDisplayModeDesc` prints `Could not find a
+suitable video mode`) is not read; ours takes 0 as the trigger.
+
+**`INIReaderDocuments`** (0x140238350): once, `system/cfg/
+inireaderdocuments.ini` `[FOLDER] PROGRAM_NAME` (the install's: `Assetto
+Corsa`) → `basePath = Documents + "/" + PROGRAM_NAME + "/"`; the file read is
+`basePath + name`. `BYPASS_DOCUMENT_FOLDER`, `CUSTOM_PATH`: not read.
+
+**`checkRaceINI(wstring& error)`** (0x1400c09b0): `cfg/race.ini`
+(`INIReaderDocuments`); when it opened:
+
+1. `content/tracks/<[RACE] TRACK>/<[RACE] TRACK>.kn5` must exist, else error
+   `<TRACK> : TRACK NOT FOUND \n`, false;
+2. `checkIfCarExists([RACE] MODEL, error)`;
+3. `n = [RACE] CARS`; for `i = 1, 2, …` while `[CAR_i]` exists, all good so
+   far and `i < n`: `[CAR_i] MODEL`, and unless it is `-`,
+   `checkIfCarExists` on it.
+
+When race.ini does not open the result is the function's initial flag (not
+read: the shortcut was not followed). **`checkIfCarExists(car, error)`**
+(0x1400c02c0): `content/cars/<car>/data/lods.ini` through `INIReader` (so
+`data.acd`'s `lods.ini` when the archive exists); not ready → error `<car> :
+Error cannot find lods.ini for car <car>`, false; else for every `[LOD_n]`
+(n = 0, 1, …, while the section exists) `content/cars/<car>/<FILE>` must
+exist, else error `content/cars/<car>/<FILE>   NOT FOUND!!`, false.
+
+**`Game::Game(title, videoSettings)`** (0x140241880): `isRenderingGui`,
+`isSwappingBuffer` true, `isSuppressingAudioUpdate` false; `GameTime`;
+**`RenderWindow`** (the window); keyboard, joypads; `ksInitTimer`;
+**`GraphicsManager(videoSettings)`** (D3D11 — the display-mode, adapter and
+swap-chain lines of log.txt; not read); `ksgui::GUI`;
+`system/cfg/audio_engine.ini` (`ERROR: system/cfg/audio_engine.ini not
+found`) `[SETTINGS] ENABLE_AUDIO` → `AudioEngine` (FMOD), `cfg/audio.ini
+[LEVELS] MASTER` → `masterVolume`; the `ROOT` GameObject; the window's
+closed/resized handlers; `sleepTime = 0`; `gameTime.cappedFPS =
+fpsCapMS`; `gameTime.startTime = ksGetTime()`.
+
+**`Game::run`** (0x140242eb0): `while (window.step())` { when `isClosing`,
+`evOnShutdownRequested` — and break if still closing; **`onIdle`** }; then
+`AudioEngine::stop`, `isClosing = true`, `shutdownObject` for each root
+child, the root's shutdown. **`Game::onIdle`** (0x140242730), one frame:
+`gameTime.update`; update; render (`GraphicsManager::beginScene`);
+screen-space mode, `GUI::render` and **`renderHUD`** of the tree; renderAudio
+and `AudioEngine::update`; then `isSwappingBuffer` → **`endScene`** (the
+present), else `evOnRenderFinished`; `ksSleep(sleepTime)` unless −1; then
+**`evOnEndFrame(gameTime.now)`** (Game +0x240).
+
+**`SplashScreen`** (0x1c8 bytes, acs.pdb):
+
+| offset | field | ctor |
+|---|---|---|
+| 0x58 | `textures` vector<Texture> | `content/gui/splash.png` when it exists |
+| 0x70 | `currentTexture` int | 0 |
+| 0x74 | `loadedSim` bool | false |
+| 0x78 | `fadeOutCounter` float | = fadeOutMaxCounter |
+| 0x7c | `fadeOutMaxCounter` float | `system/cfg/fades.ini [FADE_OUT_LOADING] MS` · 0.001f (0x3a83126f), when the file opened, else 0 |
+| 0x80 | `masterVolume` float | 1 |
+| 0x88 | `font` Font* | `Font(eFontProportional, 14 (0x41600000), false, false)` — "Segoe UI" through FW1FontWrapper; **`kglCreateFont`** (0x1400198b0: prints `KGL CREATE FONT %S with locale %S`; a non-empty locale turns "Segoe UI" into "Segoe"; weight 400, or 700 bold; style 2 italic; stretch 5) takes the family from **`acFontCollection`**, the DirectWrite collection `CCollectionLoader::CreateEnumeratorFromKey` (0x140017de0) builds from `content/fonts/*.ttf` — the install's own `segoeui.ttf` |
+| 0x90 | `screenCount` int | 0 |
+| 0x98 | `loader` ksAsync<Sim*>* | null (not used: the Sim is built synchronously) |
+| 0xa0 | `currentX` float | 0 (purpose not established) |
+| 0xa4 | `oldVSync` bool | graphics' vSync (graphics +0x29); the ctor then forces vSync **on** for the splash (0x14019ff38) |
+| 0xa8 | `txLogo` Texture | `content/cars/<car>/logo.png` (loadHints) |
+| 0xd0 | `txTrackLogo` Texture | not set in the paths read (null) |
+| 0xf8 | `txPhysX` Texture | not used (purpose not established) |
+| 0x120 | `messages` vector<wstring> | one: the version line, below |
+| 0x138 | `currentMessage` wstring | empty |
+| 0x158 | `hints` vector<wstring> | `CarHintLoader::getHints` |
+| 0x170 | `serverHints` vector<wstring> | online only |
+| 0x188 | `car0name` wstring | `CarHintLoader::getCarName` |
+| 0x1a8 | `refreshThread`, 0x1b8 `messagesMutex`, 0x1c0 `refreshEndFlag` | not started in the paths read |
+
+The ctor also: `gui +8 = 0` (the GUI hidden), `game.isSuppressingAudioUpdate
+= 1`. **The version line**: `L"Assetto Corsa Steam (64bit)" + changelog's
+first line + L" - " + width + L"x" + height` and then `L" AA: OFF"` when
+`aaSamples < 2`, else `L" AA: " + aaSamples + L"X"` (no space between
+"(64bit)" and the version); no changelog → `Steam Early Access 0.2`.
+**`initHints`** (0x1401a0830): `cfg/race.ini`; unless `[REMOTE] ACTIVE` or
+`[REPLAY] ACTIVE`, `loadHints([RACE] MODEL)`. **`loadHints(car)`**
+(0x1401a0b20): `car0name = car`; `txLogo`; `CarHintLoader(car, L"")`, then
+`hints = getHints()`, `car0name = getCarName()`. The handler of
+`game.evOnEndFrame` is `postRender`.
+
+**`SplashScreen::renderHUD(dt)`** (0x1401a0f90), W/H = the graphics'
+videoSettings width/height (+0x14/+0x18):
+
+1. `tex = textures[currentTexture]`; while not loaded, `currentTexture =
+   (currentTexture + 1) % textures.size()` (taken before the step).
+2. Screen render targets, depth off, `tex` bound, alpha blend.
+3. `a = fadeOutCounter / fadeOutMaxCounter`; colour (0.1, 0.1, 0.1,
+   a > 0 ? a : 0) (0x3dcccccd); an untextured quad (0, 0, W, H).
+4. Colour (1, 1, 1, a); textured quad at `((uint)(W − texW) >> 1, H/2 −
+   (texH >> 1))` (integer halves, `H/2` signed), size texW × texH.
+5. `currentMessage` at (W/2, H − 20 (0x41a00000)), scale 1, centred.
+6. When loaded: `fadeOutCounter −= min(dt, 0.1f)` (0x3dcccccd); when it is
+   ≤ 0 and ≠ 0, **the splash's `isActive = false`** (+0x30, 0x1401a12ba).
+7. `txTrackLogo` (when set) at (W/2 + 200 (0x43480000) − (texW >> 1),
+   H · 0.33333334f (0x3eaaaaab) · 2).
+8. `yLogo = height − 200`; `txLogo` (when set) at (W − texW − 500
+   (0x43fa0000), yLogo).
+9. Font colour (1, 1, 1, 1); under `messagesMutex`, each message at (0,
+   H − 14 + 20·i), scale 0.7 (0x3f333333), left.
+10. `car0name` at (W − 20, yLogo), scale 2, right; colour 0.7; each hint at
+    (W − 20, yLogo + 40 (0x42200000) + 20·i), scale 1, right.
+11. Each server hint at (20, H − 250 (0x437a0000) + 20·i), scale 1, left;
+    colour 1.
+12. `screenCount++`; when loaded, `AudioEngine::setVolume((1 − clamp(a, 0,
+    1)) · masterVolume)`.
+
+**`SplashScreen::postRender`** (0x1401a0e50, on `evOnEndFrame`): once
+`screenCount > 0` and not `loadedSim` — i.e. after the first presented frame
+— `masterVolume = audio volume`, volume 0; `t0 = ksGetTime()`; **`new
+Sim(game)`** synchronously (the whole session load of the next section runs
+inside this call, on the main thread); the Sim added to the root, its
+`isActive = true` (+0x30), `gui +8 = 1`, graphics' vSync back to `oldVSync`;
+**`Sim::onPostLoad`** (0x14019e020: the static cubemap unless a flag at Sim
++0x270, `CarAvatar::onPostLoad` per car, the replay's start when one is
+loaded); `loadedSim = true`; `messages` cleared; `isSuppressingAudioUpdate =
+false`; a lambda queued with `Sim::executeOnMainThread` (body not read);
+**`TIME TO INIT: %f`** = `ksGetTime() − t0` in ms (log.txt: `7266.369200`).
+
+**While the Sim loads**, the only redraws are the messages:
+`Sim::setSplashMessage(msg)` (0x14019e860) finds the SplashScreen among the
+root's children (`RTDynamicCast`) and calls **`setCurrentMessage`**
+(0x1401a1730): the message goes to `messages` when that is empty, else to
+`currentMessage`; then **`renderHUD(1.0f)` and `GraphicsManager::endScene`**
+— one frame drawn and presented from inside the load. Callers on the offline
+path: `TrackAvatar::TrackAvatar` (0x1401c5513 / 0x1401c5596: `loading track
+<track>`, or `loading track <track> [<layout>]` with a layout),
+`CarAvatar::initCommon` (0x1400d5eed: `Loading Car <guid + 1>: <guiName>` —
+`guiName` = `unixName`, replaced by `data/car.ini [INFO] SCREEN_NAME` when
+`[INFO]` exists; then `setSplashLoadingCar(unixName)` → `addLoadingCar`
+(0x1401a07a0), **empty**). The online path (`ACClient`, `initOnline`) has
+its own messages, not read.
+
+**`CarHintLoader(car, config)`** (0x140068860; `hints` 0x0, `carName` 0x18):
+the folder is `content/cars/<car>/data/` (config empty) or `…/data_<config>/`;
+each file through `INIReader` (so data.acd):
+
+1. `car.ini [INFO] SCREEN_NAME` → `carName` (when the file opened);
+2. `tyres.ini [HEADER] VERSION` > 4 → `acTranslate("Tyre Model Version ") +
+   VERSION`;
+3. `drs.ini`: the first `[WING_i]`, i < 20 (0x14) → `Manually operated DRS.
+   Use the assigned control to activate it`;
+4. `engine.ini`: any `[TURBO_i]` (i = 0, 1, … while the section exists) with
+   `COCKPIT_ADJUSTABLE` ≠ 0 → `Cockpit adjustable Turbo(s). Use assigned
+   controllers to operate it`; then `[PUSH_TO_PASS]` exists → `'Push 2 Pass'
+   enabled in Practice and Race`;
+5. `brakes.ini [DATA] COCKPIT_ADJUSTABLE` ≠ 0 → `Cockpit operated Brake
+   Balance. Use assigned controllers to operate it`;
+6. `cfg/assists.ini` (Documents) `[ASSISTS] AUTO_BLIP` ≠ 0 → `autoBlip`;
+7. `drivetrain.ini` (when it opened): unless `autoBlip`, `[GEARBOX]
+   SUPPORTS_SHIFTER` = 0 and `[GEARBOX] AUTO_CUTOFF_TIME` ≠ 0 → `Automatic
+   Engine Cut Off: No need to close the gas for upshifts`; then `[AUTOBLIP]
+   ELECTRONIC` ≠ 0 → `Electronic Kicker: No need to blip the gas for
+   downshifts`. (The branch order is read from the decompilation; its
+   destructor flags make it hard to read — check with a car that has both.)
+
+`acTranslate` (the localisation lookup): not read; ported as identity (the
+bottle's log has `ERROR: CANNOT OPEN LOCALIZATION FILE`, so no table is
+loaded there).
+
 ## The session's entry: from the splash screen to the first physics step (map, 2026-10-22)
 
 The call order, read from the disassembly (`DisassembleByName`, calls only;
