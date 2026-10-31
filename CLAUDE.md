@@ -461,7 +461,8 @@ never for control flow.
 | `acr_info` (C++) | a replay (`.acr`) read to its last byte with `src/replay`: header, cars, `--car i --frame k` one car's pose | **works**: `content/benchmark/benchmark.acr` |
 | `tools/ac_input` — `ac_input.exe <script>` (Windows, `build.sh`) + `drive_case.sh` | a timed script of `SendInput` key and mouse events into acs.exe in the bottle (`<ms> down|up <vk>`, `<ms> click <x> <y>` in client pixels, `<ms> front`); `drive_case.sh` logs the pages, respawns car 0 and plays a script | **works**: Drive unlocks (`click 49 173`), keys reach `GetAsyncKeyState` (06-driven-case.md) |
 | `openasetto` (C++, `src/app`) | the program: wWinMain's order, the splash screen while the session loads (`--splash-screenshot <bmp>`: the last loading frame), then the debug view; stdout into the terminal and `Documents/Assetto Corsa/logs/openasetto_log.txt` (not `log.txt`: the bottle shares Documents) | works; the splash equals the original's but for glyph rasterisation (01-running-the-original.md) |
-| `tools/ac_input/splash_capture.sh <dir> [s]` | the original started and its screen captured every 0.4 s while it loads (`screencapture`), its log.txt kept | works when run from Terminal.app (it has the Screen Recording permission); GDI from inside the bottle gives black frames |
+| `tools/ac_input/splash_capture.sh <dir> [s]` | the original started and its screen captured every 0.4 s (`screencapture`), the game raised to the front through System Events, its log.txt kept | works from the app's Terminal panel (Screen Recording granted); raising the game needs the Automation permission for System Events; GDI from inside the bottle gives black frames, SetForegroundWindow does not raise it |
+| `tools/ac_input/session_shot.sh <dir> <s>...` | the original's own F8 screenshots (ScreenCapturer) at the given seconds after TIME TO INIT | works; the shot has no GUI (taken before it is drawn) |
 | `tools/frame_diff.py <ours> <capture> [--out d.png]` | a frame of ours against a capture of the original: the capture's ICC profile converted to sRGB, a Retina capture halved, the differing regions listed | works: the splash screen, 0.27 % of pixels (glyph edges) |
 | `tools/ac_key` — `ac_key.exe <vk>` (Windows, `build.sh`) | one key press posted to acs.exe's window in the bottle; `0x77` (F8) is the game's own screenshot (`Sim::onKeyDown` → `ScreenCapturer::takeScreen`) into `Documents/Assetto Corsa/screens` — the frame capture of the original | **works** (docs/research/04-benchmark.md) |
 | `tools/ac_drive` — `ac_drive.exe <fast_lane.ai> <s> [--pit <pit_lane.ai>] [--flip]` (Windows, `build.sh`) | a bot that drives the original along a track's AI line with the keyboard (SendInput), reading the pages; `drive_case.sh` runs it for a `.drive` script | **works**: a lap of magione from the pit box (06-driven-case.md, fourth pass) |
@@ -550,6 +551,7 @@ Planned modules, named after the engine's libraries:
 | `physics` | the step, ODE (vendored, pinned), the car and each component | `PhysicsEngine`, `ksPhysicsCoreODE`, `ksPhysicsAC`, `ksTyreModel` |
 | `track` | surfaces, the AI spline, the timing | `Track`, `AISpline`, `SurfacesManager` |
 | `render` | the D3D11 renderer's behaviour through SDL_GPU | `KunosSim`, `kgl` |
+| `ui` | controls, forms, the skin (docs/functions/ksGUI.md) | `ksGUI` |
 | `audio` | the FMOD banks | `ksAudioFMOD` |
 | `telemetry` | the shared-memory pages, the UDP telemetry | `SharedMemoryWriter`, `UDPCommandListener` |
 | `net` | the client side of multiplayer | `ksNetwork` |

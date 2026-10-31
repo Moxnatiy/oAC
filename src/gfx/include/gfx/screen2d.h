@@ -33,6 +33,13 @@ public:
     // what the frame already holds (clear = false) or over black.
     void begin(float screenWidth, float screenHeight);
     void quad(float x, float y, float w, float h, int texture, float r, float g, float b, float a);
+    // A horizontal or vertical line (GLRenderer eLines) as a 1-pixel quad
+    // from (x0, y0) to (x1, y1). A vertical line on the pixel edge x lands in
+    // the pixel column to its LEFT (x − 1): measured on the original's ESC
+    // menu edge line at x = 100, drawn in column 99
+    // (docs/research/01-running-the-original.md, captures/menu_orig). A
+    // horizontal line takes the row below it — not measured.
+    void line(float x0, float y0, float x1, float y1, float r, float g, float b, float a);
     // `size` in pixels of the virtual screen (the em size). (x, y) is the
     // top of the line at the alignment point.
     void text(const std::string& utf8, float x, float y, float size, Align align, float r, float g, float b, float a);

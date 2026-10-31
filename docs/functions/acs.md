@@ -261,6 +261,89 @@ each file through `INIReader` (so data.acd):
 bottle's log has `ERROR: CANNOT OPEN LOCALIZATION FILE`, so no table is
 loaded there).
 
+## The ESC menu after loading (read 2026-10-31)
+
+Decompilation `ghidra_projects/decomp/escmenu.c`, `sim_ctor.c`; the ksgui
+classes it is built from: docs/functions/ksGUI.md.
+
+**Shown at start** (`Sim::Sim`, 0x140194b03): when no replay is loaded and
+the options' (`OptionsManager`, assetto_corsa.ini `[OPTIONS]`)
+`DISABLE_SHOW_MODE` is 0 — `ACCameraManager::setMode(eStart)` and **the ESC
+menu visible**; otherwise the menu hidden, `RaceManager::startRace(20000
+(0x469c4000))` and the free camera's intro mode off. `Sim::activateEscMenu`
+(0x140197780): the menu visible, the pause menu, the game screen and the
+GUI's taskbar (GUI +0x98) hidden; `activateGameGui` (0x1401977e0) the
+reverse.
+
+**`ESCMenu::ESCMenu(sim, gui)`** (0x1400fcb40; 0x260 bytes): Control
+`ESCMenu`; `font` = `Font(eFontMonospaced, 20 (0x41a00000))`; `width` 100;
+**`setSize(100 (0x42c80000), height)`**; `drawBorder`/`drawBackground` =
+0 (the word at +0x110); hidden; `acLogo` = `content/gui/logo_esc_menu.png`;
+then, children in this order:
+
+| child | what | position |
+|---|---|---|
+| `setupScreen` | `SetupScreen(sim)` (not read) | — |
+| `butDrive` | `addButton("drive", 125 (0x42fa0000))` | |
+| `butDriveFake` | `addButton("drive_VALIDATE", 125)`, `textCoord` (0, 10), its font's `scale` (Font +0x0) = 12 (0x41400000; 0x1400fcf3e) | |
+| `butSetup` | `addButton("setup", 225 (0x43610000))`, tag = setupScreen; with race.ini `FIXED_SETUP`: no multiple textures, roll-over colour = unselected, texture `inGameMenu/setup_OFF.png` | |
+| `butTime` | `addButton("time", 325 (0x43a28000))` | |
+| `butComparativeTelemetry` | `addButton("telemetry", 425 (0x43d48000))`, tag = the form | |
+| `comparativeTelemetry` | `ComparativeTelemetry(sim)` (not read): icon hidden, hidden, width W − rect.right − 20, at (rect.right + 10, 0) | |
+| `butRaceControl` | `addButton("racecontrol", 525 (0x44034000))`, tag = raceControl | |
+| `raceControl` | `RaceControlScreen(sim)` (not read), hidden, at (100, 0), `setSize(W − 100, H)` (0x1400fd48f), its `drawBorder`/`drawBackground` 0 | |
+| `timeTable` | `EscMenuTimeTable(sim)` (not read), hidden, at (100, 0), the same size and flags | |
+| `butExit` | `addButton("exit", 625 (0x441c4000))` | moved to the bottom by render |
+
+Online (`sim->client`), the race-control button's click is fired at once.
+`ESC_MENU_FADE` (fades.ini `MS` · 0.001) → `fadeTime`; who reads it is not
+read. A handler on `sim.evOnNewSession` (not read).
+
+**`addButton(name, y)`** (0x1400fddf0): `new ActiveButton(name, gui)`,
+`addControl`, `setText("")`, `setPosition(1 (0x3f800000), y)`,
+`setSize(97, 97)` (0x42c20000), `drawBorder`/`drawBackground` 0,
+`setMultipleTexture("content/gui/inGameMenu/" + name)`.
+
+**Clicks.** Each screen button toggles its screen and selects itself; the
+race-control one (lambda `ca532103`, 0x1400fd910): `raceControl.setVisible(
+!raceControl.visible)`, then `selectButton(clicked)`. **`selectButton(b)`**
+(0x1400ff220): the last selected button's tag (its screen) hidden when
+visible, its `selected` cleared; selecting the same button again leaves
+nothing selected; else `b.selected = true`, `lastSelected = b`.
+`setRaceControlScreen` (0x1400ff2b0): unless it is already the selected
+one, `selectButton(butRaceControl)` and the screen shown.
+
+**`onVisibleChanged(v)`** (0x1400fe2c0): every child's `onVisibleChanged(v)`;
+when shown, the drive button's status back to unselected and
+`message.startReplay` cleared; `evOnESCMenuTriggered({menu, v})`; then
+**offline, shown, the camera not `eOnBoardFree` and nothing selected → the
+race-control button's click fired** — why the Race Control screen is open
+after loading.
+
+**`render(dt)`** (0x1400fe420):
+
+1. car 0's controls locked (`setControlsLock(true)`); the game screen's
+   `appInteractionEnabled = true`; the telemetry form resized/moved as in
+   the ctor;
+2. car 0's `physicsState.setupState`: `UnKnown` → the fake drive button
+   shown with `SETUP\nVALIDATING\n\nPLEASE WAIT`, the drive button hidden;
+   `Legal` → the fake hidden, drive shown; `Illegal` → the fake shown with
+   `SETUP\nINVALID\n\nCLICK TO\nCHECK AGAIN`, drive hidden;
+3. triple-screen mode → `setPosition(W · 0.33333334f, 0)`;
+4. **a quad (rect.left, rect.top, width, H)** in (0, 0, 0, 0.7)
+   (0x3f333333), untextured;
+5. **a line (rect.right, 0)–(rect.right, H)** in (0.25, 0.25, 0.25, 0.5)
+   (0x3e800000, 0x3f000000);
+6. offline: **`acLogo` at (rect.left, 0, 98, 98)** (0x42c40000), colour 1 —
+   then straight to 8; online: the session name (`PRACTICE`, `QUALIFY`,
+   `RACE`, `SESSION`, or `WAIT TIME`) at (50, 10) scale 0.9 centred, the
+   countdown / time left at (50, 40)/(50, 60) — not ported;
+7. (online only) the pit teleport before the session start;
+8. **`butExit` at (its left, H − its width)**; then `Control::render` (the
+   children).
+
+`W`, `H` are the graphics' videoSettings width/height.
+
 ## The session's entry: from the splash screen to the first physics step (map, 2026-10-22)
 
 The call order, read from the disassembly (`DisassembleByName`, calls only;

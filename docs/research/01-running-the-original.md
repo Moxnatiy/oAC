@@ -151,6 +151,31 @@ which converts the capture to sRGB and halves it with a box filter):
 0.27 % of the pixels differ by more than 8/255, all of them glyph edges and
 the screen-recording indicator in the top right corner of the capture.
 
+## Capturing the ESC menu after loading (2026-10-31)
+
+A game started from a script stays behind the frontmost app, and
+`SetForegroundWindow` from inside the bottle does not raise it.
+`splash_capture.sh` therefore makes the `acs.exe` process frontmost through
+System Events every 2 s. This needs the macOS Automation permission for the
+app running the script (asked once, granted by the maintainer). With it,
+`tools/ac_input/splash_capture.sh captures/menu_orig 16` gives 28 frames. The
+last one (frame 27, about 11 s after start) shows the menu after the fade-in.
+
+Compared with ours (`openasetto --screenshot <bmp> --frames 400`):
+
+* the column's six buttons (drive … race control at y 125 + 100·i, exit at
+  H − 97), their ON/OFF textures, and the logo's position are equal. Inside
+  the buttons the mean difference is ≤ 0.04/255 and the largest is 2/255
+  (the P3→sRGB rounding);
+* the edge line (`ESCMenu::render`, x = rect.right = 100) lands in pixel
+  column **99** in the original: (38, 38, 38) = 0.5 × 64 + 0.5 × the
+  column-darkened scene, with the scene starting undarkened at column 100.
+  Ours drew it in column 100. `Screen2D::line` now puts a vertical line on
+  the edge x into column x − 1. A horizontal line on an edge is not
+  measured;
+* behind the column the scene differs (the `eStart` camera and the track
+  render are not ported), so the 0.7-black column itself is not compared.
+
 ## Open
 
 * The launcher's UI needs .NET Framework 4.x in the bottle (wine-mono fails, above).

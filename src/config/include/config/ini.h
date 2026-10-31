@@ -7,6 +7,7 @@
 
 #include "core/math.h"
 
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -38,6 +39,11 @@ public:
     std::optional<float> getFloat(const std::string& section, const std::string& key) const;
     // getVector3 (0x140236540): exactly three comma-separated stof values.
     std::optional<core::vec3f> getVector3(const std::string& section, const std::string& key) const;
+    // getFloat4 (0x140235860) → getVector4 (0x140236ad0): the value copied
+    // into 256 wchar_t (wcscpy_s), up to four wcstok_s(L",") tokens, each
+    // stof; a missing token leaves 0 (a missing key gives 0, 0, 0, 0). A
+    // token with no number throws in the original; here nullopt.
+    std::optional<std::array<float, 4>> getFloat4(const std::string& section, const std::string& key) const;
 
     std::vector<std::string> sections() const;
     const std::map<std::string, std::string>* section(const std::string& name) const;

@@ -73,6 +73,13 @@ leading spaces stay. An all-blank value becomes empty.
   sets/clears `verbose` 0x41) a non-empty value is also printed as
   `[%S] %S: %d\n` — section, key, value (log.txt's `[ASSETTO_CORSA]
   SLEEP_TIME: -1`).
+* `getFloat4` (0x140235860, read 2026-10-31): a zero vec4f, then
+  `getVector4` (0x140236ad0): `getString`, `wcscpy_s` into 256 wchar_t (a
+  longer value is the CRT's invalid-parameter path), the four outputs
+  zeroed, then up to four `wcstok_s(…, L",")` tokens each through `stof`
+  (no digits → `invalid stof argument`, ERANGE → `stof argument out of
+  range`); a missing token leaves its 0. Returns whether the fourth token
+  was there (SETNZ at 0x140236ebb); getFloat4 ignores it.
 * `printCode` (0x140238250): `printf("%S\n", code)` — the file's text as
   read, comments included (`loadVideoSettings` prints video.ini with it).
 * `getFloat`: `std::stof` — `wcstod`, then narrowed to float (out of float range

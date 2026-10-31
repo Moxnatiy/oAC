@@ -179,6 +179,29 @@ std::optional<core::vec3f> Ini::getVector3(const std::string& section, const std
     return core::vec3f{out[0], out[1], out[2]};
 }
 
+std::optional<std::array<float, 4>> Ini::getFloat4(const std::string& section, const std::string& key) const {
+    const auto value = getString(section, key);
+    std::array<float, 4> out{0.0f, 0.0f, 0.0f, 0.0f};
+    // wcstok_s(…, L","): empty tokens are skipped; at most four are read.
+    std::size_t i = 0;
+    int n = 0;
+    while (i < value.size() && n < 4) {
+        const auto comma = value.find(',', i);
+        const auto stop = comma == std::string::npos ? value.size() : comma;
+        if (stop > i) {
+            bool outOfRange = false;
+            const auto d = stod(value.substr(i, stop - i), outOfRange);
+            if (!d || outOfRange) {
+                report("invalid stof argument: [" + section + "] " + key + " = " + value);
+                return std::nullopt;
+            }
+            out[static_cast<std::size_t>(n++)] = static_cast<float>(*d);
+        }
+        i = stop + 1;
+    }
+    return out;
+}
+
 std::vector<std::string> Ini::sections() const {
     std::vector<std::string> names;
     for (const auto& [name, keys] : sections_) {

@@ -13,6 +13,7 @@
 # GDI does not see the D3D11 swap chain on macOS
 # (docs/research/01-running-the-original.md). Steam for Windows must already
 # run in the bottle.
+zmodload zsh/datetime # EPOCHREALTIME; without it the loop never ends
 root=${0:A:h:h:h}
 out=${1:?out dir}
 seconds=${2:-14}
@@ -29,6 +30,14 @@ rm -f "$out/permission_check.png"
 SteamAppId=244210 SteamGameId=244210 \
   $C/wine --bottle assettocorsa --workdir "$G" "$G/acs.exe" > /dev/null 2>&1 &
 game=$!
+# A game started from a script does not come to the front by itself, and
+# SetForegroundWindow from inside the bottle (tools/ac_input `front`) does
+# not raise it on macOS: System Events makes the acs.exe process frontmost,
+# every 2 s while the capture runs.
+(for ((i = 0; i < seconds / 2; i++)); do
+  sleep 2
+  osascript -e 'tell application "System Events" to set frontmost of (every process whose name is "acs.exe") to true' > /dev/null 2>&1
+done) &
 start=$EPOCHREALTIME
 n=0
 while (( EPOCHREALTIME - start < seconds )); do

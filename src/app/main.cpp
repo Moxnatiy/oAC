@@ -26,6 +26,8 @@
 #include "race_ini_check.h"
 #include "session_view.h"
 #include "splash_screen.h"
+#include "esc_menu.h"
+#include "ui/gui.h"
 #include "video_settings.h"
 #include "vfs/dlc.h"
 
@@ -36,6 +38,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -88,6 +91,27 @@ void checkRedirect(fs::path& root) {
     const std::string path = ini->getString("REDIRECT", "PATH");
     root = fs::path(path);
 }
+
+// ResourceStore::getTexture for the GUI: PNGs from the install, through
+// Screen2D, each path loaded once.
+class ScreenTextures : public ui::TextureStore {
+public:
+    ScreenTextures(fs::path root, gfx::Screen2D& screen) : root_(std::move(root)), screen_(screen) {}
+    bool exists(const std::string& path) override { return fs::exists(root_ / path); }
+    ui::Texture get(const std::string& path) override {
+        auto it = cache_.find(path);
+        if (it != cache_.end()) return it->second;
+        ui::Texture t;
+        t.fileName = path;
+        if (exists(path)) t.id = screen_.loadPng(root_ / path, t.width, t.height);
+        return cache_[path] = t;
+    }
+
+private:
+    fs::path root_;
+    gfx::Screen2D& screen_;
+    std::map<std::string, ui::Texture> cache_;
+};
 
 // A verbose INIReader::getInt (0x140235c70): a non-empty value is printed
 // as "[SECTION] KEY: value"; an empty one is 0, silently.
@@ -153,6 +177,7 @@ int main(int argc, char** argv) {
     // 10. checkRaceINI (the benchmark plays a replay: no race.ini session).
     if (opt.raceIni.empty()) opt.raceIni = documents / "cfg" / "race.ini";
     std::string track, layout, car;
+    bool fixedSetup = false; // RaceManager::initOffline: [RACE] FIXED_SETUP > 0
     std::optional<app::BenchmarkView> bench;
     if (!opt.benchmark.empty()) {
         std::string error;
@@ -180,6 +205,7 @@ int main(int argc, char** argv) {
         track = race->getString("RACE", "TRACK");
         layout = race->getString("RACE", "CONFIG_TRACK");
         car = race->getString("RACE", "MODEL");
+        fixedSetup = race->getInt("RACE", "FIXED_SETUP").value_or(0) > 0;
     }
     std::printf("SESSION: track '%s' layout '%s' car '%s'\n", track.c_str(), layout.c_str(), car.c_str());
     // 11. initLocalization writes Documents/Assetto Corsa/dblocales and sets
@@ -226,12 +252,18 @@ int main(int argc, char** argv) {
 
     // 13. system/cfg/assetto_corsa.ini, verbose.
     int sleepTime = 0;
+    float disableShowMode = 0.0f;
     if (const auto acIni = config::Ini::load((opt.root / "system" / "cfg" / "assetto_corsa.ini").string())) {
         sleepTime = verboseInt(*acIni, "ASSETTO_CORSA", "SLEEP_TIME");
         verboseInt(*acIni, "ASSETTO_CORSA", "WARNINGS_AS_ERRORS");
         // [TIMER] FORCE_TGT → ksTimerForceTGT: the Windows timer source; no
         // counterpart here.
         if (acIni->hasSection("TIMER")) verboseInt(*acIni, "TIMER", "FORCE_TGT");
+        // OptionsManager's [OPTIONS] (its reader is not read; log.txt prints
+        // the keys as a verbose getFloat): DISABLE_SHOW_MODE decides the
+        // ESC menu after loading (Sim::Sim, 0x140194b03).
+        disableShowMode = acIni->getFloat("OPTIONS", "DISABLE_SHOW_MODE").value_or(0.0f);
+        std::printf("[OPTIONS] DISABLE_SHOW_MODE: %f\n", static_cast<double>(disableShowMode));
     }
 
     // 14. The SplashScreen, then Game::run.
@@ -251,9 +283,11 @@ int main(int argc, char** argv) {
     splashInit.screenHeight = video.height;
     splashInit.aaSamples = video.aaSamples;
     splashInit.changelogFirstLine = changelog;
+    float escMenuFadeMS = 0.0f;
     if (const auto fades = config::Ini::load((opt.root / "system" / "cfg" / "fades.ini").string())) {
         splashInit.haveFades = true;
         splashInit.fadeOutLoadingMS = fades->getFloat("FADE_OUT_LOADING", "MS").value_or(0.0f);
+        escMenuFadeMS = fades->getFloat("ESC_MENU_FADE", "MS").value_or(0.0f);
     }
     auto loadImage = [&](const fs::path& relative) -> std::optional<app::SplashImage> {
         if (!fs::exists(opt.root / relative)) return std::nullopt;
@@ -271,10 +305,35 @@ int main(int argc, char** argv) {
     }
     app::SplashScreen splash(splashInit);
 
-    // One frame of the splash alone: renderHUD then the present
-    // (setCurrentMessage's redraw, and the frames before the load).
+    // Game::Game's ksgui::GUI (the skin, its textures through Screen2D).
+    ScreenTextures guiTextures(opt.root, screen);
+    ui::GUI gui(opt.root, guiTextures);
+    app::EscMenu* escMenu = nullptr;
+
+    // The 2D layer of a frame: the GUI (Game::onIdle's GUI::render), then
+    // the splash's renderHUD over it.
     auto drawSplash = [&](const gfx::Frame& frame, float dt, bool clear) {
         screen.begin(static_cast<float>(video.width), static_cast<float>(video.height));
+        ui::DrawList guiDraws;
+        gui.render(dt, guiDraws);
+        for (const ui::DrawCmd& d : guiDraws) {
+            if (d.kind == ui::DrawCmd::Kind::Quad) {
+                screen.quad(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0, d.texture, d.color.r, d.color.g, d.color.b, d.color.a);
+            } else if (d.kind == ui::DrawCmd::Kind::Line) {
+                screen.line(d.x0, d.y0, d.x1, d.y1, d.color.r, d.color.g, d.color.b, d.color.a);
+            } else {
+                // Monospaced (Consolas) is drawn with the proportional font
+                // for now: one font file is loaded.
+                const gfx::Align align = d.align == ui::Align::Left     ? gfx::Align::Left
+                                         : d.align == ui::Align::Center ? gfx::Align::Center
+                                                                        : gfx::Align::Right;
+                screen.text(d.text, d.x0, d.y0, d.size, align, d.color.r, d.color.g, d.color.b, d.color.a);
+            }
+        }
+        if (!splash.isActive()) {
+            screen.end(frame, clear);
+            return;
+        }
         for (const app::SplashDraw& d : splash.renderHUD(dt)) {
             if (d.kind == app::SplashDraw::Kind::Quad) {
                 screen.quad(d.x, d.y, d.w, d.h, d.image, d.r, d.g, d.b, d.a);
@@ -348,6 +407,17 @@ int main(int argc, char** argv) {
                 return false;
             }
         }
+        // Sim::Sim builds the ESC menu and adds it to the GUI; at its end
+        // (0x140194b03) the menu is shown when no replay is loaded and
+        // DISABLE_SHOW_MODE is 0 (the start camera, eStart, is not ported).
+        app::EscMenu::Inputs menuIn;
+        menuIn.screenWidth = video.width;
+        menuIn.screenHeight = video.height;
+        menuIn.fixedSetup = fixedSetup;
+        menuIn.escMenuFadeMS = escMenuFadeMS;
+        escMenu = new app::EscMenu(&gui, menuIn);
+        gui.addControl(escMenu);
+        escMenu->setVisible(!bench && disableShowMode == 0.0f);
         splash.onLoaded();
         std::printf("TIME TO INIT: %f\n", nowMS() - t0);
         return true;
@@ -429,8 +499,8 @@ int main(int argc, char** argv) {
             }
             if (bench) view.draw(*device, *frame, viewProj, items);
             else view.draw(*device, *frame, viewProj);
-            // The splash keeps drawing over the Sim until its fade-out ends.
-            if (splash.isActive()) drawSplash(*frame, dt, false);
+            // The GUI, and the splash over the Sim until its fade-out ends.
+            drawSplash(*frame, dt, false);
         } else {
             drawSplash(*frame, dt, true);
         }

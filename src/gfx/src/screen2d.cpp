@@ -228,6 +228,12 @@ void Screen2D::quad(float x, float y, float w, float h, int texture, float r, fl
     draws_.push_back({x, y, x + w, y + h, r, g, b, a, t});
 }
 
+void Screen2D::line(float x0, float y0, float x1, float y1, float r, float g, float b, float a) {
+    const float left = std::fmin(x0, x1), right = std::fmax(x0, x1);
+    const float top = std::fmin(y0, y1), bottom = std::fmax(y0, y1);
+    draws_.push_back({left == right ? left - 1.0f : left, top, right, top == bottom ? bottom + 1.0f : bottom, r, g, b, a, white_});
+}
+
 void Screen2D::text(const std::string& utf8, float x, float y, float size, Align align, float r, float g, float b, float a) {
     if (utf8.empty()) return;
     TTF_Font* font = static_cast<TTF_Font*>(fontFor(size));
