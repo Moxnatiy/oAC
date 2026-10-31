@@ -68,6 +68,9 @@ target_compile_definitions(oac_ode
 # Upstream code: no warnings from us, the same floating-point rules as ours
 # (rule 14 — no FMA contraction, no fast-math).
 target_link_libraries(oac_ode PRIVATE oac_fp)
+# dSin, dCos, dAcos, dAtan2 are msvcr120's (include/ode/common.h): src/core's
+# oac_crt and third_party/musl.
+target_link_libraries(oac_ode PUBLIC oac_crt oac_musl)
 if(APPLE)
   # ode/src/timer.cpp's macOS branch uses Microseconds() from CoreServices.
   target_link_libraries(oac_ode PUBLIC "-framework CoreServices")

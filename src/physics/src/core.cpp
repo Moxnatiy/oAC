@@ -99,6 +99,7 @@ void PhysicsCore::nearCallback(dGeomID g1, dGeomID g2) {
     const int maxContacts = (dGeomGetBody(g1) != nullptr && dGeomGetBody(g2) != nullptr) ? 4 : 0x20;
     dContactGeom contacts[64];
     const int n = dCollide(g1, g2, maxContacts, contacts, sizeof(dContactGeom));
+    if (collideHook) collideHook(g1, g2, maxContacts, contacts, n);
     if (n != 0) onCollision(contacts, n, g1, g2);
 }
 

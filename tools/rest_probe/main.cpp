@@ -39,6 +39,7 @@
 #include "../ode_oracle/car_case.h"
 #include "../ode_oracle/suspension_case.h"
 #include "../ode_oracle/tyre_case.h"
+#include "../ode_oracle/collide_case.h"
 
 #include <ode/openasetto.h>
 
@@ -81,6 +82,8 @@ int buildIndex = 0;          // --build-index: which suspension (0..3)
 std::string massCasePath;    // --mass-case
 bool bboxContacts = false;   // --bbox-contacts 1
 std::string rayCasePath;     // --ray-case (uses --sctm-step / --sctm-tyre)
+std::string collideCasePrefix; // --collide-case <prefix> <from> <to>
+int collideFrom = 0, collideTo = -1;
 std::string sctmCasePrefix;  // --sctm-case
 std::string tyreCasePrefix;  // --tyre-case
 std::string tyreCaseFn = "addTyreForcesV10"; // --tyre-fn: which of Tyre::step's calls
@@ -121,6 +124,13 @@ int main(int argc, char** argv) {
     int ulpDir = 0, ulpDirY = 0, ulpDirZ = 0; // --ulp-dir/-y/-z n: the respawn's facing direction moved by n float steps (idem)
     long between = 0;   // physics steps between the two spawns
     double respawn = 0.0; // seconds before a respawn; the log starts at the respawn (0: no respawn)
+    // --respawn-steps N: the steps before the respawn as a count (it wins over
+    // --respawn's seconds). The original's count is its respawn packet + 300:
+    // SharedMemoryWriter::updatePhysics (0x140186ef0) only counts its first
+    // 300 calls, then writes packet 0. It decides the phase of every
+    // component that steps on an accumulated time — ABS::step and
+    // TractionControl's RATE_HZ ticks — which the respawn keeps.
+    long respawnSteps = -1;
     // --race-ini <file>: the session's race.ini through applyRaceIni
     // (RaceManager::initOffline's [TEMPERATURE], PENALTIES, [WIND]) instead
     // of the measured runs' 26 / 32 set by hand.
@@ -177,6 +187,7 @@ int main(int argc, char** argv) {
         else if (a == "--ulp-dir-z") ulpDirZ = std::atoi(argv[i + 1]);
         else if (a == "--between") between = std::atol(argv[i + 1]);
         else if (a == "--respawn") respawn = std::atof(argv[i + 1]);
+        else if (a == "--respawn-steps") respawnSteps = std::atol(argv[i + 1]);
         else if (a == "--lcp-case") lcpCasePath = argv[i + 1];
         else if (a == "--world-case") worldCasePrefix = argv[i + 1];
         else if (a == "--world-step") worldStep = std::atoi(argv[i + 1]);
@@ -199,6 +210,11 @@ int main(int argc, char** argv) {
             i += 2;
         }
         else if (a == "--ray-case") rayCasePath = argv[i + 1];
+        else if (a == "--collide-case" && i + 3 < argc) {
+            collideCasePrefix = argv[i + 1];
+            collideFrom = std::atoi(argv[i + 2]);
+            collideTo = std::atoi(argv[i + 3]);
+        }
         else if (a == "--sctm-step") sctmStep = std::atoi(argv[i + 1]);
         else if (a == "--sctm-tyre") sctmTyre = std::atoi(argv[i + 1]);
     }
@@ -382,11 +398,11 @@ int main(int argc, char** argv) {
     // --respawn S: the original's respawn experiment (tools/ac_command.py pit,
     // UDP 0x4b → goToSpawnPosition("PIT")): S seconds of the session unlogged,
     // then car 0 back on its spot, and the log starts there.
-    if (respawn > 0.0) {
+    if (respawn > 0.0 || respawnSteps >= 0) {
         // --pre-brake b: controls.brake during these S seconds (1: the locked
         // controls of the measured rest runs; 0: unlocked, no key pressed).
         c.controls.brake = preBrake;
-        const long pre = static_cast<long>(respawn * 1000.0 / 3.0);
+        const long pre = respawnSteps >= 0 ? respawnSteps : static_cast<long>(respawn * 1000.0 / 3.0);
         for (long s = 0; s < pre; ++s) {
             t += 3.0;
             engine.step(0.003f, t, t);
@@ -701,9 +717,76 @@ int main(int argc, char** argv) {
             const float r[7] = {from.x, from.y, from.z, dir.x, dir.y, dir.z, length};
             b.arrays.push_back(oracle::Array::f32(r, 7));
             if (oracle::writeBlob(rayCasePath, b))
-                std::printf("--ray-case: tyre %d, step %d: %zu triangles -> %s (ours: pos %.9g %.9g %.9g normal %.9g %.9g %.9g)\n",
+                std::printf("--ray-case: tyre %d, step %d: %zu triangles -> %s (ours: pos %.9g %.9g %.9g normal %.9g %.9g %.9g, "
+                            "surface %s, mesh of %zu triangles)\n",
                             sctmTyre, sctmStep, idx.size() / 3, rayCasePath.c_str(), hit.pos.x, hit.pos.y, hit.pos.z, hit.normal.x,
-                            hit.normal.y, hit.normal.z);
+                            hit.normal.y, hit.normal.z, hit.surface ? hit.surface->key.c_str() : "-", ix->size() / 3);
+        };
+    }
+    // --collide-case <prefix> <from> <to>: every dCollide of a box on a body
+    // (a car's collider) against a track mesh at logged steps from..to as an
+    // op-10 case — the mesh's triangles whose x-z box, grown by the box's
+    // largest length, holds the box's centre — with ours' contacts printed.
+    if (!collideCasePrefix.empty()) {
+        static int step = -1;
+        engine.onPreStep.push_back([](double) { ++step; });
+        physics::PhysicsCore::collideHook = [&trackSurfaces](dGeomID g1, dGeomID g2, int maxContacts, const dContactGeom* contacts, int n) {
+            if (step < collideFrom || step > collideTo) return;
+            const bool boxFirst = dGeomGetClass(g1) == dBoxClass;
+            const dGeomID box = boxFirst ? g1 : g2, mesh = boxFirst ? g2 : g1;
+            const std::vector<float>* v = nullptr;
+            const std::vector<std::uint16_t>* ix = nullptr;
+            if (dGeomGetClass(box) != dBoxClass || !dGeomGetBody(box) || !trackSurfaces.meshData(mesh, v, ix)) return;
+            static int index = 0;
+            dVector3 len;
+            dGeomBoxGetLengths(box, len);
+            const dReal* c = dGeomGetPosition(box);
+            const float grow = std::fmax(len[0], std::fmax(len[1], len[2]));
+            std::vector<float> verts;
+            std::vector<std::int32_t> idx;
+            std::map<std::uint16_t, std::int32_t> remap;
+            for (std::size_t t = 0; t + 2 < ix->size(); t += 3) {
+                float lx = 1e30f, hx = -1e30f, lz = 1e30f, hz = -1e30f;
+                for (int k = 0; k < 3; ++k) {
+                    const std::uint16_t q = (*ix)[t + k];
+                    lx = std::fmin(lx, (*v)[3 * q]), hx = std::fmax(hx, (*v)[3 * q]);
+                    lz = std::fmin(lz, (*v)[3 * q + 2]), hz = std::fmax(hz, (*v)[3 * q + 2]);
+                }
+                if (!(lx - grow <= c[0] && c[0] <= hx + grow && lz - grow <= c[2] && c[2] <= hz + grow)) continue;
+                for (int k = 0; k < 3; ++k) {
+                    const std::uint16_t q = (*ix)[t + k];
+                    auto it = remap.find(q);
+                    if (it == remap.end()) {
+                        it = remap.emplace(q, static_cast<std::int32_t>(verts.size() / 3)).first;
+                        verts.insert(verts.end(), {(*v)[3 * q], (*v)[3 * q + 1], (*v)[3 * q + 2]});
+                    }
+                    idx.push_back(it->second);
+                }
+            }
+            // No triangle near the box: nothing to compare (an empty mesh in
+            // acs.exe's batch keeps the previous case's OPCODE model).
+            if (idx.empty()) return;
+            const dBodyID body = dGeomGetBody(box);
+            float p[33];
+            std::memcpy(p, dBodyGetPosition(body), 12);
+            std::memcpy(p + 3, dBodyGetRotation(body), 48);
+            std::memcpy(p + 15, dGeomGetOffsetPosition(box), 12);
+            std::memcpy(p + 18, dGeomGetOffsetRotation(box), 48);
+            std::memcpy(p + 30, len, 12);
+            const std::int32_t k[2] = {maxContacts, boxFirst ? 1 : 0};
+            oracle::Blob b;
+            b.op = oracle::kOpCollideBox;
+            b.arrays.push_back(oracle::Array::f32(verts.data(), verts.size()));
+            b.arrays.push_back(oracle::Array::i32(idx.data(), idx.size()));
+            b.arrays.push_back(oracle::Array::f32(p, 33));
+            b.arrays.push_back(oracle::Array::i32(k, 2));
+            const std::string path = collideCasePrefix + "_" + std::to_string(step) + "_" + std::to_string(index++) + ".case";
+            if (!oracle::writeBlob(path, b)) return;
+            std::printf("--collide-case: step %d, %zu triangles, %d contact(s) -> %s", step, idx.size() / 3, n, path.c_str());
+            for (int i = 0; i < n; ++i)
+                std::printf("  [%.9g %.9g %.9g n %.9g %.9g %.9g d %.9g]", contacts[i].pos[0], contacts[i].pos[1], contacts[i].pos[2],
+                            contacts[i].normal[0], contacts[i].normal[1], contacts[i].normal[2], contacts[i].depth);
+            std::printf("\n");
         };
     }
     if (!worldCasePrefix.empty()) {
@@ -787,17 +870,26 @@ int main(int argc, char** argv) {
                 // zeroes controls.gas while its gasCutoff runs (0x1402ba7f0)
                 // — after Autoclutch::step has read the provider's gas. A
                 // released key gives 0 at once too (KeyboardCarControl::
-                // acquireControls, 0x14010f2e0), so a drop to 0 is the cutoff
-                // only when the recorded gas comes back within the cutoff's
-                // length (GAS_CUTOFF_TIME / 3 ms + 1 steps): then the
-                // provider's gas is held (06-driven-case.md). A key released
-                // inside a cutoff window is not seen: counted.
+                // acquireControls, 0x14010f2e0). A drop to 0 is the cutoff
+                // when ours' cutoff is running (gasCutoff > 0: the original's
+                // is the same while the two agree), or when it starts here:
+                // the shifter starts it only with an upshift and the gas
+                // above 0.2f (0x1402ba7f0), so the recorded gear must rise
+                // above the one before this step within the cutoff's length
+                // (GAS_CUTOFF_TIME / 3 ms + 1 steps; a downshift, which
+                // cuts nothing, ends lower). Then the provider's gas is held
+                // (06-driven-case.md). A key released inside a cutoff is not
+                // seen: counted.
                 auto cutoff = [&]() {
                     if (rc->gas != 0.0f || !(0.0f < providerGas)) return false;
+                    if (0.0f < c.autoShift().gasCutoff) return true;
+                    if (!(0.2f < providerGas)) return false;
+                    const auto before = inputs->at(static_cast<std::int32_t>(inputsOffset + s - 1));
+                    if (!before) return false;
                     const long n = static_cast<long>(c.autoShift().gasCutoffTime / 0.003f) + 1;
-                    for (long k = 1; k <= n; ++k) {
+                    for (long k = 0; k <= n; ++k) {
                         const auto ahead = inputs->at(static_cast<std::int32_t>(inputsOffset + s + k));
-                        if (ahead && ahead->gas != 0.0f) return true;
+                        if (ahead && ahead->gear > before->gear) return true;
                     }
                     return false;
                 };

@@ -234,6 +234,24 @@ wheels and suspensions (the replay's per-wheel transforms), the driver.
 `ReplayManager::recordedFrames` is taken as the cars' common frame count
 (4887 here; the frame information has 5549 — not read why).
 
+## The shared-memory pages in the benchmark (2026-10-30)
+
+Two runs, `tools/ac_input/bench_capture.sh captures/bench_orig_{a,b}.oacshm
+100` (race.ini `[BENCHMARK] ACTIVE=1`, acs.exe started, `ac_shm_log` for
+100 s), read with `tools/bench_track.py`:
+
+* **The physics page is never written**: 0 records in both runs. The
+  benchmark runs no physics; the cars are the replay's frames.
+* The graphics page is written (7501 and 7332 records, `packetId` 150/s):
+  `status` 1 (AC_REPLAY) from the replay's start, `iCurrentTime` counts,
+  but `carCoordinates` and `normalizedCarPosition` stay **0** in every
+  record — the writer publishes no position in a replay.
+* So the pages cannot measure a difference between two benchmark runs. Both
+  play the same file (`benchmark.acr`); what can differ between runs is only
+  which frame a render shows at which wall time, not the trajectories.
+  A run-to-run spread of the original's *simulation* needs a session that
+  simulates: the driven case (06-driven-case.md).
+
 ## Not established yet
 
 * which car the benchmark focuses (car 0 assumed: the capture's file name

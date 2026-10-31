@@ -289,3 +289,36 @@ comparison ends there.
   by 1–5 % at 1 s (6252 against 6556 in 2nd gear: the gearing, fifth
   pass). Bit-exact driving needs the original driven by the same inputs
   per step (CLAUDE.md, "Measuring the original": input).
+
+## Eighth pass (2026-10-30): after the driven case's fixes
+
+The fixes of 06-driven-case.md's third pass (TyreModelData::Fz0 2000, the
+grain/blister keys' section, LINEAR_STEER_ROD_RATIO) on the same command:
+
+| | before (seventh pass) | now |
+|---|---|---|
+| player, 12.9 s | 7.2 m, yaw −25° | 5.5 m, yaw +5° |
+| player, 13.9 s | 19.0 m, yaw −75° (spun out of La Source) | 5.3 m, yaw +5° |
+| player, 15.8 s | 70.7 m | 7.5 m |
+| player, leaves the line | ~13 s | ~19–20 s (16.9 m at 18.8 s, 41.7 m at 20.8 s) |
+| `--ai`, 13.9 s | 13.1 m, yaw −24° | 6.3 m, yaw −11° |
+
+What is left is what the replay itself carries: speed 1–2 % and rpm ~5 %
+low from the first second (the gearing, fifth pass — not this car's
+measured data), the inputs of 30 ms frames, the injected start state; and,
+once the car is off the line (~20 s), the drivetrain running away to
+−10⁵ rpm (sixth pass), unchanged.
+
+The first 30 s, player (`--frames 1000 --every 50`; the reference is the
+recording itself — two runs of the original's benchmark play the same file,
+04-benchmark.md, "The shared-memory pages in the benchmark"):
+
+| t s | 1.5 | 3 | 6 | 9 | 12 | 15 | 18 | 19.5 | 21 | 24 | 30 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| position error m | 0.42 | 0.97 | 2.6 | 4.9 | 5.9 | 6.0 | 13.8 | 21.1 | 47.0 | 168 | 588 |
+| yaw error ° | 0.1 | 0.3 | 0.8 | 1.9 | 4.3 | 4.7 | 4.8 | 13.0 | 64.8 | −116 | 1.2 |
+| our rpm (rec.) | 5490 (5788) | 5390 (5648) | 5640 (5768) | 5251 (5172) | 3725 (3708) | 5048 (5340) | 5678 (6004) | 6072 (6704) | −3159 | −36154 | −94234 |
+
+Above 1 m from 3.1 s. Between 19.5 and 21 s the rear wheels reverse
+(+141 → −86 rad/s) with full gas in 5th–6th, and from there they and the
+engine run away.

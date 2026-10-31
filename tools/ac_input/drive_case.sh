@@ -8,6 +8,8 @@
 #   tools/ac_input/drive_case.sh <out.oacshm> <input script> [seconds to log] [rest seconds] [--restart]
 #
 # Both paths are relative to the repository (the bottle sees it as Y:\…).
+# A script whose name ends in `.drive` holds ac_drive.exe's arguments on its
+# first line instead (tools/ac_drive: the driver that follows the AI line).
 set -e
 root=${0:A:h:h:h}
 out=$1
@@ -29,8 +31,13 @@ elif [[ $5 == --wait ]]; then
   # --wait n: a fresh session (locked) left n seconds before the respawn.
   sleep $6
 fi
+# Two loggers at once, merged at the end (shm_log_merge): one logger drops a
+# packet when all its copies were torn (06-driven-case.md); two rarely drop
+# the same. A driven case needs every step's inputs.
 $C/wine --bottle assettocorsa build/windows/ac_shm_log.exe "$(win $out)" $seconds > "${out%.oacshm}.logger.txt" 2>&1 &
 logger=$!
+$C/wine --bottle assettocorsa build/windows/ac_shm_log.exe "$(win ${out%.oacshm}.b.oacshm)" $seconds > "${out%.oacshm}.logger.b.txt" 2>&1 &
+loggerB=$!
 sleep 2
 # The datagram is sometimes not acted on (orig_case2, orig_case3: no respawn
 # in the log): check the log for the respawn's all-zero wheel loads and send
@@ -46,6 +53,13 @@ for try in 1 2 3; do
   echo "no respawn yet (try $try)"
 done
 sleep $rest
-$C/wine --bottle assettocorsa build/windows/ac_input.exe "$(win $script)" | tee "${out%.oacshm}.input.txt"
-wait $logger
+if [[ $script == *.drive ]]; then
+  args=("${(@Q)${(z)$(head -1 $script)}}")
+  $C/wine --bottle assettocorsa build/windows/ac_drive.exe "${args[@]}" | tee "${out%.oacshm}.input.txt"
+else
+  $C/wine --bottle assettocorsa build/windows/ac_input.exe "$(win $script)" | tee "${out%.oacshm}.input.txt"
+fi
+wait $logger $loggerB
+mv $out ${out%.oacshm}.a.oacshm
+build/macos-arm64-debug/tools/shm_tools/shm_log_merge ${out%.oacshm}.a.oacshm ${out%.oacshm}.b.oacshm $out
 echo "wrote $out"

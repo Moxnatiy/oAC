@@ -9,6 +9,7 @@
 
 #include "oracle_case.h"
 #include "raycast_case.h"
+#include "collide_case.h"
 
 #include <ode/ode.h>
 
@@ -180,6 +181,31 @@ int main(int argc, char** argv) {
         const char* names[] = {"mesh-ray count", "mesh-ray pos normal depth", "ray-mesh count", "ray-mesh pos normal depth"};
         for (std::size_t a = 0; a < ours.arrays.size(); ++a) diff += compare(names[a], ours.arrays[a], theirs.arrays.at(a));
         std::printf("raycast: %s\n", diff ? "differs" : "identical bit for bit");
+    } else if (in.op == kOpCollideBox) {
+        dAllocateODEDataForThread(dAllocateMaskAll);
+        CollideApi api;
+        api.dataCreate = [] { return static_cast<void*>(dGeomTriMeshDataCreate()); };
+        api.buildSingle = [](void* d, const void* v, int vs, int vc, const void* i, int ic, int is) {
+            dGeomTriMeshDataBuildSingle(static_cast<dTriMeshDataID>(d), v, vs, vc, i, ic, is);
+        };
+        api.createTriMesh = [](void* s, void* d, void*, void*, void*) {
+            return static_cast<void*>(dCreateTriMesh(static_cast<dSpaceID>(s), static_cast<dTriMeshDataID>(d), nullptr, nullptr, nullptr));
+        };
+        api.worldCreate = [] { return static_cast<void*>(dWorldCreate()); };
+        api.bodyCreate = [](void* w) { return static_cast<void*>(dBodyCreate(static_cast<dWorldID>(w))); };
+        api.bodySetPosition = [](void* b, float x, float y, float z) { dBodySetPosition(static_cast<dBodyID>(b), x, y, z); };
+        api.bodySetRotation = [](void* b, const float* R) { dBodySetRotation(static_cast<dBodyID>(b), R); };
+        api.createBox = [](void* s, float x, float y, float z) { return static_cast<void*>(dCreateBox(static_cast<dSpaceID>(s), x, y, z)); };
+        api.geomSetBody = [](void* g, void* b) { dGeomSetBody(static_cast<dGeomID>(g), static_cast<dBodyID>(b)); };
+        api.geomSetOffsetPosition = [](void* g, float x, float y, float z) { dGeomSetOffsetPosition(static_cast<dGeomID>(g), x, y, z); };
+        api.geomSetOffsetRotation = [](void* g, const float* R) { dGeomSetOffsetRotation(static_cast<dGeomID>(g), R); };
+        api.collide = [](void* a, void* b, int f, void* c, int s) {
+            return dCollide(static_cast<dGeomID>(a), static_cast<dGeomID>(b), f, static_cast<dContactGeom*>(c), s);
+        };
+        const Blob ours = runCollideBox(in, api);
+        diff += compare("contact count", ours.arrays[0], theirs.arrays.at(0));
+        diff += compare("contacts pos normal depth", ours.arrays[1], theirs.arrays.at(1));
+        std::printf("box-mesh collide: %s\n", diff ? "differs" : "identical bit for bit");
     } else if (in.op == kOpSctm) {
         Blob ours;
         if (argc < 4 || !readBlob(argv[3], ours) || ours.arrays.empty()) {

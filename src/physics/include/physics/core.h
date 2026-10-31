@@ -59,6 +59,10 @@ public:
     // Instruments, not behaviour: called right before and right after
     // dWorldStep (tools/ode_oracle snapshots the world there). Empty: nothing.
     std::function<void(dWorldID, float)> beforeWorldStep, afterWorldStep;
+    // An instrument (tools/ode_oracle op 10): every narrow-phase dCollide of
+    // nearCallback with its inputs and the contacts it returned.
+    static inline std::function<void(dGeomID g1, dGeomID g2, int maxContacts, const dContactGeom* contacts, int n)>
+        collideHook;
 
 private:
     void collisionStep(float dt); // 0x1402cbf90

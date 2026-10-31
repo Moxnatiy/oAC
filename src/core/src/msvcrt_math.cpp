@@ -189,3 +189,10 @@ float acosf(float x) {
 }
 
 } // namespace oac::crt::msvc
+
+// C linkage for third_party/ode: its dSin, dCos and dAcos (include/ode/
+// common.h) are acs.exe's MSVCR120 sinf, cosf, acosf — dxStepBody's finite
+// rotation (0x140353860) calls sinf and cosf every step.
+extern "C" float oac_crt_sinf(float x) { return oac::crt::msvc::sinf(x); }
+extern "C" float oac_crt_cosf(float x) { return oac::crt::msvc::cosf(x); }
+extern "C" float oac_crt_acosf(float x) { return oac::crt::msvc::acosf(x); }

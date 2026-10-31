@@ -1,6 +1,7 @@
 #include "physics/tyre.h"
 
 #include "core/crt.h"
+#include "core/transform.h"
 
 #include <cmath>
 #include <cstdio>
@@ -725,9 +726,13 @@ void Tyre::step(float dt) {
             core::vec3f axis{up.z * n.y - up.y * n.z, up.x * n.z - up.z * n.x, up.y * n.x - up.x * n.y};
             const float l = std::sqrt(axis.y * axis.y + axis.x * axis.x + axis.z * axis.z);
             if (l != 0.0f) axis = {axis.x * (1.0f / l), axis.y * (1.0f / l), axis.z * (1.0f / l)};
-            (void)angle;
-            // Not exercised by a car at rest on a flat pit lane; the rotation of
-            // the normal is to be implemented with createFromAxisAngle when needed.
+            // n as a row vector through createFromAxisAngle(axis, angle)
+            // (0x140283d63), translation row included (0x140283d6f..0x140283df4:
+            // ((M11·x + M21·y) + M31·z) + M41, …); the contact point is the hit
+            // point (0x140283de8).
+            const core::mat44f r = core::createFromAxisAngle(axis, angle);
+            n = {((r.M11 * n.x + r.M21 * n.y) + r.M31 * n.z) + r.M41, ((r.M12 * n.x + r.M22 * n.y) + r.M32 * n.z) + r.M42,
+                 ((r.M13 * n.x + r.M23 * n.y) + r.M33 * n.z) + r.M43};
             contactPoint_ = hit.pos;
         } else {
             const float t = n.y * (hit.pos.y - worldPosition_.y) + n.x * (hit.pos.x - worldPosition_.x) + n.z * (hit.pos.z - worldPosition_.z);

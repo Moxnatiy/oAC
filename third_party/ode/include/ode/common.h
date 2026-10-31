@@ -103,15 +103,30 @@ typedef dReal dQuaternion[4];
 
 #if defined(dSINGLE)
 
+/* OpenAsetto: the transcendental functions are the C runtime's as acs.exe
+   computes them — MSVCR120.dll's sinf, cosf, atan2f, acosf (rule 14) —
+   from src/core (core/crt.h), not the platform's libm. See
+   OPENASETTO_CHANGES.md. */
+#ifdef __cplusplus
+extern "C" {
+#endif
+float oac_crt_sinf(float);
+float oac_crt_cosf(float);
+float oac_crt_acosf(float);
+float oac_musl_atan2f(float, float);
+#ifdef __cplusplus
+}
+#endif
+
 #define REAL(x) (x##f)					/* form a constant */
 #define dRecip(x) ((1.0f/(x)))				/* reciprocal */
 #define dSqrt(x) (sqrtf(x))			/* square root */
 #define dRecipSqrt(x) ((1.0f/sqrtf(x)))		/* reciprocal square root */
-#define dSin(x) (sinf(x))				/* sine */
-#define dCos(x) (cosf(x))				/* cosine */
+#define dSin(x) (oac_crt_sinf(x))			/* sine */
+#define dCos(x) (oac_crt_cosf(x))			/* cosine */
 #define dFabs(x) (fabsf(x))			/* absolute value */
-#define dAtan2(y,x) (atan2f(y,x))		/* arc tangent with 2 args */
-#define dAcos(x) (acosf(x))
+#define dAtan2(y,x) (oac_musl_atan2f(y,x))	/* arc tangent with 2 args */
+#define dAcos(x) (oac_crt_acosf(x))
 #define dFMod(a,b) (fmodf(a,b))		/* modulo */
 #define dFloor(x) floorf(x)			/* floor */
 #define dCeil(x) ceilf(x)			/* ceil */

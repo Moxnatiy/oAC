@@ -10,7 +10,7 @@ RecordedControls::RecordedControls(const ShmLog& log) {
         if (r->bytes.size() < sizeof(SPageFilePhysics)) continue;
         SPageFilePhysics p;
         std::memcpy(&p, r->bytes.data(), sizeof p);
-        byPacket_[p.packetId] = {p.gas, p.brake, p.steerAngle};
+        byPacket_[p.packetId] = {p.gas, p.brake, p.steerAngle, p.gear};
     }
 }
 

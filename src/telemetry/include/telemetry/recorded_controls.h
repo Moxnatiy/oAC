@@ -21,6 +21,9 @@ namespace oac::telemetry {
 
 struct RecordedControl {
     float gas = 0.0f, brake = 0.0f, steer = 0.0f;
+    // The page's gear (0 reverse, 1 neutral, 2 first…) after the step: not an
+    // input, but it tells the auto shifter's cutoff from a released key.
+    std::int32_t gear = 0;
 };
 
 class RecordedControls {

@@ -22,7 +22,19 @@ original's), then confirmed in the original's disassembly.
 | `_dSafeNormalize3` (`ode/src/odemath.cpp`) | 0x14034b410 | `a[i] /= aa[idx]` three times → one `1/aa[idx]` (DIVSS) and three MULSS | the respawn diff (03-car-at-rest.md, eleventh pass): the tyres' contact normals differed by one ulp at step 0, identical after |
 | `_dSolveL1` (`ode/src/fastlsolve.c`), the loop over the rows past the last multiple of 4 | 0x140390db0..0x140390f0d | per 12-element block, unless the two arrays overlap within it, elements 0–3 and 4–7 into two 4-lane accumulators (MULPS/ADDPS), 8–11 into the scalar sum in order; after the blocks the lanes folded `(s2 + s0) + (s3 + s1)` (`s = v + w`) and added to the scalar sum; the left-over elements in order | the scan below; changes our run from step 3 on |
 
+| `dSin`, `dCos`, `dAcos`, `dAtan2` (`include/ode/common.h`) | `dxStepBody` 0x140353860 calls MSVCR120's `sinf`/`cosf` for the finite rotation every body uses | the platform's `sinf`/`cosf`/`acosf`/`atan2f` → `oac_crt_sinf`, `oac_crt_cosf`, `oac_crt_acosf` (src/core/src/msvcrt_math.cpp, msvcr120's bits) and `oac_musl_atan2f`; `oac_ode` links `oac_crt` and `oac_musl` | the lap case (06-driven-case.md, fourth pass): `dWorldStep` at step 9635 gave a wheel body's `q` and `R` 1–4 ulp off acs.exe's (θ = \|ω\|·h/2 past the series' 1e-4); identical after |
+
 ### Found, not changed yet
+
+* The box–trimesh collider (`collision_trimesh_box.cpp`,
+  `sTrimeshBoxColliderData::_cldClipping` 0x140387a40): on the lap case's
+  step 25157 (`captures/lap_case/collide3/c_25157_61.case`, op 10) acs.exe's
+  13th contact has depth 7.4505806e-09 where ours has −0. The depth loop
+  itself (0x140388700..0x14038875b: `(x·n0 + y·n1) + z·n2`, clamped to 0,
+  negated) is upstream's; the clipped points differ — the planes,
+  `_dSafeNormalize3`, `_cldClipPolyToPlane` (0x140387880) are still to be
+  read against the binary. All 74 other box–curb cases of steps
+  25140–25162 are identical.
 
 * `_dLDLTRemove` (0x14034c420): the loop `t[i] = L[i] / d[i]` is vectorised
   with `RCPPS` and one Newton–Raphson step, `L · (2r − r·r·d)` (0x14034c6b0..

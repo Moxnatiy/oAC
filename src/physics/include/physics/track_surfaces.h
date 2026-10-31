@@ -82,6 +82,17 @@ public:
         rayHook;
 
     std::size_t meshCount() const { return meshes_.size(); }
+    // An instrument (tools/ode_oracle op 10): the vertices and indices of the
+    // mesh behind a track geom; false for any other geom.
+    bool meshData(dGeomID g, const std::vector<float>*& vertices, const std::vector<std::uint16_t>*& indices) const {
+        for (const auto& m : meshes_)
+            if (m->geom == g) {
+                vertices = &m->vertices;
+                indices = &m->indices;
+                return true;
+            }
+        return false;
+    }
     std::size_t unmatched() const { return unmatched_; }
 
 private:

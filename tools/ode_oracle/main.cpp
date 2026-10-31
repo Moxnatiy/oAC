@@ -18,6 +18,7 @@
 
 #include "oracle_case.h"
 #include "raycast_case.h"
+#include "collide_case.h"
 
 #include <windows.h>
 
@@ -551,6 +552,27 @@ Blob runRaycastOp(Blob& in) {
     return runRaycast(in, api);
 }
 
+// Op 10: a box on a body against a track mesh with acs.exe's ODE (acs.pdb
+// publics).
+Blob runCollideBoxOp(Blob& in) {
+    reinterpret_cast<int (*)(unsigned)>(at(kInitODE2))(0);
+    reinterpret_cast<int (*)(unsigned)>(at(0x140340b90))(~0u); // dAllocateODEDataForThread(dAllocateMaskAll)
+    CollideApi api;
+    api.dataCreate = reinterpret_cast<decltype(api.dataCreate)>(at(0x14034b1b0));      // dGeomTriMeshDataCreate
+    api.buildSingle = reinterpret_cast<decltype(api.buildSingle)>(at(0x14034b170));    // dGeomTriMeshDataBuildSingle
+    api.createTriMesh = reinterpret_cast<decltype(api.createTriMesh)>(at(0x14034b0f0)); // dCreateTriMesh
+    api.worldCreate = reinterpret_cast<decltype(api.worldCreate)>(at(0x1403401f0));    // dWorldCreate
+    api.bodyCreate = reinterpret_cast<decltype(api.bodyCreate)>(at(0x14033ef50));      // dBodyCreate
+    api.bodySetPosition = reinterpret_cast<decltype(api.bodySetPosition)>(at(0x14033fbb0));
+    api.bodySetRotation = reinterpret_cast<decltype(api.bodySetRotation)>(at(0x14033fc00));
+    api.createBox = reinterpret_cast<decltype(api.createBox)>(at(0x14034a320));        // dCreateBox
+    api.geomSetBody = reinterpret_cast<decltype(api.geomSetBody)>(at(0x140344620));
+    api.geomSetOffsetPosition = reinterpret_cast<decltype(api.geomSetOffsetPosition)>(at(0x140344800));
+    api.geomSetOffsetRotation = reinterpret_cast<decltype(api.geomSetOffsetRotation)>(at(0x140344870));
+    api.collide = reinterpret_cast<decltype(api.collide)>(at(0x140344120));            // dCollide
+    return runCollideBox(in, api);
+}
+
 } // namespace
 
 // A crash inside acs.exe's code (a field a case left 0, a pointer not
@@ -631,6 +653,7 @@ int runOne(const char* casePath, const char* resultPath) {
     else if (in.op == kOpSctm) out = runSctm(in);
     else if (in.op == kOpRaycast) out = runRaycastOp(in);
     else if (in.op == kOpCall) out = runCall(in);
+    else if (in.op == kOpCollideBox) out = runCollideBoxOp(in);
     else {
         std::fprintf(stderr, "unknown op %u\n", in.op);
         return 1;

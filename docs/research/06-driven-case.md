@@ -77,6 +77,54 @@ Physics reads the lock only there and in `AutoBlip::step`.
 | `orig_brakehold` | unlocked; brake held across the respawn (92580) | step 0 identical to the unlocked ones |
 | `orig_case2` | a fresh session after acs.exe had crashed; `pit` sent after 30 s; Drive; the case 1 inputs | no respawn in the log (no zero-load packet); before it the car carried 10 730 N against its 10 066 N weight, with a pit crew at the car (PitStop) — not understood, not used |
 
+## Fourth pass (2026-10-31): a lap of magione driven by a bot
+
+**The case.** `tools/ac_drive` (`ac_drive.exe <fast_lane.ai> <s> --pit
+<pit_lane.ai> --flip`) drives lotus_elise_sc from the pit box along the
+pit-lane line onto the lap line with the keyboard (pursuit steering, speed
+from the line's curvature — a driver's choices, nothing of them enters the
+physics: the page records the controls each step used). The AI line is
+read as `AISpline::loadVersion7` (0x1402a8b80) reads it: version, point
+count, lapTime, a u32, then per point vec3f, pointLength, tag (20 bytes).
+Session: race.ini, assists.ini, controls.ini of the bottle, copied into
+`captures/lap_case/`. Procedure (a fresh acs.exe, nothing driven before the
+respawn — a respawn keeps the tyres' heat, lap1 diverged at step 0 on
+`tyreTempI`): start, Drive, 30 s, `drive_case.sh <out> magione.drive 175
+10`, then `ac_world_dump` for the rear toe anchors. Ours: `rest_probe
+--respawn-steps <packet + 300> --seconds 172 --race-ini/--assists-ini/
+--controls-ini captures/lap_case/… --inject-anchors <world> 15,20 --inputs
+<capture> --inputs-offset <packet>`.
+
+**What it found, in order of the first divergence** (lap2, then lap3):
+
+| steps bit-exact | first divergence | cause | fix |
+|---|---|---|---|
+| 5841 | `gas` | the cutoff rule took a released-and-pressed key (gas 0 for 68 steps, then the ramp from 0.012, no gear change) for the shifter's cutoff | a drop to 0 is the cutoff only while ours' `gasCutoff` runs, or when the recorded gear rises within the cutoff's length (the shifter cuts only on an upshift, gas > 0.2, 0x1402ba7f0); `RecordedControl::gear` |
+| 6876 | `numberOfTyresOut` | `LapInvalidator::currentTyresOut`, not physics; not ported | skipped in the diff |
+| 9635 | `wheelSlip[1]` (a few ulp) | `dWorldStep` (the batch: 1 of 1230 cases): a wheel's `q`/`R` — ODE's finite rotation called Apple's `sinf`/`cosf` | ODE's `dSin`/`dCos`/`dAcos`/`dAtan2` → msvcr120's (third_party/ode/OPENASETTO_CHANGES.md) |
+| 16385 | tyre 0's load, camber (a curb) | the steep-hit branch of `Tyre::step` (cosA ≤ 0.96) was a stub: the normal is turned by `acosf(cosA) − acosf(0.96)` about `up × n` (createFromAxisAngle 0x140283d63, the row-vector product with the translation row 0x140283d6f..0x140283df4) | ported (tyre.cpp) |
+| 21287 | `wheelAngularSpeed[0]` under ABS | ABS (RATE_HZ 240 → every 2nd step) and TC (120 → every 3rd) tick on an accumulated time that the respawn keeps; ours ran 15000 steps before the respawn, the original packet + 300 (`updatePhysics` 0x140186ef0 counts its first 300 calls) | `rest_probe --respawn-steps <packet + 300>` |
+| 31597 (lap2) | `speedKmh` | a packet the logger never confirmed: the step's inputs unknown | two loggers at once, merged (`shm_log_merge`) |
+| **25159** (lap3) | `wheelSlip[3]` (a few ulp) | the car's box collider on a curb: one contact of the box–trimesh collider has depth 7.45e-9 in acs.exe's ODE, −0 in ours (op 10, step 25157) | **open**: `_cldClipping` against the binary |
+
+lap3 is bit-exact for **25 159 steps (75.5 s)**: the respawn, rest, the pit
+lane on the auto shifter, the lap line with throttle, braking with ABS and
+TC, curbs, two spins. Two loggers still lose packets that only live while
+the physics catches up (`WAS LATE, HAD TO LOOP`): 5 at packets
+62127–62337 (step ≈ 45 000) — past the open divergence.
+
+New instruments: `PhysicsCore::collideHook` + `rest_probe --collide-case
+<prefix> <from> <to>` + op 10 (`tools/ode_oracle/collide_case.h`: a box on
+a body against the mesh's nearby triangles through acs.exe's `dCollide`);
+`TrackSurfaces::meshData`. **The oracle's world snapshot has no contact
+joints**: a batch case on a step with a box contact crashes (op 9's world
+rebuild) — to add before the batch can cover collisions.
+
+Not ported, seen on the way: `SpeedLimiter::step` (0x1402bb910: on a
+`isPitlane` surface, above 80 km/h `acEngine.electronicOverride = 0`, above
+81 `brakeSystem.electronicOverride = RaceEngineer::getOptimalBrake`; the bot
+stays below 60 in the pit lane), `LapInvalidator`.
+
 ## Third pass (2026-10-30): per-function oracle in batch — the whole case bit-exact
 
 **The method changed.** Instead of narrowing one divergence of one long
