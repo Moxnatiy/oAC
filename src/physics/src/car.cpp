@@ -153,6 +153,25 @@ Car::~Car() {
     if (fuelTankJoint_) dJointDestroy(fuelTankJoint_);
 }
 
+float Car::getOptimalBrake() const {
+    // RaceEngineer::getOptimalBrake (0x14027c320), as its instructions group
+    // it: per axle ((cD₁·load₁ + cD₀·load₀) · 0.5f (0x1414196ec)) · the
+    // axle's first tyre's loadedRadius, cD = getCorrectedD(getDX(load));
+    // front / (brakePower · frontBias), rear / (brakePower · (1.0f −
+    // frontBias)) — BrakeSystem's frontBias field, not getFrontBias. The
+    // front unless it is not below the rear (COMISS + JNC, 0x14027c49a).
+    auto cd = [this](int i) { return tyres_[i]->correctedD(tyres_[i]->getDX(tyres_[i]->status().load)); };
+    const float c0 = cd(0);
+    const float c1 = cd(1);
+    const float front = ((c1 * tyres_[1]->status().load + c0 * tyres_[0]->status().load) * 0.5f) * tyres_[0]->status().loadedRadius;
+    const float c2 = cd(2);
+    const float c3 = cd(3);
+    const float rear = ((c3 * tyres_[3]->status().load + c2 * tyres_[2]->status().load) * 0.5f) * tyres_[2]->status().loadedRadius;
+    const float f = front / (brakeSystem_->getBrakePower() * brakeSystem_->frontBias);
+    const float r = rear / (brakeSystem_->getBrakePower() * (1.0f - brakeSystem_->frontBias));
+    return !(f >= r) ? f : r;
+}
+
 float Car::getBaseCarHeight() const {
     // max(−(base₀.y − radius₀), −(base₂.y − radius₂)): the front and the rear
     // axle's wheel radius below the body's origin.
@@ -442,12 +461,37 @@ void Car::step(float dt) {
         tractionControl_.step(dt, in, drivetrain_->acEngine.electronicOverride);
     }
     stage("tractionControl", true);
-    // SpeedLimiter (not ported), CarColliderManager, then:
+    // SpeedLimiter::step (0x1402bb910).
+    {
+        SpeedLimiterInputs in;
+        for (int i = 0; i < 4; ++i) in.surfaces[static_cast<std::size_t>(i)] = tyres_[i]->surfaceDef();
+        in.speedMS = speed_;
+        in.optimalBrake = [this] { return getOptimalBrake(); };
+        speedLimiter_.step(in, drivetrain_->acEngine.electronicOverride, brakeSystem_->electronicOverride);
+    }
+    // CarColliderManager (not ported), then:
     setupManager_->step();
-    // Telemetry, DriftModeComponent, PerformanceMeter, LapInvalidator,
-    // PenaltyManager (car 0 only), SplineLocator: not ported — none touches
-    // the bodies. Then StabilityControl::step (0x1402bfa50); TimeTransponder,
-    // FuelLapEvaluator: not ported.
+    // Car 0 only (physicsGUID == 0, the one car ours runs): Telemetry,
+    // DriftModeComponent, PerformanceMeter (not ported — none touches the
+    // bodies), LapInvalidator::step (0x1402c0580), PenaltyManager (not
+    // ported); then SplineLocator (not ported), StabilityControl::step
+    // (0x1402bfa50); TimeTransponder, FuelLapEvaluator: not ported.
+    {
+        LapInvalidatorInputs in;
+        in.physicsTime = engine_.physicsTime();
+        in.lastCollisionWithCarTime = 0.0; // car–car collisions: not ported
+        for (int i = 0; i < 4; ++i) in.surfaces[static_cast<std::size_t>(i)] = tyres_[i]->surfaceDef();
+        in.penaltyMode = static_cast<PenaltyMode>(engine_.penaltyMode);
+        in.allowedTyresOut = engine_.allowedTyresOut;
+        // Car 0's controls provider exists; its suppressPenalties is not read.
+        in.hasControlsProvider = true;
+        in.speedMS = speed_;
+        lapInvalidator_.step(in);
+        if (lapInvalidator_.penaltyRequested() && !penaltyWarned_) {
+            std::printf("WARNING: a penalty (PenaltyMode %d) is not ported\n", engine_.penaltyMode);
+            penaltyWarned_ = true;
+        }
+    }
     {
         StabilityControlInputs in;
         in.mass = body_->getMass();

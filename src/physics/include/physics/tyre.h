@@ -100,6 +100,9 @@ struct TyreCompound {
     float Fz0 = 0, modelFz0 = 2000.0f, relaxationLength = 0, rr0 = 0, rr1 = 0, rrSA = 0, rrSR = 0, rrSlip = 0;
     float pressureSpringGain = 0, pressureRRGain = 0, pressureGainD = 0, idealPressure = 0;
     float pressureStatic = 0; // PRESSURE_STATIC; also the pressure reference
+    // TyreModelData::Dx0, Dx1 (+0xc, +0x10): DX0, DX1 for VERSION < 5
+    // (initCompounds), else the ctor's 0. Tyre::getDX's linear branch.
+    float dx0 = 0, dx1 = 0;
     SCTM scTM;
     // [THERMAL_FRONT] / [THERMAL_FRONT_n] (or REAR) PERFORMANCE_CURVE: core
     // temperature → grip (TyreThermalModel::performanceCurve).
@@ -216,6 +219,17 @@ private:
     void stepThermalFlows(float dt);    // stepThermalModel's part under the finite-input check
     void stepDirtyLevel(float dt, float speed, const SurfaceDef* surface); // 0x1402843d0
 
+public:
+    // Tyre::surfaceDef (+0x410): the last step's hit surface, null without a
+    // hit (LapInvalidator, SpeedLimiter).
+    const SurfaceDef* surfaceDef() const { return surfaceDef_; }
+    // Tyre::getDX (0x140280240): the longitudinal D at a load, through the
+    // blister. RaceEngineer::getOptimalBrake.
+    float getDX(float load) const;
+    float correctedD(float d) const { return getCorrectedD(d); } // Tyre::getCorrectedD (0x140280190)
+
+private:
+
     TyreThermalModel thermal_;
     const PhysicsEngine* physics_ = nullptr; // Tyre::car->ksPhysics
     const float* carSpeed_ = nullptr;        // Car::getSpeed; null without a car
@@ -240,6 +254,7 @@ private:
     // TyreModelData (the parts used)
     int version_ = 0;
     float Fz0_ = 0, relaxationLength_ = 0, rr0_ = 0, rr1_ = 0, rrSA_ = 0, rrSR_ = 0, rrSlip_ = 0;
+    float dx0_ = 0, dx1_ = 0; // TyreModelData::Dx0, Dx1
     float pressureSpringGain_ = 0, pressureRRGain_ = 0, pressureGainD_ = 0, idealPressure_ = 0, pressureRef_ = 0;
     config::Curve wearCurve_;    // modelData.wearCurve of the current compound
     bool useLoadForVKM_ = false; // Tyre::useLoadForVKM (+0x5a0): tyres.ini [VIRTUALKM] USE_LOAD

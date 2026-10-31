@@ -626,6 +626,15 @@ int main(int argc, char** argv) {
         c.stageHook = [&c, &core, &engine, path, listed](const char* group, bool after) {
             if (step < batchFrom || step > batchTo) return;
             const std::string g = group;
+            if (g == "aero" && !after) {
+                // RaceEngineer::getOptimalBrake on the state before the aero
+                // stage (op 9 on the Car image; a pure function).
+                const std::string p = path("getOptimalBrake", 0);
+                const auto k = oracle::optimalBrakeCase(core.world(), c, engine);
+                oracle::writeBlob(p + ".case", k.c.toBlob(core.world(), 0.003f));
+                oracle::writeBlob(p + ".ours", k.c.ours(core.world(), {}, c.getOptimalBrake()));
+                listed(p);
+            }
             if (g == "aero") {
                 // AeroMap::step (op 9 on the Car image, car_case.h).
                 const std::string p = path("AeroMap_step", 0);
@@ -999,6 +1008,7 @@ int main(int argc, char** argv) {
         p.cgHeight = c.getCGHeight();
         p.autoShifterOn = c.autoShift().isActive ? 1 : 0;
         p.ballast = c.ballastKG();
+        p.numberOfTyresOut = c.lapInvalidator().currentTyresOut(); // lapInvalidator.currentTyresOut
         p.airDensity = c.airDensity();
         p.brakeBias = c.brakeSystem().getFrontBias();
         // currentMaxRpm: avatar->physicsState.limiterRPM — Car::getPhysicsState's

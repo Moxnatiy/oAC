@@ -28,8 +28,10 @@
 #include "physics/car_body.h"
 #include "physics/drivetrain.h"
 #include "physics/engine.h"
+#include "physics/lap_invalidator.h"
 #include "physics/setup.h"
 #include "physics/setup_screen.h"
+#include "physics/speed_limiter.h"
 #include "physics/stability_control.h"
 #include "physics/steering.h"
 #include "physics/suspension.h"
@@ -129,12 +131,16 @@ public:
     AutoBlip& autoBlip() { return autoBlip_; }
     AutoShifter& autoShift() { return autoShift_; }
     StabilityControl& stabilityControl() { return stabilityControl_; }
+    const LapInvalidator& lapInvalidator() const { return lapInvalidator_; } // Car::lapInvalidator (+0x3a18)
     AeroMap& aeroMap() { return aero_; } // Car::aeroMap (+0xab8)
     float ballastKG() const { return ballastKG_; }
     float airDensity() const { return aero_.airDensity; } // aeroMap.airDensity
     // Car::getCGHeight (0x1402703b0): body->getPosition().y (vtable +0xa0)
     // − (Σ tyres' contactPoint.y, from 0) · 0.25f (0x3e800000).
     float getCGHeight() const;
+    // RaceEngineer::getOptimalBrake (0x14027c320): the brake input at which
+    // the axle that locks first just reaches its tyres' grip (SpeedLimiter).
+    float getOptimalBrake() const;
     CarControls controls;
     // Car::getSpeed (0x140272160): valueCache.speed, set by stepPreCacheValues.
     float getSpeed() const { return speed_; }
@@ -195,6 +201,9 @@ private:
     bool isGearboxLocked_ = false;    // Car::isGearboxLocked (the session-start lock is not ported)
     TractionControl tractionControl_; // Car::tractionControl
     StabilityControl stabilityControl_; // Car::stabilityControl (+0x34f0)
+    LapInvalidator lapInvalidator_;     // Car::lapInvalidator (+0x3a18)
+    SpeedLimiter speedLimiter_;         // Car::speedLimiter (+0xaa8)
+    bool penaltyWarned_ = false;        // ours: the not-ported warning printed once
     // [CONTROLS] STEER_LOCK, STEER_RATIO (Car::initCarData; Car 0x174,
     // 0x178) and Car::step's finalSteerAngleSignal (0x8).
     float steerLock_ = 0.0f, steerRatio_ = 0.0f, finalSteerAngleSignal_ = 0.0f;

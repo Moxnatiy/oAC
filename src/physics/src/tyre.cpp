@@ -181,6 +181,8 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
         const float dy0 = getF(ini, s, "DY0");
         const float dy1 = getF(ini, s, "DY1");
         softD = 3000.0f * 0.0005f * dy1 + dy0;
+        c.dx0 = getF(ini, s, "DX0");
+        c.dx1 = getF(ini, s, "DX1");
     }
     if (5 <= version) {
         c.Fz0 = getF(ini, s, "FZ0");
@@ -419,6 +421,25 @@ float Tyre::getCorrectedD(float d) const {
     return v;
 }
 
+float Tyre::getDX(float load) const {
+    // Tyre::getDX (0x140280240). The blister factor in double: b =
+    // status.blister · 0.01 (0x1404f8da8), above 1.0 (0x1404abb20) → 1,
+    // otherwise below 0 (or NaN) → 0; the divisor b · 0.20000000298023224
+    // (0x1404f8db0, the float 0.2 widened) + 1.0.
+    double b = status_.blister * 0.01;
+    b = b > 1.0 ? 1.0 : (b >= 0.0 ? b : 0.0);
+    const double div = b * 0.20000000298023224 + 1.0;
+    // modelData.dxLoadCurve (TyreModelData +0x160) with points: its cubic
+    // spline value; else with lsExpX (+0x1ec) ≠ 0: (powf(load, lsExpX) ·
+    // lsMultX) / load, 0 at load 0; else the linear (load · 0.0005f
+    // (0x1404e9cd4)) · Dx1 + Dx0. The quotient is rounded to float.
+    float d;
+    if (scTM_.dxLoadCurve.getCount() > 0) d = scTM_.dxLoadCurve.getCubicSplineValue(load);
+    else if (scTM_.lsExpX != 0.0f) d = load != 0.0f ? (crt::powf(load, scTM_.lsExpX) * scTM_.lsMultX) / load : 0.0f;
+    else d = (load * 0.0005f) * dx1_ + dx0_;
+    return static_cast<float>(static_cast<double>(d) / div);
+}
+
 void Tyre::stepDirtyLevel(float dt, float speed, const SurfaceDef* surface) {
     // Tyre::stepDirtyLevel (0x1402843d0). The original reads surfaceDef
     // without a check (it is set on this path); null here is a caller's bug.
@@ -505,6 +526,8 @@ void Tyre::setCompound(int index) {
     blisterGain_ = c.blisterGain;
     softnessIndex_ = c.softnessIndex;
     Fz0_ = c.modelFz0; // TyreModelData::Fz0, not the tyre model's FZ0
+    dx0_ = c.dx0;
+    dx1_ = c.dx1;
     relaxationLength_ = c.relaxationLength;
     rr0_ = c.rr0;
     rr1_ = c.rr1;
@@ -901,6 +924,12 @@ std::vector<std::uint8_t> Tyre::acsImage() const {
     const std::int32_t version = version_;
     put(0x58, &version, 4);
     f(0x58 + 0x14, Fz0_);
+    // Dx0 0xc, Dx1 0x10, lsMultX 0x1e8, lsExpX 0x1ec (Tyre::getDX; the
+    // dxLoadCurve at 0x160 is left empty — no lotus tyre has one).
+    f(0x58 + 0xc, dx0_);
+    f(0x58 + 0x10, dx1_);
+    f(0x58 + 0x1e8, scTM_.lsMultX);
+    f(0x58 + 0x1ec, scTM_.lsExpX);
     const float rr[] = {relaxationLength_, rr0_, rr1_, rrSA_, rrSR_, rrSlip_};
     put(0x58 + 0x20, rr, sizeof rr);
     f(0x58 + 0x3c, pressureSpringGain_);

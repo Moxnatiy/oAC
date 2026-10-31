@@ -112,4 +112,23 @@ inline CarCase aeroStepCase(dWorldID w, physics::Car& car, const physics::Physic
     return k;
 }
 
+// RaceEngineer::getOptimalBrake (0x14027c320): `this` a RaceEngineer
+// (vtable 0x4f7f50, car +0x8) on a block of its own; the car image with its
+// BrakeSystem (+0x2ca0: frontBias 0x0, brakePowerMultiplier 0x4,
+// electronicOverride 0x8, brakePower 0x270). Returns a float.
+inline CarCase optimalBrakeCase(dWorldID w, physics::Car& car, const physics::PhysicsEngine& e) {
+    CarCase k = carImage(w, car, e);
+    auto& cb = k.c.blocks[static_cast<std::size_t>(k.car)];
+    const physics::BrakeSystem& b = car.brakeSystem();
+    std::memcpy(cb.data() + 0x2ca0, &b.frontBias, 4);
+    std::memcpy(cb.data() + 0x2ca4, &b.brakePowerMultiplier, 4);
+    std::memcpy(cb.data() + 0x2ca8, &b.electronicOverride, 4);
+    std::memcpy(cb.data() + 0x2ca0 + 0x270, &b.brakePower, 4);
+    const int re = k.c.addBlock(std::vector<std::uint8_t>(0x18, 0));
+    k.c.pointToVA(re, 0x0, 0x4f7f50); // ??_7RaceEngineer@@6B@
+    k.c.pointToBlock(re, 0x8, k.car);
+    k.c.setCall(0x27c320, 1, {{0, re}});
+    return k;
+}
+
 } // namespace oac::oracle

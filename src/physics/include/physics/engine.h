@@ -88,7 +88,11 @@ public:
     float mzLowSpeedReductionKMH = 3.0f, mzLowSpeedReductionMin = 0.5f;
     bool isEngineStallEnabled = true;     // ctor: false, then true
     double lockGearboxAtStartTimeMS = 0.0; // not used yet
-    int allowedTyresOut = -1;             // RaceManager::initOffline → setAllowedTyresOut; not used yet
+    int allowedTyresOut = -1;             // RaceManager::initOffline → setAllowedTyresOut; LapInvalidator
+    // PhysicsEngine::penaltyMode (+0xd4, PenaltyMode: 0 CutGas, 1
+    // InvalidateLap, 2 RecoverTime, 3 Nothing, 4 CutDetection): Nothing from
+    // the ctor; who changes it is not read. LapInvalidator.
+    int penaltyMode = 3;
     // PhysicsEngine::getAirDensity (0x140263a60): 1.2922f (0x1404f5edc) −
     // 0.0041f (0x1404f5ec8) · ambientTemperature.
     float getAirDensity() const { return 1.2922f - ambientTemperature * 0.0041f; }

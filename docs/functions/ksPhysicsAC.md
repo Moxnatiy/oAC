@@ -2102,3 +2102,65 @@ sign; `useFakeUndersteerFF` divides by the understeer factor. Not ported:
 it touches no body; the original's finalFF is 0.0097 at most at rest
 (orig_respawn8x_v2). The groupings are to be taken from the disassembly
 (`ghidra_projects/decomp/steerff.asm`) when it is ported.
+
+## `LapInvalidator` (0x20), `SpeedLimiter` (0x10), `RaceEngineer::getOptimalBrake`, `Tyre::getDX` — ported 2026-10-31
+
+Both components run in `Car::stepComponents`' tail (ghidra car_core:
+`TractionControl::step`, **`SpeedLimiter::step`**, `CarColliderManager`,
+`SetupManager`, then for car 0 only (`physicsGUID == 0`) `Telemetry`,
+`DriftModeComponent`, `PerformanceMeter`, **`LapInvalidator::step`**,
+`PenaltyManager`; then `SplineLocator`, `StabilityControl`,
+`TimeTransponder`, `FuelLapEvaluator`).
+
+**`LapInvalidator`** — `collisionSafeTime` double 0x0, `car` 0x8,
+`currentTyresOut` int 0x10, `isInPenaltyZone` bool 0x14,
+`lastBlackFlagTime` float 0x18. Car::Car writes 5000.0
+(0x40b3880000000000), null, **−1**, false, 0 (0x14026c4ac..0x14026c4d6);
+`init` (0x1402bb900) sets `car`. `step` (0x1402c0580):
+1. `physicsTime − Car::lastCollisionWithCarTime` (+0x3c30, 0 from the ctor)
+   not ≥ `collisionSafeTime` (COMISD + JNC) → `currentTyresOut = 0`, return;
+2. per tyre: `surfaceDef` (Tyre +0x410) non-null with `isValidTrack`
+   (SurfaceDef +0xa0) false → count, max `blackFlagTime` (+0xa4) from 0;
+3. `PhysicsEngine::penaltyMode` (+0xd4) CutGas: `lastBlackFlagTime = 0`
+   when `Car::getPenaltyTime() == 0`; CutDetection: when the max is 0; for
+   both, a larger max → `lastBlackFlagTime = max`, `isInPenaltyZone =
+   false`; other modes skip this;
+4. not in the zone: a controls provider, not `suppressPenalties`
+   (provider +0x10), `allowedTyresOut` (+0xd0) < count and ≠ −1 →
+   `onEnterPenaltyZone(count, max)`, in the zone; in the zone: count 0 →
+   out; else CutGas below 35 km/h (`getSpeed · 3.6f` 0x1404acd78 < 35.0f
+   0x1404b3b88) → `Car::clearPenalty`;
+5. `currentTyresOut = count` — the physics page's `numberOfTyresOut`.
+
+`onEnterPenaltyZone` (0x1402c03d0): CutGas — max > 0 and above 35 km/h →
+`Car::addPenalty(max)`; InvalidateLap — `TimeTransponder::addCut`;
+RecoverTime — once, with PerformanceMeter data, `addPenalty(5.0)` and
+`penaltyPerfTarget = currentSplit.t + 5.0` ("SETTING PENALTY TARGET");
+CutDetection — max > 0 and above 35 km/h → `addCut`. **Not ported**: these
+effects (ours reports the request, `physics/lap_invalidator`). Measured:
+`numberOfTyresOut` identical on lap3 (44 975 steps) and orig_case3.
+
+**`SpeedLimiter`** — `shoudLimit` 0x0, `isLimiting` 0x1, `car` 0x8.
+`step` (0x1402bb910): both false; `shoudLimit` = OR of the four tyres'
+`surfaceDef->isPitlane` (+0xb0, null skipped); then km/h = `getSpeed ·
+3.6f`; > 80.0f (0x1404b3724) → `acEngine.electronicOverride` (Car +0x5e8) =
+0, `isLimiting`; > 81.0f (0x1404fef00) → `brakeSystem.electronicOverride`
+(Car +0x2ca8) = `RaceEngineer::getOptimalBrake`. Ported
+(`physics/speed_limiter`); not reached on lap3 (below 60 km/h in the pit
+lane) — unit test only.
+
+**`RaceEngineer::getOptimalBrake`** (0x14027c320), the instructions'
+grouping: `cDᵢ = getCorrectedD(getDX(loadᵢ))`; `front = ((cD₁·load₁ +
+cD₀·load₀) · 0.5f) · tyres[0].loadedRadius`, `rear` the same with 2, 3 and
+`tyres[2].loadedRadius`; `front / (getBrakePower() · frontBias)`, `rear /
+(getBrakePower() · (1 − frontBias))` (the field, +0x2ca0, not
+`getFrontBias`); the front unless not below the rear. **Measured**: op 9
+on the Car image (`car_case.h optimalBrakeCase`), lap3 steps 21280–21290
+under ABS: 11 of 11 identical (≈ 0.46).
+
+**`Tyre::getDX(load)`** (0x140280240): `b = status.blister · 0.01`
+(double), > 1 → 1, not ≥ 0 → 0; `div = b · 0.20000000298023224 + 1.0`;
+`modelData.dxLoadCurve` with points → its cubic spline value; else
+`lsExpX ≠ 0` → `(powf(load, lsExpX) · lsMultX) / load` (0 at load 0); else
+`(load · 0.0005f) · Dx1 + Dx0` (Dx0/Dx1: tyres.ini DX0/DX1 for VERSION <
+5); the quotient in double, rounded to float.
