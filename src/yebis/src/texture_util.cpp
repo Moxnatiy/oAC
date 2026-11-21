@@ -136,6 +136,28 @@ GPUTexture* createRampTexture(GPUDevice& device) {
     return t;
 }
 
+bool initializeTextureUtil(GPUDevice& device, const AcsImage& acs, TextureUtilResources& out) {
+    out.small = std::make_unique<RenderTexture>();
+    out.small->initialize({0, 16, 16, 28, 1, 0, 0, 0});
+    if (!out.small->initializeDevice(device)) return false;
+    out.dither = createDitherTexture(device);
+    const std::uint8_t* noise = acs.at(kGaussianNoiseVA, kGaussianNoiseBytes);
+    SpectrumTables spectrum;
+    const std::uint8_t* strip = acs.at(kStripIndicesVA, 8);
+    if (!noise || !strip || !spectrum.load(acs)) return false;
+    out.noise = createGaussianNoiseTexture(device, noise);
+    out.spectrum = createSpectrumTexture(device, spectrum);
+    out.falloff = createFalloffTexture(device);
+    out.black = createSolidTexture(device, 0x00);
+    out.grey = createSolidTexture(device, 0x7f);
+    out.white = createSolidTexture(device, 0xff);
+    const GPUViewport& v0 = out.small->levelViewports()[0];
+    out.depth = device.createDepthStencilSurface(v0.width, v0.height, 0x2d, 0, 0, 0);
+    out.ramp = createRampTexture(device);
+    out.buffers = createDrawBuffers(device, strip);
+    return true;
+}
+
 DrawBuffers createDrawBuffers(GPUDevice& device, const std::uint8_t* stripIndices) {
     DrawBuffers b;
     b.rectVertices = device.createVertexBuffer(0xc0, 0x300, 0x200, 0, nullptr);

@@ -30,7 +30,12 @@ public:
 
     const RenderTexParam& param() const { return param_; }
     std::uint32_t createFlags() const { return createFlags_; }
+    // The used size (+0x5c, +0x60): the param's, set by Initialize.
+    std::uint32_t usedWidth() const { return usedWidth_; }
+    std::uint32_t usedHeight() const { return usedHeight_; }
     GPUTexture* texture() const { return texture_; }
+    // The surface drawn into (+0xb8): level 0 unless a separate one exists.
+    GPUSurface* renderSurface() const { return renderTarget_; }
     // The level viewports {0, 0, w, h, 0, 1} (+0x80).
     const std::vector<GPUViewport>& levelViewports() const { return levels_; }
     std::uint32_t state() const { return state_; }

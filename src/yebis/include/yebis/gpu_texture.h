@@ -30,6 +30,11 @@ public:
     bool setImage2D(const void* data, std::uint32_t level, std::uint32_t slice, bool flag);
     // IGPUBaseTexture::SetSamplerStateMode (0x140436580): modes < 0x10.
     bool setSamplerStateMode(std::uint32_t mode);
+    // SetSamplerStateMode_Filter (0x1404365b0; vtable +0x78): filter < 4
+    // into bits 0..1; SetSamplerStateMode_Address (0x1404365e0; +0x80):
+    // address < 4 into bits 2..3 — both through SetSamplerStateMode.
+    bool setSamplerStateModeFilter(std::uint32_t filter);
+    bool setSamplerStateModeAddress(std::uint32_t address);
 
     std::uint32_t levelCount() const { return levelCount_; }
     GPUSurface* level(std::uint32_t i) const { return levels_[i]; }

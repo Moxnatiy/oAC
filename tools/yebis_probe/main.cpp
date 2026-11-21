@@ -14,8 +14,7 @@
 #include "yebis/acs_image.h"
 #include "yebis/d3d_recorder.h"
 #include "yebis/gpu_device.h"
-#include "yebis/render_texture.h"
-#include "yebis/texture_util.h"
+#include "yebis/post_effect.h"
 
 #include <cstdio>
 #include <fstream>
@@ -49,13 +48,6 @@ int main(int argc, char** argv) {
     params.framebuffer = fxaaRtv;
     device.initializeDevice(&params);
 
-    // CTextureUtil::InitializeDevice: first its 16×16 render texture (+0x21648;
-    // its RENDERTEXPARAM as the oracle's `watch` shows it: flags 0, 16×16,
-    // R8G8B8A8_UNORM, 1 level), then the 4×4 dither texture.
-    RenderTexture small;
-    small.initialize({0, 16, 16, 28, 1, 0, 0, 0});
-    small.initializeDevice(device);
-    createDitherTexture(device);
     AcsImage acs;
     std::string error;
     const std::string acsPath = argc > 3 ? argv[3] : "Game Files/acs.exe";
@@ -63,21 +55,27 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
-    createGaussianNoiseTexture(device, acs.at(kGaussianNoiseVA, kGaussianNoiseBytes));
-    SpectrumTables spectrum;
-    if (!spectrum.load(acs)) {
-        std::fprintf(stderr, "no CIE tables in %s\n", acsPath.c_str());
-        return 1;
+
+    // CPostEffect::Initialize as the case calls it: glare and depth-of-field
+    // quality 3, flags 0x10060210, the init param PFX_INITPARAM::Initialize
+    // makes with the case's pokes.
+    PfxInitParam init;
+    init.multisamples = 1;
+    init.multisampleQuality = 0;
+    init.glareAfterimage = false;
+    init.glareGhost = true;
+    init.depthOfFieldEdgeQuality = -1;
+    init.apertureShape = 3;
+    init.glareResultBlur = 1.0f;
+    init.tonemapResampleFilter = -1;
+    init.alphaOutput = 2;
+    init.effectBufferCriterionWidth = 907;
+    init.maxParticles = 0;
+    PostEffect pfx(device, acs);
+    if (!pfx.initialize(init, 3, 3, 0x10060210)) {
+        if (pfx.notPorted().empty()) std::printf("Initialize failed\n");
+        else std::printf("Initialize stops at what is not ported: %s\n", pfx.notPorted().c_str());
     }
-    createSpectrumTexture(device, spectrum);
-    createFalloffTexture(device);
-    createSolidTexture(device, 0x00);
-    createSolidTexture(device, 0x7f);
-    createSolidTexture(device, 0xff);
-    const GPUViewport& v0 = small.levelViewports()[0];
-    device.createDepthStencilSurface(v0.width, v0.height, 45, 0, 0, 0);
-    createRampTexture(device);
-    createDrawBuffers(device, acs.at(kStripIndicesVA, 8));
 
     std::ofstream out(argv[1]);
     for (const auto& l : rec.lines()) out << l << '\n';

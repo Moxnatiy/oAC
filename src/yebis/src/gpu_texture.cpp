@@ -98,6 +98,16 @@ bool GPUTexture::setSamplerStateMode(std::uint32_t mode) {
     return true;
 }
 
+bool GPUTexture::setSamplerStateModeFilter(std::uint32_t filter) {
+    if (filter >= 4) return false;
+    return setSamplerStateMode((samplerMode_ & 0xfffffffcu) | filter);
+}
+
+bool GPUTexture::setSamplerStateModeAddress(std::uint32_t address) {
+    if (address >= 4) return false;
+    return setSamplerStateMode((address * 4) | (samplerMode_ & 0xfffffff3u));
+}
+
 // IGPUPixelContainer::CheckSetImage2D (0x14043a4d0) for the texture itself
 // (vtable +0x20): data, no multisampling, a type-3 container only slice 0,
 // DEFAULT usage.

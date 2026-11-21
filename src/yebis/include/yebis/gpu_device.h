@@ -57,6 +57,14 @@ public:
     // GetDeviceFormatSupport (0x1403d7b90): D3D11_FORMAT_SUPPORT bits as
     // YEBIS's own flags, for resource kinds 3..6.
     std::uint32_t getDeviceFormatSupport(std::uint32_t resourceKind, d3d::Format f);
+    // GetDeviceFormatUsageSupported (0x1403d7d00): the first format of the
+    // list whose support covers `mask` (an UNKNOWN there is `fallback`),
+    // else `fallback`.
+    d3d::Format getDeviceFormatUsageSupported(std::uint32_t mask, std::uint32_t resourceKind,
+                                              const d3d::Format* list, int n, d3d::Format fallback);
+    // CheckDeviceFormat (0x1403d7cb0; vtable +0x260): kinds 3..6 only
+    // (E_FAIL otherwise), true when the support covers `mask`.
+    bool checkDeviceFormat(std::uint32_t mask, std::uint32_t resourceKind, d3d::Format f);
 
     // SetRenderTarget (0x1403d5740 = _ED3D10OMRENDERTARGETS 0x1403d5410),
     // SetDepthStencilSurface (0x1403d5750 = 0x1403d54f0), SetViewport
@@ -102,6 +110,12 @@ public:
     d3d::Object* renderStateRasterizer(int mode) const { return renderState_[mode].rasterizer; }
     d3d::Object* samplerState(int mode) const { return sampler_[mode]; }
     std::uint32_t renderStateMode() const { return renderStateMode_; }
+    // A byte of the capability words +0x8c0 (0x1000000), +0x8c4 (0x10001)
+    // and +0x8c8 (occlusion queries) — read byte-wise by the effects:
+    // +0x8c0 (0), +0x8c3 (1, the depth-texture path), +0x8c4 (1, depth
+    // textures supported). What each byte means: not established beyond
+    // where it is read.
+    std::uint8_t capabilityByte(std::uint32_t offset) const;
 
 private:
     void createDrawRectDefaultStates();

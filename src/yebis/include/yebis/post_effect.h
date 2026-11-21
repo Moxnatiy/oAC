@@ -1,0 +1,159 @@
+#pragma once
+
+// PPFX::CPostEffect — YEBIS's effect graph (GPUPostEffect.cpp;
+// docs/functions/yebis.md, "CPostEffect::Initialize"). Ported so far:
+// Initialize's flag section, CTextureUtil's device resources at their
+// place, the format selection, the render buffer, the effect colour/alpha
+// work textures, the GLAREPARAM and CRenderGlare, the depth-of-field
+// filter format check, and the InitializeDevice calls up to the glare's.
+
+#include "yebis/acs_image.h"
+#include "yebis/gpu_device.h"
+#include "yebis/gpu_math.h"
+#include "yebis/post_effect_init.h"
+#include "yebis/render_glare.h"
+#include "yebis/render_texture_array.h"
+#include "yebis/texture_util.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+namespace oac::yebis {
+
+// PPFX::PFX_INITPARAM (acs.pdb, 0xfc bytes; offsets beside the fields).
+// The defaults are PFX_INITPARAM::Initialize's.
+struct PfxInitParam {
+    std::int32_t effectViews = 1;                 // 0x00
+    d3d::Format effectBufferFormat = 0;           // 0x04
+    d3d::Format renderSceneFormat = 0;            // 0x08
+    d3d::Format depthStencilFormat = 0;           // 0x0c
+    std::uint32_t effectBufferWidth = 0, effectBufferHeight = 0;   // 0x10, 0x14
+    std::uint32_t renderSceneWidth = 0, renderSceneHeight = 0;     // 0x18, 0x1c
+    float aspectRatio = 0.0f;                     // 0x20
+    float imageSensorAspectRatioScale = 0.0f;     // 0x24
+    std::int32_t tonemapResampleFilter = -1;      // 0x28
+    std::int32_t multisamples = 1;                // 0x2c
+    std::int32_t multisampleQuality = 0;          // 0x30
+    std::int32_t auxiliaryRenderSceneBuffers = 0; // 0x34
+    std::int32_t auxiliaryEffectBuffers = 0;      // 0x38
+    std::uint32_t effectBufferCriterionWidth = 0; // 0x3c
+    float glareWidthScale = 0.0f;                 // 0x40
+    std::uint32_t glareWidth = 0;                 // 0x44
+    float glareAspectRatioScale = 0.0f;           // 0x48
+    std::uint32_t glareBloomLevels = 0;           // 0x4c
+    d3d::Format glareFormat = 0;                  // 0x50
+    d3d::Format glarePartialFormat = 0;           // 0x54
+    float glareResultBlur = 0.25f;                // 0x58
+    std::uint32_t glareResultBlurMaxWidth = 0;    // 0x5c
+    bool glareGhost = true;                       // 0x60
+    bool glareAfterimage = true;                  // 0x61
+    std::uint32_t glareStarMaxStreaks = 8;        // 0x64
+    float glareStarSoftness = 0.25f;              // 0x68
+    d3d::Format glareModulatorFormat = 0;         // 0x6c
+    float depthOfFieldWidthScale = 0.0f;          // 0x70
+    std::uint32_t depthOfFieldWidth = 0;          // 0x74
+    std::uint32_t depthOfFieldApertureLevels = 0; // 0x78
+    float depthOfFieldEclipseAspectRatioScale = 0.0f; // 0x7c
+    std::int32_t depthOfFieldEdgeQuality = -1;    // 0x80
+    std::int32_t apertureLevelCombination = -1;   // 0x84
+    std::int32_t apertureLevelBuffers[7][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}; // 0x88
+    d3d::Format apertureFilterFormat = 0;         // 0xc0
+    std::int32_t apertureShape = -1;              // 0xc4
+    float apertureCorrugation = 0.850000024f;     // 0xc8 (0x3f59999a)
+    float apertureCorrugationShift = 0.75f;       // 0xcc
+    std::uint32_t apertureResultBlurWidth = 0;    // 0xd0
+    float apertureResultBlurScale = 0.0f;         // 0xd4
+    bool apertureResultBlurModify = false;        // 0xd8
+    float motionBlurVelocityWidthScale = 0.0f;    // 0xdc
+    std::uint32_t motionBlurVelocityWidth = 0;    // 0xe0
+    d3d::Format motionBlurVelocityFormat = 0;     // 0xe4
+    float ambientOcclusionWidthScale = 0.0f;      // 0xe8
+    std::uint32_t ambientOcclusionWidth = 0;      // 0xec
+    std::uint32_t maxParticles = 0x100;           // 0xf0
+    bool renderSceneAdditionalBuffer = false;     // 0xf4
+    std::int32_t alphaOutput = 0;                 // 0xf8
+};
+
+class PostEffect {
+public:
+    PostEffect(GPUDevice& device, const AcsImage& acs) : device_(device), acs_(acs) {}
+
+    // CPostEffect::Initialize (0x1403bbb80) — as far as ported. The
+    // device must be initialised (IGPUDevice::CreateDevice) by the caller.
+    // False where the original fails, and where a path not ported yet is
+    // reached (`notPorted()` names it).
+    bool initialize(const PfxInitParam& init, int glareQuality, int dofQuality, std::uint32_t flags);
+
+    const InitSwitches& switches() const { return sw_; }
+    const PfxInitParam& initParam() const { return init_; } // the copy at +0x2dc
+    RenderTextureArray& renderBuffer() { return renderBuffer_; }
+    RenderTextureArray* effectColorAlphaWork() { return sw_.s13c ? &effectColorAlphaWork_ : nullptr; }
+    const RenderGlare& glare() const { return glare_; }
+    const GlareParam& glareParam() const { return glareParam_; }
+    const TextureUtilResources& textureUtil() const { return textureUtil_; }
+    const std::string& notPorted() const { return notPorted_; }
+
+    // The derived fields, by their CPostEffect offsets.
+    struct Derived {
+        bool copy420 = false;    // +0x420: the render scene has its own buffer
+        bool a421 = false, a422 = false, a423 = false; // +0x421..+0x423: flag bits 2, 1, 3
+        bool srgb424 = false;    // +0x424
+        bool ldr425 = false;     // +0x425: the LDR format is sRGB
+        bool any426 = false;     // +0x426: any of +0x421..+0x423
+        bool ldr427 = false;     // +0x427: the effect buffer is LDR
+        bool b428 = false;       // +0x428: purpose not established
+        bool mode8_429 = false;  // +0x429: multisample mode 8 forced the copy
+        bool shared42a = false;  // +0x42a: copy and effect buffer are one
+        bool b42b = false;       // +0x42b: the device byte +0x8c0 for depth of field
+        bool depth3d8 = false;   // +0x3d8: a depth texture
+        bool dof128 = false;     // +0x128: depth of field (quality ≥ 0)
+        bool depthFactor3fc = false; // +0x3fc: DEPTHFACTORSOURCETEXTURE
+        bool depthUse3fd = false;    // +0x3fd
+        bool forcedCopy = false;     // cVar42 (a register): the copy is not for a format alone
+        bool shareCopy = false;      // local_7b8: ShareRenderTexture(effect, copy)
+        std::int32_t auxReduce3f8 = 0;   // +0x3f8
+        std::int32_t reduceLevels3e8 = 0; // +0x3e8
+        std::uint32_t effectWidth = 0, effectHeight = 0, sceneWidth = 0, sceneHeight = 0;
+        std::int32_t glareQuality = 0, dofQuality = 0;
+        std::int32_t dofEdgeQuality = 0, apertureShape = 0; // the table at 0x141521698, or the init param's
+        d3d::Format effectFormat = 0, sceneFormat = 0, depthFormat = 0, glareFormat = 0, glarePartialFormat = 0;
+        d3d::Format ldrFormat = 28;
+        d3d::Format apertureFilterFormat = 0; // checked for depth of field
+        std::uint32_t criterionWidth = 0;
+        std::uint32_t glareWidth = 0, glareHeight = 0;
+        std::uint32_t multisampleType = 0, multisampleQuality = 0;
+        std::uint32_t copyIndex460 = 0, auxCopies464 = 0, effectIndex468 = 0, auxEffect46c = 0;
+        d3d::Format renderSceneFormat510 = 0, renderSceneViewFormat514 = 0;
+        int renderBufferCount = 0;
+        std::uint32_t renderBufferFlags = 0;
+        d3d::Format renderBufferDepthFormat = 0;
+    };
+    const Derived& derived() const { return d_; }
+    const PixelContainerDesc& backBufferDesc() const { return backBufferDesc_; }
+
+private:
+    bool selectRenderBuffer();
+    bool makeGlareParam();
+    d3d::Format selectRenderSceneHdrFormat();
+    d3d::Format selectGlareFormat(bool low);
+    d3d::Format selectGlarePartialFormat();
+    bool refuse(const char* what);
+
+    GPUDevice& device_;
+    const AcsImage& acs_;
+    PfxInitParam init_;
+    std::uint32_t flagsArg_ = 0; // +0x1d8
+    InitSwitches sw_;
+    Derived d_;
+    PixelContainerDesc backBufferDesc_;  // +0x30
+    PixelContainerDesc depthDesc_;       // +0x38
+    TextureUtilResources textureUtil_;   // the CTextureUtil singleton's
+    RenderTextureArray renderBuffer_;          // m_pRenderBuffer (+0x100)
+    RenderTextureArray effectColorAlphaWork_;  // m_pEffectColorAlphaDestinationWork (+0x118)
+    RenderGlare glare_;                        // m_pRenderGlare (+0x108)
+    GlareParam glareParam_;                    // the GLAREPARAM handed to it
+    std::string notPorted_;
+};
+
+} // namespace oac::yebis

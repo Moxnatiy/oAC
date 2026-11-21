@@ -106,6 +106,13 @@ GPUSurface* GPUDevice::createDepthStencilSurface(std::uint32_t width, std::uint3
     return GPUSurface::createSurface(*this, width, height, format, 2, multisample, quality, flags);
 }
 
+std::uint8_t GPUDevice::capabilityByte(std::uint32_t offset) const {
+    if (offset >= 0x8c0 && offset < 0x8c4) return static_cast<std::uint8_t>(unknown8c0_ >> (8 * (offset - 0x8c0)));
+    if (offset >= 0x8c4 && offset < 0x8c8) return static_cast<std::uint8_t>(unknown8c4_ >> (8 * (offset - 0x8c4)));
+    if (offset == 0x8c8) return occlusionQuery_ ? 1 : 0;
+    return 0;
+}
+
 GPUBuffer* GPUDevice::createVertexBuffer(std::uint32_t size, std::uint32_t count, std::uint32_t usage,
                                          std::uint32_t flags, const void* init) {
     return GPUBuffer::create(*this, GPUBuffer::kVertex, size, count, usage, flags, init);
@@ -114,6 +121,18 @@ GPUBuffer* GPUDevice::createVertexBuffer(std::uint32_t size, std::uint32_t count
 GPUBuffer* GPUDevice::createIndexBuffer(std::uint32_t size, std::uint32_t count, Format format, std::uint32_t usage,
                                         std::uint32_t flags, const void* init) {
     return GPUBuffer::create(*this, GPUBuffer::kIndex, size, count, usage, flags, init, format);
+}
+
+Format GPUDevice::getDeviceFormatUsageSupported(std::uint32_t mask, std::uint32_t resourceKind, const Format* list,
+                                                int n, Format fallback) {
+    for (int i = 0; i < n; ++i)
+        if ((getDeviceFormatSupport(resourceKind, list[i]) & mask) == mask) return list[i] ? list[i] : fallback;
+    return fallback;
+}
+
+bool GPUDevice::checkDeviceFormat(std::uint32_t mask, std::uint32_t resourceKind, Format f) {
+    if (resourceKind - 3u > 3u) return false;
+    return (getDeviceFormatSupport(resourceKind, f) & mask) == mask;
 }
 
 std::uint32_t GPUDevice::getDeviceFormatSupport(std::uint32_t resourceKind, Format f) {

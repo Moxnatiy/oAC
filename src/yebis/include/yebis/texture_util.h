@@ -4,11 +4,14 @@
 // (GPUTextureUtil.cpp; docs/functions/yebis.md, "CTextureUtil"). Ported so
 // far: the textures InitializeDevice (0x1403e6890) makes on the CPU.
 
+#include "yebis/acs_image.h"
 #include "yebis/gpu_device.h"
 #include "yebis/gpu_math.h"
+#include "yebis/render_texture.h"
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace oac::yebis {
@@ -98,5 +101,18 @@ struct DrawBuffers {
 };
 constexpr std::uint64_t kStripIndicesVA = 0x1405232a0;
 DrawBuffers createDrawBuffers(GPUDevice& device, const std::uint8_t* stripIndices);
+
+// CTextureUtil::InitializeDevice's device resources in its order (the
+// 16×16 render texture's RENDERTEXPARAM {0, 16, 16, R8G8B8A8_UNORM, 1}
+// comes from CTextureUtil::CreateSystemObjects, measured with `watch`;
+// that function itself is not ported). The tables come from acs.exe.
+struct TextureUtilResources {
+    std::unique_ptr<RenderTexture> small;
+    GPUTexture *dither = nullptr, *noise = nullptr, *spectrum = nullptr, *falloff = nullptr;
+    GPUTexture *black = nullptr, *grey = nullptr, *white = nullptr, *ramp = nullptr;
+    GPUSurface* depth = nullptr;
+    DrawBuffers buffers;
+};
+bool initializeTextureUtil(GPUDevice& device, const AcsImage& acs, TextureUtilResources& out);
 
 } // namespace oac::yebis

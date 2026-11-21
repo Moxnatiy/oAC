@@ -419,7 +419,13 @@ from later sections, +0x420 = 1, +0x510 = +0x514 = 10):
 * `IGPUDevice::CreateDevice` with {0, 0, 0, 0, the framebuffer view}; the
   device's back buffer (+0x58 → +0x20) and depth surface (+0x50 → +0x28).
 
-The second section (read, not ported yet; decompilation lines 600–1000):
+The second section — **ported** (`post_effect.cpp`, `PostEffect::initialize`),
+**checked with `peek`** after the original's Initialize: +0x128..+0x139 =
+01 01 01 01 00 01 01 01 00 00 01 01 00 00 00 00 01 00, +0x2fc =
+0x3fc51560 (1512/982), +0x314 = 1, +0x318 = 907, +0x324 = +0x358 = 1.0,
++0x3d8 = 0, +0x3e8 = 0, +0x3f8 = 0, +0x3fc = +0x3fd = 1, +0x420 = 1 and
++0x421..+0x42b = 0, +0x460/+0x464/+0x468/+0x46c = 0/0/1/2, +0x510 = +0x514
+= 10 — all as ours derives them (decompilation lines 600–1000):
 
 * +0x30 = the back buffer's pixel description (format, type, width,
   height, multisampling; vtable +0x28), +0x38 = the depth surface's, or
@@ -464,15 +470,90 @@ The second section (read, not ported yet; decompilation lines 600–1000):
   `m_pDepthOfField` (+0x110), one auto-exposure parameter set per effect
   view (+0x1c8, +0x1d0).
 
-The render buffer (lines 1000–1336): the count = +0x310 + 1, + 1 for a
-render-scene copy (+0x420 without +0x42a), + the auxiliary effect
-buffers; the entries (RENDERTEXPARAM): the copy at +0x460 {0x100 (or
-0x80000000 more for RENDERSCENE_EXTERNAL), render-scene size, format}, the
-effect buffer at +0x468 {0x40000 with a copy, else 0x100; effect size,
-effect format}, auxiliary ones copied from it with 0x40000 instead of
-0x100; each entry's format checked down (vtable +0x258) until the device
-takes it. Measured with `watch`: 3 × 1512×982 R16G16B16A16_FLOAT, flags
-0x100, 0x40000, 0x40000.
+Then (0x1403bcd00..): the members are allocated, and **CTextureUtil's
+device resources are made here**, between the members and the format
+selection: its +0x21610 = 0, +0x21660 (the noise texture) = +0x12f,
++0x21680 = +0x3cc (`m_uiMaxParticles`: the heat-shimmer buffers),
++0x21684 = `m_nEffectViews`, then `CSingleTextureUtil::InitializeDevice`
+(vtable +0) — the 1748 calls above (`initializeTextureUtil`).
+
+The formats and the copy (0x1403bcfa0..0x1403bd3a4; ported,
+`PostEffect::selectRenderBuffer`):
+
+* the RTA flags: +0x3d8 → 0x20000, RENDERSCENE_MULTISAMPLEMODE → 0x10000;
+* the effect format: given, else `SelectRenderSceneHdrFormat` (0x1403b0150:
+  `GetDeviceFormatUsageSupported(1 | 0x80000 with RENDERSCENE_BLENDING, 3,
+  {10, 10, 11, 2, 24, 28, 87}, 7, 10)`) or with +0x427 the LDR format;
+* the glare format: given, else `SelectGlareFormat(low)` (0x1403b01e0: the
+  first of {low ? 24 : 26, 10, 11, 24, 28, 87, 88} `CheckDeviceFormat(0x20001,
+  3)` takes, formats over 4 bytes skipped unasked when low; the first one
+  when none); the glare partial format: given, else with PARTIAL
+  `SelectGlarePartialFormat` (0x1403b02c0: {24, 24, 28, 87, 88}, mask
+  0x20001, default 24), else R8G8B8A8_UNORM_SRGB for an FX8 glare format
+  with +0x425, else UNKNOWN;
+* a copy (+0x420) when the render-scene and effect formats are both given
+  and differ, or the sizes differ; `cVar42` (a register) = the copy forced
+  apart from the format: alpha output, RENDERSCENE_EXTERNAL, +0x424, a size
+  difference, the +0x3fd check below;
+* the depth format handed on: the init param's, else **0x7fffffff** (the
+  device depth surface's; 0x1403bd04d — an integer, not a float NaN);
+* without a copy `GPUUtil_GetRenderableTileSize` (0x1403d0440) may force
+  one (returns ≥ 2) — not ported;
+* +0x3fd: `CheckDeviceFormat(0x80001, 3, render-scene format or effect
+  format)` (0x1403bd0ce); refused and the device byte +0x8c0 = 0 → a copy;
+* GLAREMODULATOR with `IsRenderTargetMemoryCanBeDiscarded` → a copy (not
+  ported);
+* +0x42a (copy and effect buffer one texture): a copy, none of +0x130,
+  +0x128, +0x129, +0x12a, +0x12b, +0x12d, +0x12e, +0x132, +0x134 (set later
+  in Initialize, 0 on a new object), +0x136, +0x138, and the scene no larger
+  than the effect buffer → not +0x13d and not +0x429;
+* the indices: +0x460 = 0, +0x464 = (+0x310 ≠ 0), +0x468 = (copy without
+  +0x42a) ? max(1, +0x310 + 1) : 0, +0x46c = +0x468; count = +0x310 + 1
+  (+1 for a copy without +0x42a);
+* depth of field: +0x42b = the device byte +0x8c0, 0 for **aperture shape**
+  5 (the table's word [1], or `m_eApertureShape`) with
+  `CDepthOfField::GetCompositeScatterWidthGather`; +0x314 = max(+0x314,
+  !+0x42b, +1 for that shape); then count += max(0, +0x314) and +0x46c =
+  max(+0x468, +0x310 + +0x464 − 1) + 1;
+* the copy's format: without a copy the effect entry's view format is the
+  render-scene format; with mode 8 (+0x423) the LDR format by default (and
+  `bVar51`); else the effect format, or with +0x424 the HDR one;
+  `ShareRenderTexture(effect, copy)` (local_7b8) when the copy is not
+  forced, not mode 8, of the effect format and size — not ported.
+
+The render buffer (0x1403bd3a4..0x1403bd740): 20 RENDERTEXPARAMs {0, 0, 0,
+0, 1, 0, 0, 0}; the effect entry at +0x468 (unless +0x42a) {0x40000 with a
+copy else 0x100, effect size, effect format, 1, multisampling (none with a
+copy), its view format}; the copy at +0x460 {0x100 | 0x80000000 for
+RENDERSCENE_EXTERNAL, render-scene size, format, 1, multisampling, view =
+format}; auxiliary copies from +0x464 copied from +0x460; auxiliary effect
+buffers from +0x46c copied from +0x468 with no multisampling and 0x100 →
+0x40000. Each entry without bit 31 has its multisampling checked down
+(quality first, then the count) with `CheckDeviceMultisampleMode` (vtable
++0x258) for its format (view, else texture) and the depth format
+(0x7fffffff: +0x38's; 0: D24_UNORM_S8_UINT) — not ported, none in the
+case; at count 0 the quality is 0. +0x510 = the copy entry's format,
++0x514 = its view format or that. `CRenderTextureArray::Initialize(count,
+entries, depth, false, flags)`. Measured with `watch`: 3 × 1512×982
+R16G16B16A16_FLOAT, flags 0x100, 0x40000, 0x40000, depth 0x7fffffff,
+flags 0.
+
+After it: +0x3e8 (between a copy and the effect buffer) = max(0,
+ceil(logf(max((effect used w + 1)/copy used w, …h)) / logf(0.5)) − 1) pool
+textures (`CRenderTexturePool::AllocateTexture`, not ported; 0 here);
++0x3f8 < 0 (AUXREDUCEBUFFER) the same from 16 / effect width, pairs
+(not ported). Then the GLAREPARAM and `CRenderGlare::Initialize` (ported:
+"CRenderGlare" below); the glare modulator work {1 entry}; the effect colour/alpha work
+(+0x13c): `Initialize(alpha output 2 ? 2 : 1, {0, back-buffer size and
+format, 1}, UNKNOWN, shared, 0)` (ported); depth of field: the aperture
+filter format (`m_fmtApertureFilter`, else the effect format) kept when
++0x421 is clear or it is floating point / FX16 and `CheckDeviceFormat(0x20001,
+3)` takes it (0x1403be1f9..0x1403be24a; ported), then DOFPARAM and
+`CDepthOfField::Initialize` (not ported). The InitializeDevice calls in
+order: render buffer, glare modulator work, effect colour/alpha work,
+`CRenderGlare` (next: its first device call is a 227×147 texture,
+`CRenderGlare::CreateDeviceResources`). **`yebis_probe`: 1792/1792 lines
+identical**, to that point.
 
 ### `IGPUTexture` (GPUInterfaceTexture.cpp) — ported, `gpu_texture.cpp`
 
@@ -648,13 +729,102 @@ In call order (stacks of the default case):
    = count − 1. Its post-loop Map of immutable data never runs (the loop
    clears the flag it tests).
 
-After `CTextureUtil::InitializeDevice`, `CPostEffect::Initialize` selects
-its formats (`SelectRenderSceneHdrFormat` 0x1403b0150 through
-`GetDeviceFormatUsageSupported`, `SelectGlareFormat` 0x1403b01e0 through
-`CheckDeviceFormat`) and `CRenderTextureArray::InitializeDevice`
-(0x14040f710) creates the full-size targets through
-`CRenderTexture::InitializeDevice`: three 1512×982 R16G16B16A16 render
-textures, a 1512×982 depth surface, R8G8B8A8 ones, … — next to port.
+### `CRenderTextureArray` (GPURenderTextureArray.cpp) — ported, `render_texture_array.cpp`
+
+`Initialize` (0x14040ede0): `count` CRenderTextures from the params (one
+param for all when shared); a multisampled texture with flag bit 8 gets
+0x200 (resolve) unless the array's flags hold 0x10000; the first drawn
+texture (not bit 31) with more than one level gets a chain of
+ceil(log2 w) single-level textures 2^(ceil(log2 w) − 1) ×
+2^(ceil(log2 h) − 1), flags 1; the depth format kept (+0x58; 0x7fffffff =
+the device depth surface's). `InitializeDevice` (0x14040f710): once; each
+texture's and the chain's InitializeDevice; the multisampling of the last
+texture without 0x40000; a depth texture only with flags 0x20000, the
+device byte +0x8c3 and no multisampling (not ported); the depth surface as
+large as the largest texture without bit 31 and 0x40000, of the depth
+format (0x7fffffff → the device depth surface's, D24_UNORM_S8_UINT without
+one), tagged 0x10000000 / 0x100 from the textures, attached to slot 8
+(vtable +0x48) of each texture surface of its size and multisampling. Not
+ported: tiled textures, the second (multisampled-depth) pass. For the case:
+three 1512×982 R16G16B16A16_FLOAT render textures (stored TYPELESS), the
+1512×982 D24S8 depth surface; the effect colour/alpha work's two 1512×982
+R8G8B8A8_UNORM, no depth.
+
+### `CRenderGlare` (GPURenderGlare.cpp) — textures ported, `render_glare.cpp`
+
+**GLAREPARAM** (0x64 bytes; acs.pdb has no layout, names by use) as
+`CPostEffect::Initialize` builds it (0x1403bdbf9..0x1403bde66): +0x00 flags
+0; +0x04/+0x08 the effect size; +0x0c the glare width =
+(int64)((float)criterion · (scale · sqrtf((aspect / glare aspect scale) /
+aspect)) + 0.99 (0x3f7d70a4)) — Ghidra prints the product ungrouped; the
+disassembly multiplies scale by the root first — then min(criterion),
+min(effect width), or `m_uiGlareWidth`; the scale `m_fGlareWidthScale` or
+the table at 0x141521650 ({float scale, int bloom levels} per glare
+quality: 0.125/2, 0.15/3, 0.2/4, 0.25/5, 0.375/6, 0.5/7, 0.75/8, 1.0/9);
++0x10 the height = (int64)(width / (aspect / glare aspect scale) +
+0.499998987 (0x3effffde)); below 16 the smaller side becomes 16 and the
+other (int64)(aspect · width + 0.4999…) or (int64)(16.0 (0x1404afed8) /
+aspect + 0.4999…) — as the binary does it; +0x14 0; +0x18 the result blur,
++0x1c its max width (else effect width / 2); +0x20 glare format, +0x24
+partial format, +0x28 effect format; +0x2c bloom levels
+(`m_uiGlareBloomLevels` or the table); +0x30..+0x3c 0; +0x40 star streaks,
++0x44 star softness; +0x48 ghost, +0x49 afterimage, +0x4a MODE_LOW (flags
+bit 7); +0x4c effect views; +0x50 1 (reduce), +0x54 2 (the reduce ratio);
++0x58 LIGHTSHAFT, +0x59 +0x129, +0x5a +0x139; +0x5c aspect /
+image-sensor scale; +0x60 eclipse scale / image-sensor scale.
+`GLAREPARAM::FillDefaults` (0x1404131e0): bloom levels ≤ 0 → 8; +0x30 ≤ 0
+→ 2 (the levels kept at full size); streaks < 0 → 16, ≤ 16, ≥ 1 with the
+light shaft; bloom levels ≤ +0x30 − 2 + (int)(logf(w) / logf(2)); effect
+views ≥ 1; blur clamped to 0..1, its max width 0 → effect width / 2, blur 0
+when the glare is not narrower than it; +0x5c ≤ 0 → w/h; +0x60 ≤ 0 → 1;
+partial and effect formats default to the glare format.
+
+`Initialize` (0x14041c290): the checks (w, h ≥ 16; bloom levels, streaks ≤
+16; with +0x50 an effect size), the param at +0x38 and +0x9c (the object's
+offsets below are the param's + 0x9c), `CreateSystemObjects`
+(0x140413c00):
+
+* FillDefaults; +0x2e8 = bloom levels, +0x31c = softness; no glare format
+  → `GetDeviceFormatUsageSupported(0x20001, 3, {10, 10, 11, 24, 28, 87,
+  88}, 7, 10)` on the global device;
+* +0x260 reduce levels (with +0x50) = max(0, ceil(logf(max((w+1)/ew,
+  (h+1)/eh)) / logf(1/ratio)) − 1), each a pool request
+  (`CRenderTexturePool::AllocateTexture` 0x1404118a0) of (int64)(size /
+  ratio + 0.99) in the effect format with the light shaft, else the glare
+  format; flag bit 28 adds 0x1000000 on even, 0x2000000 on odd levels;
+* +0x248 (array): {f, w, h, source} (f = flags bit 0, source = effect format
+  with the light shaft, else glare), the modulator's {f|8} or an unused
+  bit-31 entry, {f|8}, and with a softness {f|8, glare format}; bit 28
+  alternates 0x2000000 (even) / 0x1000000 (odd) on entries here and below;
+* +0x2b8 {f, w, h, partial}; +0x2c0 (+0x59), +0x2c8 (+0x14) the same;
+  +0x2d0 (blur > 0) {min(2w, max width) × (int64)(that / (w/h))};
+  +0x270 {f (|0x1000000 with bit 28)}; +0x288, +0x290 (streaks > 0) alike;
+* the bloom levels +0x268[i], with a 0x38-byte record each at +0x278: r = i
+  − +0x30 + 1; r ≥ 1 → scale `powf(2, −r)`, 3 textures, else 1 and 2; size
+  (int64)(w·scale + 0.99), 3 when ≤ 3; a fourth twice the size when r ≥ 1
+  and (width ≤ effect width / 16 or the last level); all {f|8, glare
+  format}; the record: r, scale, `powf(2, i)·scale`, texture 2 (or +0x248's
+  texture 2), textures 0, 1, the doubled one, 0;
+* +0x280 (streaks > 0): streaks + 2 of {f|8, partial}; +0x298 (ghost): 2
+  shared; +0x2a8 (afterimage): per view 2 shared of {f|0x408}; +0x2b0 1.0
+  per view; +0x2d8 {f (|0x1000000)}, +0x2e0 {f} (light shaft);
+* then about seventy parameters with fixed values (+0x118..+0x32c; in
+  `RenderGlare::State` by offset, purpose not established).
+
+`InitializeDevice` (0x14041ccb0) → `CreateDeviceResources` (0x140415520), in
+this order: +0x248, +0x2b8, +0x2d0, +0x2c8, +0x2c0, the bloom levels,
++0x270, +0x280 (then `SetSamplerStateMode_Filter` (vtable +0x78) 1 for the
+first `streaks` textures, else 0), +0x288, +0x290, +0x298
+(`SetSamplerStateMode_Address` (+0x80) 0 each, then 1 for the first),
++0x2a8, +0x2d8, +0x2e0; with the ghost the 64×64 A8_UNORM radial fade
+(+0x2a0): `CreateTexture(64, 64, 1, 0, 0x41)`, texel = GetARGB8 >> 24 of
+`GPUFillTexture_RadiusFade` (0x1403de070) at ((x + 0.5)·(1/64), (y +
+0.5)·(1/64)) with texel size 1/64 and inner radius 0.5, `SetImage2D(…, 1)`,
+`SetSamplerStateMode(0)`. For the case: 39 textures, 227×147 (R16G16B16A16
+for +0x248's two, R11G11B10 elsewhere), 454×294, 114×74, 57×37, 29×19,
+58×38, and the fade — **`yebis_probe`: 2065/2065 lines identical**, the
+fade's bytes included. Next in the original: `CDepthOfField::
+CreateDeviceResources` → `CRenderTexturePool::InitializeDevice` (454×295).
 
 ## Not established
 
@@ -663,9 +833,15 @@ textures, a 1512×982 depth surface, R8G8B8A8 ones, … — next to port.
 * The real device's capability answers in the bottle.
 * The Kunos side's exact values (ksCameraYebis.md); the case above types
   them in.
-* The port beyond line 1748: `CRenderTexture` (the 16×16 is a stand-in
-  call), `CPostEffect::Initialize`'s choices, `CRenderTextureArray` and
-  everything after. Not read: `SetFromDepthStencilView`, the buffer / 1D / 3D
+* The port beyond line 2065: `CDepthOfField`, `CRenderTexturePool` (the
+  glare's and the render buffer's requests are recorded, not served), the
+  luminance queries and the rest of `CPostEffect::Initialize`;
+  `CRenderGlare`'s generation passes; `CTextureUtil::CreateSystemObjects` (the
+  16×16 render texture's param is the measured one). Inside the ported
+  part, the paths the case does not take are refused, not guessed
+  (`PostEffect::notPorted`): `GetRenderableTileSize`,
+  `CheckDeviceMultisampleMode`, `ShareRenderTexture`, the pool textures,
+  GLAREMODULATOR, aperture shape 5. Not read: `SetFromDepthStencilView`, the buffer / 1D / 3D
   branches of the surface's resource description in our seam,
   `DetachFramebuffer`'s target call (+0x68).
 * What Kunos's real viewport is when it initialises YEBIS (the oracle

@@ -7,7 +7,10 @@
 #include "yebis/d3d_recorder.h"
 #include "yebis/d3d_log.h"
 #include "yebis/gpu_device.h"
+#include "yebis/gpu_format.h"
 #include "yebis/post_effect_init.h"
+#include "yebis/render_glare.h"
+#include "yebis/render_texture_array.h"
 #include "yebis/texture_util.h"
 
 #include <string>
@@ -164,6 +167,117 @@ int main() {
         CHECK(normaliseInitFlags(0x40000 | 0x100000, 0, 40, 0).auxEffectBuffers == 2);
         CHECK(normaliseInitFlags(0, 0, 40, 0).auxRenderSceneBuffers == 16);
         CHECK(!normaliseInitFlags(kInitRenderSceneExternal | kInitDepthTexture, 0, 0, 0).valid);
+    }
+    // Format classes used by Initialize's selection.
+    {
+        CHECK(isFloatingPointFormat(10) && isFloatingPointFormat(26) && isFloatingPointFormat(2) &&
+              isFloatingPointFormat(41) && !isFloatingPointFormat(28) && !isFloatingPointFormat(0));
+        CHECK(isFX16Format(11) && isFX16Format(35) && !isFX16Format(10) && !isFX16Format(28) && !isFX16Format(0));
+        CHECK(isFX8Format(28) && isFX8Format(29) && !isFX8Format(10));
+    }
+    // CPostEffect's render buffer as Kunos's case makes it: a render-scene
+    // copy {0x100} and two effect buffers {0x40000}, 64×32
+    // R16G16B16A16_FLOAT, the device's depth format (none bound: D24S8).
+    // One depth surface of the drawn (0x100) texture's size, attached to
+    // every texture of that size. The app's back buffer is not logged.
+    {
+        d3d::Recorder r;
+        d3d::Texture2DDesc t{};
+        t.width = 64;
+        t.height = 32;
+        t.mipLevels = 1;
+        t.arraySize = 1;
+        t.format = 28;
+        t.sampleDesc.count = 1;
+        t.bindFlags = d3d::kBindRenderTarget;
+        GPUDevice d(r);
+        GPUDeviceParameters p;
+        p.framebuffer = r.appRenderTargetView("bb", r.appTexture2D("bbTex", t));
+        CHECK(d.initializeDevice(&p));
+        const std::size_t before = r.lines().size();
+        RenderTexParam e[3] = {{0x100, 64, 32, 10, 1, 0, 0, 10}, {0x40000, 64, 32, 10, 1, 0, 0, 0},
+                               {0x40000, 64, 32, 10, 1, 0, 0, 0}};
+        RenderTextureArray a;
+        a.initialize(3, e, RenderTextureArray::kDeviceDepthFormat, false, 0);
+        CHECK(a.count() == 3);
+        CHECK(a.initializeDevice(d));
+        CHECK(count(r, "CreateTexture2D ") == 3 + 1);
+        CHECK(a.depthSurface() && a.depthSurface()->pixelDesc().width == 64 && a.depthSurface()->pixelDesc().format == 0x2d);
+        // The textures are stored TYPELESS (9), viewed as the format.
+        bool typeless = false;
+        for (std::size_t i = before; i < r.lines().size(); ++i)
+            typeless |= r.lines()[i].rfind("CreateTexture2D ", 0) == 0 && r.lines()[i].find(" 64x32 ") != std::string::npos &&
+                        r.lines()[i].find(" fmt=9 ") != std::string::npos;
+        CHECK(typeless);
+        CHECK(a.initializeDevice(d)); // a second call makes nothing
+        CHECK(count(r, "CreateTexture2D ") == 4);
+    }
+    // The glare's radial fade and GLAREPARAM defaults.
+    {
+        CHECK(radiusFade(0.5f, 0.5f, 0.015625f, 0.015625f, 0.5f) == 1.0f);           // the centre
+        CHECK(radiusFade(0.0078125f, 0.0078125f, 0.015625f, 0.015625f, 0.5f) == 0.0f); // a corner: d = √2
+        CHECK(radiusFade(0.5f, 0.5f, 1.0f, 0.5f, 0.5f) == 0.0f);                     // a texel of the whole size
+        GlareParam p;
+        p.effectWidth = 1512;
+        p.width = 227;
+        p.height = 147;
+        p.format = 26;
+        p.bloomLevels = 9;
+        p.starMaxStreaks = 40;
+        p.resultBlur = 3.0f;
+        p.fillDefaults();
+        // Bloom levels at most fullSizeLevels − 2 + (int)log2(227) = 7.
+        CHECK(p.fullSizeLevels == 2 && p.bloomLevels == 7 && p.starMaxStreaks == 16);
+        CHECK(p.resultBlur == 1.0f && p.resultBlurMaxWidth == 756 && p.partialFormat == 26 && p.effectFormat == 26);
+        CHECK(p.effectViews == 1 && p.eclipseAspect == 1.0f && p.imageAspect == 227.0f / 147.0f);
+        GlareParam q = p;
+        q.resultBlurMaxWidth = 200; // not wider than the glare: no result blur
+        q.fillDefaults();
+        CHECK(q.resultBlur == 0.0f);
+    }
+    // A small glare on the recording device: 64×32 in R11G11B10, effect
+    // 256×128 R16G16B16A16_FLOAT, three bloom levels, two streaks, ghost and
+    // light shaft. The textures: +0x248 two (its second entry unused), the
+    // partial one, levels 2 + 2 + 4 (the last level reduced to 32×16 with
+    // a doubled one), the composite, star 4 + 2, ghost 2, shaft 2, the A8 fade.
+    {
+        d3d::Recorder r;
+        GPUDevice d(r);
+        d3d::Texture2DDesc t{};
+        t.width = 256;
+        t.height = 128;
+        t.mipLevels = 1;
+        t.arraySize = 1;
+        t.format = 28;
+        t.sampleDesc.count = 1;
+        t.bindFlags = d3d::kBindRenderTarget;
+        GPUDeviceParameters dp;
+        dp.framebuffer = r.appRenderTargetView("bb", r.appTexture2D("bbTex", t));
+        CHECK(d.initializeDevice(&dp));
+        GlareParam p;
+        p.effectWidth = 256;
+        p.effectHeight = 128;
+        p.width = 64;
+        p.height = 32;
+        p.format = 26;
+        p.effectFormat = 10;
+        p.bloomLevels = 3;
+        p.starMaxStreaks = 2;
+        p.ghost = true;
+        p.lightShaft = true;
+        p.reduce = true;
+        p.reduceRatio = 2;
+        p.effectViews = 1;
+        RenderGlare g;
+        CHECK(g.initialize(p, d));
+        CHECK(g.reduceLevels() == 1 && g.poolRequests().size() == 1);
+        CHECK(g.poolRequests()[0].width == 128 && g.poolRequests()[0].height == 64 && g.poolRequests()[0].format == 10);
+        CHECK(g.bloomLevels().size() == 3 && g.bloomLevels()[2].reduction == 1 && g.bloomLevels()[2].scale == 0.5f);
+        CHECK(g.bloomLevels()[2].doubled && g.bloomLevels()[2].doubled->param().width == 64);
+        CHECK(g.initializeDevice(d));
+        CHECK(count(r, "CreateTexture2D ") == 2 + 1 + 8 + 1 + 6 + 2 + 2 + 1);
+        CHECK(count(r, "CreateTexture2D T2D#") == count(r, "CreateTexture2D "));
+        CHECK(g.radiusFadeTexture() && r.lines().back().rfind("UpdateSubresource ", 0) == 0);
     }
     return CHECK_RESULT();
 }

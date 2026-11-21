@@ -134,6 +134,10 @@ public:
     std::uint32_t formatSupport() const { return formatSupport_; }
     std::uint32_t deviceFormatSupport() const { return deviceFormatSupport_; }
     // The output-merger arrays (+0x120 count, +0x128 colour[8], +0x168 depth).
+    std::uint32_t tag() const { return tag_; }
+    // AttachFramebuffer (0x1404359e0; vtable +0x48): `to` goes into this
+    // surface's slot (0..7 colour, 8 depth).
+    void attachFramebuffer(std::uint32_t attachment, GPUSurface* to);
     std::uint32_t omCount() const { return omCount_; }
     d3d::RenderTargetView* const* omRenderTargets() const { return omRtv_; }
     d3d::DepthStencilView* omDepthStencil() const { return omDsv_; }
@@ -144,7 +148,6 @@ private:
     bool registerNonBoundRenderTextureResource(d3d::ShaderResourceView* srv, std::uint32_t level,
                                                std::uint32_t slice);
     void generateFramebufferAttachmentTable();
-    void attachFramebuffer(std::uint32_t attachment, GPUSurface* to);
     void detachFramebuffer(std::uint32_t attachment);
     void attachToOtherSurfaceFramebuffer(GPUSurface* owner, std::uint32_t attachment);
     bool attachOMRenderTargetFromOtherSurface(std::uint32_t attachment, GPUSurface* from);
