@@ -1,0 +1,144 @@
+#pragma once
+
+// PPFX::IGPUDevice — YEBIS's own device over D3D11 (GPUInterfaceDevice.cpp
+// in its source tree; docs/functions/yebis.md, "IGPUDevice"). YEBIS's
+// classes are not in acs.pdb (only its publics are): this layout is ours,
+// the behaviour is the binary's; the binary's offsets are named beside the
+// fields.
+
+#include "yebis/d3d.h"
+#include "yebis/gpu_buffer.h"
+#include "yebis/gpu_surface.h"
+#include "yebis/gpu_texture.h"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace oac::yebis {
+
+// EGPURENDERSTATEFLAG: bits 0..2 the blend mode (0 opaque, 1 alpha,
+// 2 additive, 3 screen-like, 4 blend-factor), bits 3..4 the colour write
+// mask (0 RGBA, 1 RGB, 2 A), bit 5 the scissor test. 64 values, 30 valid
+// (InitializeDevice_CreateDeviceStates_RenderStateMode 0x1403d4b00).
+// EGPUSAMPLERSTATEFLAG: bits 0..1 the filter (0 linear, no mips; 1 point,
+// no mips; 2 linear with mips; 3 trilinear), bits 2..3 the address mode
+// (0 border, 1 clamp, 2 mirror, 3 wrap) (…_SamplerStateMode 0x1403d4dd0).
+constexpr int kRenderStateModes = 0x40;
+constexpr int kSamplerStateModes = 0x10;
+constexpr int kSamplerSlots = 20; // the sampler-mode cache, +0x9fc
+
+// GPUDEVICE_PARAMETERS (0x18 bytes). CPostEffect::Initialize passes zeros
+// and PFX_DEVICEPARAM's framebuffer view; a zero size is taken from the
+// bound viewport (InitializeDeviceBuffers).
+struct GPUDeviceParameters {
+    std::uint32_t width = 0, height = 0; // +0x00, +0x04
+    std::uint32_t unknown8 = 0, unknownC = 0; // +0x08, +0x0c: purpose not established
+    d3d::View* framebuffer = nullptr;     // +0x10
+};
+
+// GPUVIEWPORT: integer rectangle, float depth range.
+struct GPUViewport {
+    std::uint32_t x = 0, y = 0, width = 0, height = 0;
+    float minDepth = 0.0f, maxDepth = 1.0f;
+};
+
+class GPUDevice {
+public:
+    explicit GPUDevice(d3d::Device& device) : device_(device) {}
+
+    // IGPUDevice::CreateDevice (0x1403d7da0) → InitializeDevice
+    // (0x1403d4610). Returns false where the original fails.
+    bool initializeDevice(const GPUDeviceParameters* params);
+
+    // InitializeDevice_CreateDeviceStates (0x1403d4fa0).
+    bool createDeviceStates();
+
+    // GetDeviceFormatSupport (0x1403d7b90): D3D11_FORMAT_SUPPORT bits as
+    // YEBIS's own flags, for resource kinds 3..6.
+    std::uint32_t getDeviceFormatSupport(std::uint32_t resourceKind, d3d::Format f);
+
+    // SetRenderTarget (0x1403d5740 = _ED3D10OMRENDERTARGETS 0x1403d5410),
+    // SetDepthStencilSurface (0x1403d5750 = 0x1403d54f0), SetViewport
+    // (0x1403d5970), GetViewport (0x1403d5a30).
+    void setRenderTarget(std::uint32_t slot, GPUSurface* surface);
+    void setDepthStencilSurface(GPUSurface* surface);
+    void setViewport(const GPUViewport& v);
+    GPUViewport getViewport();
+
+    // IGPUDevice::CreateTexture (0x1403d6800): (width, height, levels,
+    // usage, format, multisample, quality, out, flags) → IGPUTexture::
+    // CreateTexture; a zero size is E_INVALIDARG (null here).
+    GPUTexture* createTexture(std::uint32_t width, std::uint32_t height, std::uint32_t levels, std::uint32_t usage,
+                              d3d::Format format, std::uint32_t multisample, std::uint32_t quality,
+                              std::uint32_t flags);
+
+    // IGPUDevice::CreateDepthStencilSurface (0x1403d70c0): (width, height,
+    // format, multisample, quality, out, flags, …) → IGPUSurface::
+    // CreateSurface with usage 2; a zero size is E_INVALIDARG (null).
+    GPUSurface* createDepthStencilSurface(std::uint32_t width, std::uint32_t height, d3d::Format format,
+                                          std::uint32_t multisample, std::uint32_t quality, std::uint32_t flags);
+
+    // IGPUDevice::CreateVertexBuffer (0x1403d7620): (size, count, usage,
+    // out, flags, init); IGPUDevice::CreateIndexBuffer (0x1403d77d0):
+    // (size, count, format, usage, out, flags, init).
+    GPUBuffer* createVertexBuffer(std::uint32_t size, std::uint32_t count, std::uint32_t usage, std::uint32_t flags,
+                                  const void* init);
+    GPUBuffer* createIndexBuffer(std::uint32_t size, std::uint32_t count, d3d::Format format, std::uint32_t usage,
+                                 std::uint32_t flags, const void* init);
+
+    d3d::Device& d3d() { return device_; }
+    void own(GPUSurface* s) { surfaces_.emplace_back(s); }
+    void own(GPUTexture* t) { textures_.emplace_back(t); }
+    void own(GPUBuffer* b) { buffers_.emplace_back(b); }
+
+    GPUSurface* backBuffer() const { return backBuffer_; }
+    GPUSurface* depthStencil() const { return depthStencilBuffer_; }
+    const GPUDeviceParameters& parameters() const { return params_; }
+    d3d::Object* drawRectRasterizer() const { return drawRectRasterizer_; }
+    d3d::Object* drawRectDepthStencil() const { return drawRectDepthStencil_; }
+    d3d::Object* drawRectBlend() const { return drawRectBlend_; }
+    d3d::Object* renderStateBlend(int mode) const { return renderState_[mode].blend; }
+    d3d::Object* renderStateRasterizer(int mode) const { return renderState_[mode].rasterizer; }
+    d3d::Object* samplerState(int mode) const { return sampler_[mode]; }
+    std::uint32_t renderStateMode() const { return renderStateMode_; }
+
+private:
+    void createDrawRectDefaultStates();
+    void createRenderStateMode(int mode);
+    void createSamplerStateMode(int mode);
+    bool initializeDeviceBuffers();
+
+    d3d::Device& device_;
+    std::vector<std::unique_ptr<GPUSurface>> surfaces_;
+    std::vector<std::unique_ptr<GPUTexture>> textures_;
+    std::vector<std::unique_ptr<GPUBuffer>> buffers_;
+    // The static ms_GPUDeviceParameters (0x14155e3c8).
+    GPUDeviceParameters params_;
+    // +0x28, +0x30, +0x38.
+    d3d::Object* drawRectRasterizer_ = nullptr;
+    d3d::Object* drawRectDepthStencil_ = nullptr;
+    d3d::Object* drawRectBlend_ = nullptr;
+    // +0x40 + mode·0x10: the blend state, then the rasterizer state.
+    struct RenderState {
+        d3d::Object* blend = nullptr;
+        d3d::Object* rasterizer = nullptr;
+    } renderState_[kRenderStateModes];
+    d3d::Object* sampler_[kSamplerStateModes] = {}; // +0x440 + mode·8
+    GPUSurface* renderTarget_[8] = {};   // +0x8d0
+    GPUSurface* depthSurface_ = nullptr; // +0x910
+    std::uint32_t unknown8c0_ = 0, unknown8c4_ = 0; // +0x8c0 = 0x1000000, +0x8c4 = 0x10001: purpose not established
+    bool occlusionQuery_ = false;        // +0x8c8: IGPUQueryOcclusion::IsSupported
+    GPUViewport viewport_;               // +0x9a4: the back buffer's
+    GPUSurface* backBuffer_ = nullptr;          // +0x9c0
+    GPUSurface* depthStencilBuffer_ = nullptr;  // +0x9c8
+    bool viewportHeightReverse_ = false; // +0x9d4
+    std::uint32_t viewportReverseHeight_ = 0; // +0x9d8
+    float viewportPixelOffset_[2] = {};  // +0x9dc
+    std::uint32_t renderStateCache_ = 0; // +0x9e4: −1 invalid
+    std::uint32_t renderStateMode_ = 0;  // +0x9e8
+    float blendColor_[4] = {};           // +0x9ec
+    std::uint32_t samplerCache_[kSamplerSlots] = {}; // +0x9fc: −1 invalid
+};
+
+} // namespace oac::yebis

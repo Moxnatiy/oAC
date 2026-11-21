@@ -1,0 +1,75 @@
+#include "yebis/render_texture.h"
+
+#include "core/crt.h"
+
+#include <cmath>
+#include <cstdint>
+
+namespace oac::yebis {
+
+void RenderTexture::initialize(const RenderTexParam& p) {
+    param_ = p;
+    const std::uint32_t f = p.flags;
+    std::uint32_t c = 0;
+    if ((f >> 8) & 1) c = 0x10000000;
+    if ((f >> 12) & 1) c |= 0x1200000;
+    if ((f >> 20) & 1) c |= 0x1000;
+    if ((f >> 21) & 1) c |= 0x2000;
+    if ((f >> 24) & 1) c |= 0x10000;
+    if ((f >> 25) & 1) c |= 0x240000;
+    if (f & 0x10000000) c |= 0x1000000;
+    createFlags_ = c;
+    if (param_.viewFormat == 0) param_.viewFormat = param_.format;
+    // The used size and the texture-coordinate scale/offset
+    // (UpdateTexCoordScaleOffset 0x1403d1e00): not ported yet.
+    usedWidth_ = param_.width;
+    usedHeight_ = param_.height;
+}
+
+bool RenderTexture::initializeDevice(GPUDevice& device) {
+    if (param_.flags & 0x80000000u) return true;
+    if (param_.format == 0 || (texture_ && renderTarget_)) return true;
+    return createDeviceResources(device);
+}
+
+// CRenderTexture::CreateDeviceResources (0x1403d1280), the path without a
+// separate render-target surface (no multisampling, the view format the
+// texture's, flag bit 1 clear, ms_bForceDifferentRT false) and without a
+// shared texture.
+bool RenderTexture::createDeviceResources(GPUDevice& device) {
+    rtvFormat_ = param_.viewFormat ? param_.viewFormat : param_.format;
+    border_ = 0;
+    // GPUUtil_GetRenderableTileSize (0x1403d0440) returns the size as given.
+    std::uint32_t w = param_.width + border_ * 2, h = param_.height + border_ * 2;
+    const float lw = crt::logf(static_cast<float>(w)), two = crt::logf(2.0f), lh = crt::logf(static_cast<float>(h));
+    const float cw = std::ceil(lw / two), ch = std::ceil(lh / two);
+    if (lw / two != static_cast<float>(static_cast<std::int64_t>(cw) & 0xffffffff) ||
+        lh / two != static_cast<float>(static_cast<std::int64_t>(ch) & 0xffffffff)) {
+        // Rounded up only with flag bit 0 or the global at 0x14155e323 (not set).
+        if (!(param_.flags & 1)) {
+            state_ |= 2;
+        } else {
+            w = 1u << (static_cast<std::int64_t>(cw) & 0x1f);
+            h = 1u << (static_cast<std::int64_t>(ch) & 0x1f);
+        }
+    }
+    std::uint32_t flags = createFlags_;
+    if (param_.flags & 0x400) flags |= 0x100;
+    texture_ = device.createTexture(w, h, param_.levels, kTextureRenderTarget, param_.format, 0, 0, flags);
+    if (!texture_) texture_ = device.createTexture(w, h, 1, kTextureRenderTarget, param_.format, 0, 0, flags);
+    if (!texture_) return false;
+    if (param_.flags & 0x10) texture_->setSamplerStateMode(8);
+    else if (param_.flags & 8) texture_->setSamplerStateMode(0);
+    else if (param_.flags & 4) texture_->setSamplerStateMode(4);
+    level0_ = texture_->level(0);
+    renderTarget_ = level0_;
+    resolve_ = level0_;
+    levels_.clear();
+    for (std::uint32_t i = 0; i < texture_->levelCount(); ++i) {
+        const PixelContainerDesc& p = texture_->level(i)->pixelDesc();
+        levels_.push_back({0, 0, p.width, p.height, 0.0f, 1.0f});
+    }
+    return true;
+}
+
+} // namespace oac::yebis

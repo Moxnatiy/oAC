@@ -1,0 +1,672 @@
+# YEBIS 2 (`PPFX`) — the post-processing inside acs.exe
+
+Addresses: acs.exe 1.16.4 (docs/research/00-install.md). YEBIS 2 is Silicon
+Studio's post-processing middleware, linked into acs.exe as
+`ext\yebis2\lib\2013\ppfx_dx11_x64.lib` (acs.pdb's module list): **2173
+public functions, 643 KB of code**, namespace `PPFX` — more than the whole
+car physics (ksPhysicsAC, 390 KB). Kunos drives it from `ksCameraYebis`
+(docs/functions/ksCameraYebis.md).
+
+**The decision** (the maintainer, 2026-11-21, after the SDK analysis of the
+same day): the **CPU side of YEBIS is ported** — which resources it makes,
+which passes it draws in which order, what it writes into their constant
+buffers; its **shaders are not rewritten**: they are acs.exe's own embedded
+DXBC, run through our translator (docs/functions/kgl.md, "The shaders").
+This replaces CLAUDE.md's earlier "measured, not reversed" for YEBIS; the
+shaders and the look remain the original's bytes.
+
+Decompilation: `ghidra_projects/decomp/ppfx_all.c` (every `PPFX::` and
+`GPUUTIL::` function, 2272 of them, 4 MB — never pasted, grep it).
+
+## The library's parts
+
+Object files (acs.pdb, DBI section contributions) and the classes by code
+size (`tools/coverage.py --classes ppfx_dx11_x64`):
+
+| object / class | size | what it is |
+|---|---|---|
+| `ppfx.obj`, `ppfxInterface.obj` — `PPFX::IPfxBaseContext` (349 functions), `IPfxContext_Dx11`, `IPfxInterface` | 14 KB | the public API: `Instantiate`, `Initialize`, ~300 `Set*`/`Get*`, `ApplyEffects` — thin forwards into `CPostEffect` |
+| `GPUPostEffect.obj` — `PPFX::CPostEffect` (473) | 114 KB | the effect graph: `Initialize` (0x1403bbb80, the largest function), `ApplyEffects_*`, `EndPostEffectScene_PreProcess` / `_InternalProcess`, the `UpdateParameters_*` |
+| `GPUTextureUtil.obj` — `PPFX::CTextureUtil` (176) | 163 KB | the passes themselves: Gaussian / convolution filters (`GaussianFilterMax*_2Pass`, `HexagonFilter_*`), tonemapping (`DrawRectGPU_TonemapHDR`), motion blur, heat shimmer particles, lens ray textures |
+| `GPUDepthOfField.obj` — `PPFX::CDepthOfField` (100) | 75 KB | depth of field: `CreateSystemObjects`, the bokeh textures (`CreateScatterBokeh*Texture`), `ApplyDepthOfField_*` |
+| `GPURenderGlare.obj` — `PPFX::CRenderGlare` (91), `GPUGlareDef.obj` (`CGlareDef`, `CStarDef`) | 44 KB | glare: bloom, star streaks, ghosts, afterimage |
+| `PPFX` free functions (161), `GPUMath.obj` | 73 KB | maths: `GPUMath_LensRayConvergenceArray` (0x1403a3b00), optics |
+| `TinyEffect.obj` — `PPFX::CTinyEffect`, `TEXSHADERSET` | 38 KB | YEBIS's own effect container (techniques, passes, states) over the embedded DXBC |
+| `TexUtil_tfxo_D3D11*.obj` | data | the compiled effects (`GetData_ppfxTexUtil_tfxo` 0x140439ce0) |
+| `LensDisc__*__geometricOptics.obj`, `GaussianNoise.obj` | data | lens tables, noise |
+| `GPUInterface*.obj` — `IGPUDevice`, `IGPUEffect`, `IGPUTexture`, `IGPUSurface`, `IGPUBuffer`, `IGPUQuery`… | ~25 KB | YEBIS's own GPU abstraction over D3D11 |
+| `GPURenderTexture*.obj`, `GPUResourceManage.obj`, `GPUTextureLuminance.obj` | ~30 KB | render-texture pools, resource bookkeeping, luminance (auto exposure) |
+| `TFXString.obj` (`PPFX::String`) | 16 KB | strings |
+
+YEBIS calls exactly one D3D function by import: `D3DReflect`
+(D3DCOMPILER_43), from `PPFX::CManualProgramParameterTable::CreateTable`
+(0x14043a5a0) — it reflects its own shaders to find its parameters. All
+else goes through the `ID3D11DeviceContext` Kunos hands it
+(`PFX_DEVICEPARAM`).
+
+## The API Kunos uses
+
+`PPFX::PFX_DEVICEPARAM` (0x10): `m_gpuContext` (`ID3D11DeviceContext*`,
+0x0), `m_gpuDeviceFramebuffer` (`ID3D11View*`, 0x8).
+
+`PPFX::PFX_INITPARAM` (0xfc), filled by `PFX_INITPARAM::Initialize`
+(0x1400244e0, inline from YEBIS's header, compiled into Kunos's object):
+
+| offset | field | Initialize's value |
+|---|---|---|
+| 0x0 | `m_nEffectViews` | 1 |
+| 0x4, 0x8, 0xc | `m_eEffectBufferFormat`, `m_eRenderSceneFormat`, `m_eDepthStencilFormat` | 0 (UNKNOWN) |
+| 0x10–0x1c | `m_uiEffectBufferWidth/Height`, `m_uiRenderSceneWidth/Height` | 0 |
+| 0x20, 0x24 | `m_fAspectRatio`, `m_fImageSensorAspectRatioScale` | 0 |
+| 0x28 | `m_eTonemapResampleFilter` | −1 (PFXRSF_AUTO) |
+| 0x2c, 0x30 | `m_nMultisamples`, `m_iMultisampleQuality` | 1, 0 |
+| 0x34, 0x38 | `m_nAuxiliaryRenderSceneBuffers`, `m_nAuxiliaryEffectBuffers` | 0 |
+| 0x3c | `m_uiEffectBufferCriterionWidth` | 0 |
+| 0x40–0x54 | `m_fGlareWidthScale`, `m_uiGlareWidth`, `m_fGlareAspectRatioScale`, `m_uiGlareBloomLevels`, `m_eGlareFormat`, `m_eGlarePartialFormat` | 0 |
+| 0x58 | `m_fGlareResultBlur` | 0.25 |
+| 0x5c | `m_uiGlareResultBlurMaxWidth` | 0 |
+| 0x60, 0x61 | `m_bGlareGhost`, `m_bGlareAfterimage` | true, true |
+| 0x64, 0x68 | `m_uiGlareStarMaxStreaks`, `m_fGlareStarSoftness` | 8, 0.25 |
+| 0x6c | `m_eGlareModulatorFormat` | 0 |
+| 0x70–0x7c | `m_fDepthOfFieldWidthScale`, `m_uiDepthOfFieldWidth`, `m_uiDepthOfFieldApertureLevels`, `m_fDepthOfFieldEclipseAspectRatioScale` | 0 |
+| 0x80 | `m_eDepthOfFieldEdgeQuality` | −1 (AUTO) |
+| 0x84 | `m_iApertureLevelCombination` | −1 |
+| 0x88 | `m_aApertureLevelCombination[7]` {`m_iBufferSizeShift`, `m_iFilterRadiusLevel`} | all −1 |
+| 0xc0 | `m_eApertureFilterFormat` | 0 |
+| 0xc4 | `m_eApertureShape` | −1 (AUTO) |
+| 0xc8, 0xcc | `m_fApertureCorrugation`, `m_fApertureCorrugationShift` | 0.85, 0.75 |
+| 0xd0, 0xd4, 0xd8 | `m_uiApertureResultBlurWidth`, `m_fApertureResultBlurScale`, `m_bApertureResultBlurModify` | 0, 0, false |
+| 0xdc–0xe4 | `m_fMotionBlurVelocityWidthScale`, `m_uiMotionBlurVelocityWidth`, `m_eMotionBlurVelocityFormat` | 0 |
+| 0xe8, 0xec | `m_fAmbientOcclusionWidthScale`, `m_uiAmbientOcclusionWidth` | 0 |
+| 0xf0 | `m_uiMaxParticles` | 0x100 |
+| 0xf4 | `m_bRenderSceneAdditionalBuffer` | false |
+| 0xf8 | `m_eAlphaOutput` | 0 (DONOTCARE) |
+
+The calls (`IPfxBaseContext`, every one a forward into `CPostEffect`):
+`IPfxContext_Dx11::Instantiate` (0x14039e5d0), `Initialize` (0x14039a700:
+device param, glare quality, DoF quality, flags, init param),
+`GetMaxGlareQuality` (0x14039a6c0, **returns 7**), `GetMaxDepthOfFieldQuality`
+(0x14039a6d0, **returns 15**) — both measured by the oracle —,
+`Uninitialize`, `UninitializeDeviceResources`, `ApplyEffects` (0x14039b230),
+`SetEffectSource` (two overloads: an SRV with size and format 0x14039cdd0,
+or an `IPfxBaseRenderToTexture` 0x14039cd90), `SetDepthFactorSource` (SRV
+0x14039cea0, render-to-texture 0x14039ce30), `SetDestination`, and the
+parameter setters listed with their Kunos call sites in
+ksCameraYebis.md. The enums are acs.pdb's (`EPFX_TONEMAP`,
+`EPFX_GLARESHAPE`, `EPFX_APERTURESHAPE`, `EPFX_DOFEDGEQUALITY`,
+`EPFX_RESAMPLEFILTER`, `EPFXALPHAOUTPUT`, `EPFX_DEPTHFACTORSOURCE`,
+`EPFX_DEPTHFACTORFORMAT`, `EPFX_MATRIXTYPE`, `EPFX_AUTOADJUSTDELAYMODE`;
+`tools/pdb_type.py`).
+
+## The measure: `tools/yebis_oracle`
+
+YEBIS's CPU side is everything it asks of the GPU, so the oracle runs
+acs.exe's own YEBIS on a **D3D11 device that draws nothing and logs every
+call** (`fake_d3d11.cpp`; stub classes generated from mingw-w64's
+`d3d11.h` by `gen_d3d_stubs.py`, so a method nobody implemented shows up by
+name). acs.exe is mapped as ode_oracle maps it (no entry point, `.bind`
+never runs; MSVCR120, KERNEL32 and D3DCOMPILER_43 imports filled). A
+script calls the API as Kunos does (`cases/*.in`, names resolved to VAs by
+`resolve.py`; any argument mix through `call.S`, which loads each of the
+first four arguments into both its integer and its xmm register).
+
+```bash
+tools/yebis_oracle/build.sh
+python3 tools/yebis_oracle/resolve.py "Game Files/acs.pdb" tools/yebis_oracle/cases/default_1512x982.in captures/yebis/default.script
+C=~/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin
+(cd captures/yebis && $C/wine --bottle assettocorsa ../../build/windows/yebis_oracle.exe "$PWD/../../Game Files/acs.exe" default.script default.log)
+```
+
+The log: every resource with its description and the FNV-1a 64 of its
+initial data (the bytes in `<log>.blobs`), every shader by the hash of its
+bytecode, every state object, every `Map`/`Unmap` with the bytes written,
+and every draw with the whole state it draws with. Our port is to write the
+same log; the first differing line names the function to read.
+
+**What the fake answers instead of a GPU** (so the log is the original's
+for *these* answers, and ours must give the same): `CheckFormatSupport` →
+every bit for every format; `CheckMultisampleQualityLevels` → 1 for 1..8
+samples; `GetFeatureLevel` → 11_0; `GetData` → zeros (no readback of
+luminance); `Map` of a texture → zeros. A view's `GetDesc` is normalised
+as the D3D11 runtime does (a null description derived from the resource,
+`MipLevels`/`ArraySize` of −1 resolved): without that YEBIS loops forever
+creating one render-target view per "mip" (found on the first run).
+Whether the bottle's real device answers `CheckFormatSupport` the same way
+is **not measured**.
+
+### First run (2026-11-21): `cases/default_1512x982.in`
+
+One frame as `CameraForwardYebis` drives it at 1512×982 with the bottle's
+video.ini and `ppfilters/default.ini`, values typed in by hand (an exercise
+case until the Kunos side is ported, ksCameraYebis.md):
+
+* `Initialize` and `ApplyEffects` run to their end (rax 0), no D3D11
+  method left unimplemented.
+* `Initialize` creates 31 blend states, 31 rasterizer states, 16 samplers,
+  1 depth-stencil state, **1538 buffers** (768 dynamic vertex buffers of
+  192 bytes, 768 dynamic index buffers of 32, one dynamic constant
+  buffer of 4096 bytes, one immutable index buffer of 8 bytes) and 77
+  textures (1512×982 and its quarter, eighth… down to 29×19; 64×64 fmt 65
+  = A8_UNORM with 5 mips; small lookup textures).
+* `ApplyEffects` draws **63 passes**, all triangle strips (topology 5) from
+  the 8-byte index buffer (`BUF#768`): 61 `DrawIndexed 3`, 2
+  `DrawIndexed 4`, vertex buffer `BUF#0` at three strides/offsets; each
+  pass maps the one 4096-byte constant buffer anew (63 `Unmap`s of it) and
+  uses one of **25 shaders** (9 vertex, 16 pixel), created on first use.
+* **All 25 shaders are byte-identical to DXBC containers embedded in
+  acs.exe** (2480 distinct containers of the 2649 found by kgl.md's scan;
+  FNV-1a over the container's `total size` bytes) — the GPU side of YEBIS
+  is already what `tools/dxbc_msl` translates.
+* The log is the same from run to run **except one word**: offset 0x974 of
+  the shared 4096-byte constant buffer, in 8 of its 63 updates
+  (`0x00004945` in one run, `0x000074b4` in the next). YEBIS calls no
+  timer and no `rand`: the word comes from memory it never initialised.
+  Which parameter sits there is **not established** (the parameter table
+  from `CManualProgramParameterTable::CreateTable` names it).
+
+### What the case reaches: `trace`
+
+`trace <functions>` in a script puts an `int3` on the first byte of every
+listed function of the mapped image (our private mapping; the file and
+`.bind` untouched); a vectored handler records the first entry, restores
+the byte and resumes. `tracedump <file>` writes the functions reached in
+first-reached order with the script line that reached them.
+`functions.py <pdb> <out>` lists YEBIS's functions (2272, 675 KB),
+`functions.py <pdb> --name <hits>` names a hit list. With tracing on, the
+device log is unchanged.
+
+The default case reaches **642 functions, 316 KB** — what must be
+reversed for it, by class: `CPostEffect` 72 KB (105), `CTextureUtil` 53 KB
+(42), `CRenderGlare` 41 KB (45), `CDepthOfField` 28 KB (22),
+`TEXSHADERSET` 19 KB, `CTinyEffect` 16 KB, `PPFX` maths 13 KB,
+`CRenderTexture` 11 KB, `IGPUDevice` 10 KB (49), `CRenderTextureArray`,
+`String`, `IGPUSurface`, `GPUUTIL`, the luminance classes, the rest small.
+Other settings (depth of field active, light shafts in view, chromatic
+aberration, heat shimmer particles, feedback, lens distortion, other glare
+shapes and qualities) reach more; the union of those cases is the port's
+scope.
+
+## The port: `src/yebis`
+
+Reversed from the binary function by function (the maintainer,
+2026-11-21), our own layouts (acs.pdb has none of YEBIS's classes), the
+behaviour and the order of every device call the binary's. Under it a
+D3D11-shaped seam (`yebis/d3d.h`: D3D11's descriptions with D3D11's
+layout, static_asserted, and a `Device` interface); the `Recorder`
+backend writes the oracle's log through the **same formatter**
+(`yebis/d3d_log.h`, compiled into yebis_oracle.exe too), so
+`yebis_probe <ours.log> <original.log>` compares the two line by line
+from `CALL Initialize` and names the first difference. An SDL_GPU
+backend is not written yet.
+
+### `IGPUDevice` (GPUInterfaceDevice.cpp)
+
+`IGPUDevice::CreateDevice` (0x1403d7da0) allocates 0xa50 bytes,
+constructs (0x1403d5210: zeroes, viewport depth range {0, 1}) and calls
+`InitializeDevice` (0x1403d4610): the context and its device kept (AddRef),
+the `GPUDEVICE_PARAMETERS` (0x18 bytes) copied to the static
+`ms_GPUDeviceParameters`, then `InitializeDevice_CreateDeviceStates`,
+`InitializeDeviceBuffers`, `ms_pGPUDevice` = this, occlusion-query
+support, and five virtual calls (+0x130, +0x138 with −1, +0x148 with 0,
++0x188 with a zero pair — not read yet).
+
+`InitializeDevice_CreateDeviceStates` (0x1403d4fa0) — **ported, the
+original's first 79 device calls identical** (`gpu_device.cpp`):
+
+1. `_DrawRectDefaultStates` (0x1403d48c0): a rasterizer {SOLID, cull
+   NONE, front CCW, bias 0, no depth clip, no scissor, multisample on}
+   (+0x28), a depth-stencil state {depth off, writes off, ALWAYS, stencil
+   off, masks 0xff, KEEP/KEEP/KEEP/ALWAYS} (+0x30), a blend state {off,
+   ONE/ONE/ADD on colour and alpha, mask 0xf} (+0x38).
+2. `_RenderStateMode(mode)` (0x1403d4b00) for mode 0..63
+   (`EGPURENDERSTATEFLAG`): blend = bits 0..2, mask = bits 3..4, scissor =
+   bit 5; blend > 4 or mask > 2 returns 1 and makes nothing (30 valid). A
+   blend state (+0x40 + 0x10·mode) — 0 off ONE/ONE; 1 SRC_ALPHA /
+   INV_SRC_ALPHA; 2 ONE/ONE; 3 ONE / INV_SRC_COLOR with alpha ONE /
+   INV_SRC_ALPHA; 4 ONE / INV_BLEND_FACTOR on both; write mask 0xf, 0x7,
+   0x8 — then the rasterizer above with the scissor bit (+0x48 + 0x10·mode).
+3. `_SamplerStateMode(mode)` (0x1403d4dd0) for 0..15
+   (`EGPUSAMPLERSTATEFLAG`, +0x440 + 8·mode): filter = bits 0..1 (0
+   MIN_MAG_LINEAR_MIP_POINT with MaxLOD 0; 1 point, MaxLOD 0; 2
+   MIN_MAG_LINEAR_MIP_POINT, MaxLOD FLT_MAX; 3 trilinear, FLT_MAX); U and V
+   address = bits 2..3 (0 BORDER, 1 CLAMP, 2 MIRROR, 3 WRAP), W always
+   CLAMP; anisotropy 1, bias 0, no comparison, border 0, MinLOD 0.
+
+`InitializeDeviceBuffers` (0x1403d4330) — **ported, the original's first
+83 device calls identical** (with the oracle case's `viewport` line):
+
+1. `GetViewport` (+0x80; 0x1403d5a30): `RSGetViewports(1)`, each of x, y,
+   w, h + 0.49999 (`__real_3efffeb0`) truncated through 64 bits
+   (`CVTTSS2SI RAX`); a zero width/height in the parameters takes it. With
+   no viewport bound the original reads its uninitialised stack — the
+   oracle case binds Kunos's full-screen viewport first.
+   `GPUDEVICE_PARAMETERS` (0x18): {width, height, two words of purpose not
+   established, the framebuffer view at +0x10}; `CPostEffect::Initialize`
+   passes zeros and `PFX_DEVICEPARAM::m_gpuDeviceFramebuffer`.
+2. The back buffer: the parameters' view, else `OMGetRenderTargets(1)`'s;
+   none fails with E_FAIL. `CreateSurface_D3DDefaultDeviceSurface(3,
+   view)` (0x140435130) → `CreateSurface_D3DSurface(view, 1, 0, null,
+   false)` (0x140435180: 0x170 bytes, `RegisterD3DSurface` by its vtable
+   +0x38, the tag at +0x28) and object type 3.
+3. The depth: `OMGetRenderTargets(0, null, &dsv)`; a bound depth view goes
+   to `CreateSurface_D3DDefaultDeviceSurface(4, …)`, **which only makes
+   kind 3: the depth surface is always null.**
+4. The device viewport {0, 0, back buffer's width, height, 0, 1};
+   `SetViewportHeightReverse(false, 0)`, `SetViewportPixelOffset(0, 0)`.
+5. `SetRenderTarget(0, back buffer)` (+0x30; 0x1403d5740, the same code
+   as `_ED3D10OMRENDERTARGETS`): `OMSetRenderTargets(surface's count,
+   its colour views, its depth view)`, the surface kept at +0x8d0 + 8·slot,
+   and `SetViewport` (+0x78; 0x1403d5970: `RSSetViewports(1)` with the
+   integers as floats) of the surface's size. A null surface in slot 0
+   binds nothing (`OMSetRenderTargets(0, …)`).
+6. `SetDepthStencilSurface(null)` (+0x38; 0x1403d5750):
+   `OMGetRenderTargets(8, …)`; only a bound depth view is unbound
+   (`OMSetRenderTargets(8, the same colours, null)`); the surface kept at
+   +0x910.
+
+Then `InitializeDevice`'s tail: `IGPUQueryOcclusion::IsSupported`
+(0x140438ec0) returns true; +0x8c0 = 0x1000000 and +0x8c4 = 0x10001
+(purpose not established); `InvalidateRenderStateModeCache` (+0x9e4 =
+−1), `InvalidateSamplerStateModeCache(−1)` (20 slots at +0x9fc = −1),
+`SetRenderStateMode(0)` (+0x9e8; modes ≥ 0x40 refused),
+`SetRenderStateMode_BlendColor(0, 0, 0, 0)` (+0x9ec, and the render cache
+invalidated again). None of these calls the device.
+
+`GetDeviceFormatSupport(kind, format)` (0x1403d7b90), kinds 3..6 only
+(else 0): `CheckFormatSupport`'s bits translated — RENDER_TARGET (1<<14)
+→ 1, DEPTH_STENCIL (1<<16) → 2, TEXTURE2D (0x20) → 0x10000000 and
+0x20000, TEXTURECUBE (0x80) → 0x20000000, TEXTURE3D (0x40) → 0x40000000,
+BLENDABLE (1<<15) → 0x80000; an sRGB format (29, or 72 + the bits of
+0x8280049: 72, 75, 78, 91, 93, 99 — `GPUUtil_IsForceSrgbWriteFormat`
+0x1403cf070) adds 0x50000 and 0x40000.
+
+### `IGPUSurface` (GPUInterfaceSurface.cpp)
+
+`IGPUResource` (0x140434b90) → `IGPUPixelContainer` (0x14043a440, kind 1)
+→ `IGPUSurface` (0x140435410, kind 6 at +0x10, an empty attachment list,
+attachment index −1). `RegisterD3DSurface(view, …, texture, …)`
+(0x140435650) with a view and no texture:
+
+* object type 1; `D3D10BASE__RESOURCE_DESC::SetFromRenderTargetOrDepthStencilView`
+  (0x140434a90) at +0x38: `SetFromResource` (0x140434540: cleared, height
+  and depth 1; the dimension by `GetType`; per dimension the description's
+  fields at +0 format, +4 width, +8 height, +0xc depth or array size, +0x10
+  mips, +0x14 usage, +0x18 bind, +0x1c CPU access, +0x20 misc, +0x24
+  samples, +0x28 quality (2D), +0x2c the dimension; the level sizes
+  +0x60..+0x68 = max(1, size >> the view's mip)); then by the bind flags
+  `SetFromRenderTargetView` (0x140434790: the view's description through
+  `D3D10BASE__VIEW_DESC::Set` 0x140433cc0 at +0x30 — kind 1, format, a
+  view class 0..9, the D3D dimension, mip slice / slices — and the level
+  sizes again) or `SetFromDepthStencilView` (not read);
+* `GPUPIXELCONTAINER_DESC::SetFromD3DResourceDesc` (0x14043a1f0) at +0xa8:
+  the view's format (else the resource's), 6, the level width and height,
+  `GPUUtil_GetGPUMultisampleType(samples)` (0x1403d0480: 0 for ≤ 1, the
+  count up to 64, 64 beyond or negative), quality;
+* usage flags +0x24: 1 for a render target, 2 for a depth-stencil bind;
+* `UpdateGPUUSAGE_QUERY` (0x14043a3e0): +0xc0 =
+  `GetDeviceFormatSupport(6, format)`, +0xc4 = `CheckFormatSupport(format)`
+  — the two `CheckFormatSupport` lines of every surface;
+* the view kept (+0x108), its resource (+0x30), as render-target (+0x110)
+  or depth view (+0x118) by the view kind;
+* a render target: `GenerateFramebufferAttachmentTable` (0x140434da0: ten
+  null slots at +0xe8), then `AttachFramebuffer(0, this)` (+0x48;
+  0x1404359e0: `DetachFramebuffer` of the slot, then the target's
+  `AttachToOtherSurfaceFramebuffer` (0x140435b20: a different owner must
+  match size and multisampling; `AttachOMRenderTargetFromOtherSurface`
+  0x140435000 puts the view in colour slot 0..7 (+0x128) or depth (+0x168)
+  and recounts +0x120 = highest colour slot + 1; the pair listed; the
+  owner's table slot = this; a self-attachment's index at +0xf0)).
+
+### Who made a device call: `stacks`
+
+`stacks` in a script writes, for every later log line, the acs.exe return
+addresses on the stack (`CaptureStackBackTrace`, by the image's `.pdata`)
+to `<log>.stacks`; `functions.py <pdb> --stacks <log.stacks> <log> <from>
+<to>` names them. The call chains below come from it.
+
+### Internal arguments: `watch`
+
+`watch <function> <label> [<arg>:<bytes>]...` logs every call of an acs.exe
+function — the first eight integer arguments (rcx, rdx, r8, r9, the
+stack's), xmm0..3, and the bytes behind chosen pointer arguments — and
+re-arms itself after each hit (int3, then one single-stepped instruction
+with the trap flag). It checks the port inside a function, before the
+device calls: e.g. `watch CRenderTextureArray::Initialize RTA 3:96` and
+`watch CRenderTexture::Initialize RT 2:32` give every `RENDERTEXPARAM`
+`CPostEffect::Initialize` computes (77 hits in the default case: the 16×16
+of `CTextureUtil`; then arrays of 3 × {flags 0x10000, 1512×982, R16G16B16A16_FLOAT},
+of 227×147 R8G8B8A8, 114×74, 57×37, 29×19 R11G11B10, 10 × 227×147, …).
+
+### `CRenderTexture` (GPURenderTexture.cpp)
+
+`RENDERTEXPARAM` (0x20 bytes, copied to +0x38): flags, width, height,
+format, levels, multisample, quality, view format.
+`CRenderTexture::Initialize` (0x1403d1f50) turns the flags into
+`CreateTexture`'s flags at +0x58 (bit 8 → 0x10000000, 12 → 0x1200000, 20 →
+0x1000, 21 → 0x2000, 24 → 0x10000, 25 → 0x240000, 28 → 0x1000000), takes
+the format for an empty view format, sets the used size and the texture
+coordinates' scale and offset. `InitializeDevice` (0x1403d23b0): unless
+flag bit 31, `CreateDeviceResources` (0x1403d1280) once the device and a
+format exist: the size + twice +0x9c (a border, 0 here); not a power of
+two → only marked (+0x74 |= 2) unless flag bit 0 or a global
+(0x14155e323) — then rounded up; a shared texture from the list at +0x108
+if one has one; `CreateTexture(w, h, levels, usage 1 (render target),
+format, 0, 0, +0xa8, flags | 0x100 for flag bit 10)` (once more with one
+level on failure); the sampler mode 8 / 0 / 4 for flags 0x10 / 8 / 4;
+level 0's surface (+0xb0); per level the surfaces and viewports {0, 0, w,
+h, 0, 1} (+0x80, 0x18 bytes each); a separate render-target surface only
+for multisampling, flag bit 1, a different view format or the global
+`ms_bForceDifferentRT` (`CreateRenderTargetSurface`); a colour fill when
+`ms_bClearWhenInitializeDevice`. For the cases measured its only device
+calls are the `CreateTexture`'s.
+
+### `CPostEffect::Initialize` (0x1403bbb80) — being read
+
+Arguments (from `IPfxBaseContext::Initialize`): the device param, the
+glare quality, the depth-of-field quality, the flags (`EPFX_INITFLAG`,
+acs.pdb), the init param. The flags' names: 0x200 FIXEDWIDTH_EFFECT, 0x400
+EFFECTMASK (= DESTINATIONWORK_FLAG), 0x800 RENDERSCENE_EXTERNAL, 0x1000
+RENDERSCENE_BLENDING, 0x2000 RENDERSCENE_MULTISAMPLEMODE, 0x4000
+RENDERSCENE_SRGB, 0x8000 GLAREMODULATOR, 0x10000 DEPTHTEXTURE, 0x20000
+DEPTHFACTORSOURCETEXTURE, 0x40000 AUXEFFECTBUFFER_ATLEAST_1 — the same bit
+is LENSDISTORTION, APERTUREAIRYDISC, MOTIONBLUR, GEOMETRYBLUR,
+CHROMATICABERRATION, GAUSSIANBLUR, HEATSHIMMER(_PARTICLE) —, 0x80000
+AUXEFFECTBUFFER_ATLEAST_2, 0x100000 BLUR_UNLIMITEDRECURSION_FLAG, 0x200000
+INTERNALVELOCITYTEXTURE_FLAG, 0x400000 AUXREDUCEBUFFER, 0x800000 FEEDBACK,
+0x1000000 FEEDBACK_BLENDING_FLAG, 0x2000000 INTERNALNORMALTEXTURE /
+LINEARDEPTH, 0x4000000 AMBIENTOCCLUSION_FLAG, 0x8000000 ANTIALIAS_FLAG,
+0x10000000 LIGHTSHAFT, 0x20000000 / 0x40000000 ANAMORPHICLENS_ASPECTRATIO /
+_APERTURE, 0x80000000 INDIRECTTONEMAP / COLORGRADINGLUT; the glare
+precision in 0xf0 (`PFXGP_*`: 0x10 HIGH, 0x20 PARTIAL, 0x40 LOW, 0x80
+MODE_LOW). Kunos passes 0x10060210 = LIGHTSHAFT | 0x40000 |
+DEPTHFACTORSOURCETEXTURE | FIXEDWIDTH_EFFECT | PRECISION_HIGH.
+
+The object is a global: `CPostEffect*` at 0x14155d670 (`IPfxBaseContext::
+Initialize` makes it once). The oracle's `peek <va> <offset> <bytes>`
+reads the fields of the original's object after any call — the state
+check inside the function, as `ac_car_dump` is for the physics.
+
+The first section — **ported** (`post_effect_init.cpp`,
+`normaliseInitFlags`), **checked with `peek`**: for Kunos's 0x10060210
+and alpha output 2 the original holds +0x1d8 = 0x10060210, +0x1dc =
+0x10060611, +0x310 = 0, +0x314 = 1, +0x3d0 = 1, as ours computes (and,
+from later sections, +0x420 = 1, +0x510 = +0x514 = 10):
+
+* refused while a scene is open (+0) — "Cannot call while
+  BeginPostEffectScene() and EndPostEffectScene()";
+* an existing device is reset (vtable +0x18) instead of recreated;
+* the init param copied to +0x1e0 (or `PFX_INITPARAM::Initialize`d) and
+  again to +0x2dc; the flags to +0x1d8 and +0x1dc (the working copy);
+  `SetRenderSceneHeightReverse_Gcm(false)` (+0xa);
+* checks: a device param, glare quality ≥ 0, an immediate context
+  (`GetType` +0x380 = 0), `m_nEffectViews` ≥ 1;
+* +0x3d0 = alpha output 1 or 2;
+* the low nibble of the flags (the multisample mode): none → all four,
+  then only the lowest set bit kept (1 > 2 > 4 > 8);
+* the glare precision: none → all three (and that fact remembered); with
+  nibble 1 the lowest of 0x10 > 0x20 > 0x40 kept, with 2, 4 or 8 the
+  highest (0x40 > 0x20 > 0x10); a defaulted LOW adds MODE_LOW (0x80); not
+  LOW clears it;
+* alpha output 2 → flags |= 0x400;
+* +0x310 = `m_nAuxiliaryRenderSceneBuffers` clamped to 0..16; +0x314 =
+  `m_nAuxiliaryEffectBuffers`, raised to 1 by 0x40000, to 2 by 0x80000,
+  and with 0x40000 to 1 or (bit 20) 2 more times;
+* booleans from 0x40000: +0x129, +0x12a, +0x12b, +0x12d, +0x12e, +0x132,
+  +0x133, +0x138; +0x12c from bit 21; +0x130/+0x131 from AMBIENTOCCLUSION;
+  +0x136/+0x137 from bit 27 (ANTIALIAS); +0x139 from GLAREMODULATOR;
+  +0x13a, +0x13c from EFFECTMASK; +0x13d from RENDERSCENE_EXTERNAL
+  (refused together with DEPTHTEXTURE); +0x12f = 1;
+* `IGPUDevice::CreateDevice` with {0, 0, 0, 0, the framebuffer view}; the
+  device's back buffer (+0x58 → +0x20) and depth surface (+0x50 → +0x28).
+
+The second section (read, not ported yet; decompilation lines 600–1000):
+
+* +0x30 = the back buffer's pixel description (format, type, width,
+  height, multisampling; vtable +0x28), +0x38 = the depth surface's, or
+  the back buffer's with format 0;
+* +0x421 = flags bit 2, +0x422 = bit 1, +0x423 = bit 3 (the multisample
+  mode); +0x424 = (bit 1 or 2) and bit 8, which also adds RENDERSCENE_SRGB;
+* the sizes: effect width/height = `m_uiEffectBufferWidth/Height` or the
+  back buffer's; render scene width/height = `m_uiRenderSceneWidth/Height`
+  or the effect buffer's;
+* glare quality = min(argument, 7); depth-of-field quality = min(argument,
+  15 when `TEXSHADERSET::ms_bSupport_BokehAperture`, else 12);
+* the formats from the init param (effect, render scene, depth, glare,
+  glare partial, velocity); a missing render-scene format is the effect
+  format and the other way round (unless +0x424);
+* +0x3d8 = the device's depth-texture support (+0x8c4) and DEPTHTEXTURE,
+  not for a multisampled `m_nMultisamples/Quality`; partial = flags 0x20;
+  low = 0x40 without 0x20; +0x128 = depth of field (quality ≥ 0); +0x3fc =
+  DEPTHFACTORSOURCETEXTURE; +0x3fd = (+0x130, +0x12b, depth of field,
+  +0x132, LIGHTSHAFT or +0x137) and (+0x3d8 or DEPTHFACTORSOURCETEXTURE);
+  +0x3f8 = −1 for AUXREDUCEBUFFER;
+* +0x426 = any of +0x421..+0x423; the LDR format 28, or 29 (and +0x425)
+  with RENDERSCENE_SRGB and +0x426; with +0x426: +0x427 = not +0x423,
+  +0x428 = not +0x422, else both 0;
+* +0x420 (a render-scene copy) = +0x3d0, or 1 for mode 8 (with +0x429),
+  RENDERSCENE_EXTERNAL or +0x424;
+* an effect format taken over from the render scene is dropped again
+  when +0x3fd and the format is under 4 bytes, 24 or 25, FP10, or has no
+  alpha;
+* the criterion width = the effect width, 1280 for FIXEDWIDTH_EFFECT, or
+  `m_uiEffectBufferCriterionWidth` when given (Kunos: 907);
+* the aspect ratio (+0x2fc) = effect width / height unless given; the
+  depth-of-field table at 0x141521698 + quality · 0x1c (7 words per
+  quality: [0] edge quality, [1] aperture shape, unless the init param
+  gives them); ANAMORPHICLENS_ASPECTRATIO defaults the glare aspect scale
+  to 1.5 and the image-sensor aspect scale to 1.33333302 (0x3faaaaa8),
+  ANAMORPHICLENS_APERTURE the eclipse aspect scale to 0.666670024
+  (0x3f2aaae3); otherwise 1;
+* `GPUUtil_GetGPUMultisampleTypeAndQuality`; the members made:
+  `m_pRenderBuffer` (CRenderTextureArray, +0x100), `m_pRenderGlare`
+  (+0x108), `m_pGlareModulatorWork` (+0x120, with +0x139),
+  `m_pEffectColorAlphaDestinationWork` (+0x118, with +0x13c),
+  `m_pDepthOfField` (+0x110), one auto-exposure parameter set per effect
+  view (+0x1c8, +0x1d0).
+
+The render buffer (lines 1000–1336): the count = +0x310 + 1, + 1 for a
+render-scene copy (+0x420 without +0x42a), + the auxiliary effect
+buffers; the entries (RENDERTEXPARAM): the copy at +0x460 {0x100 (or
+0x80000000 more for RENDERSCENE_EXTERNAL), render-scene size, format}, the
+effect buffer at +0x468 {0x40000 with a copy, else 0x100; effect size,
+effect format}, auxiliary ones copied from it with 0x40000 instead of
+0x100; each entry's format checked down (vtable +0x258) until the device
+takes it. Measured with `watch`: 3 × 1512×982 R16G16B16A16_FLOAT, flags
+0x100, 0x40000, 0x40000.
+
+### `IGPUTexture` (GPUInterfaceTexture.cpp) — ported, `gpu_texture.cpp`
+
+`IGPUDevice::CreateTexture` (0x1403d6800; vtable +0x1e8): (width, height,
+levels, usage, format, multisample type, quality, `IGPUTexture**`, flags);
+a null out or a zero size is E_INVALIDARG → `IGPUTexture::CreateTexture`
+(0x140436c50):
+
+* the description: the size, `levels` (0 = the full chain), one slice;
+  usage bit 0 (render target) or 1 (depth) stores the `GPUUtil_GetTypelessFormat`
+  (0x1403cfff0) of the format; samples `GPUUtil_GetNumMultisamples` (0 → 1),
+  ≥ 2 refused ("Multisample-texture is not supported"); bind 0x20 for
+  usage bit 0, 0x40 for bit 1, plus SHADER_RESOURCE (8) unless flags bit 0
+  (then usage STAGING 3, CPU read 0x20000);
+* `CreateTexture2D`, then `CreateShaderResourceView` {the requested format
+  (a depth format through `GetShaderResourceFormatFromDepthStencilFormat`:
+  not ported), TEXTURE2D, mip 0, every mip (−1)};
+* a new `IGPUTexture` (0xf8 bytes; 0x1404368b0: kind 3, sampler mode −1),
+  `RegisterD3DTexture` (0x140436a20, vtable +0x48), created flag +0x20; per
+  level the bytes counted (`IncreaseGPUAllocatedMemorySizeInBytes`, not
+  kept).
+
+`RegisterD3DTexture`: only a TEXTURE2D or TEXTURE2DMS view; object type 0;
+`D3D10BASE__RESOURCE_DESC::SetFromShaderResourceView` (0x140434970: the
+resource, `D3D10BASE__VIEW_DESC::Set(SRV)` 0x140433f20 — kind 3, the
+view class, MostDetailedMip at +0x28, MipLevels at +0x2c, array fields —
+then mip and first slice moved by the caller's offsets, the level sizes);
+the pixel description; the level count +0xe4 = the view's MipLevels (as
+GetDesc reports it); the usage query (two `CheckFormatSupport`); the view
+kept; `CreateLevelSurfacesAttachToTexture` (0x1404366a0, vtable +0x38: one
+surface per level); `SetSamplerStateMode(0)` (0x140436580, vtable +0x68:
+modes < 0x10).
+
+`IGPUSurface::CreateSurface_D3DTEXTURE_ATTACHED_D3DSURFACE` (0x140435250):
+`CreateRenderTargetOrDepthStencilViewFromShaderResourceView` (0x1404340b0)
+of (format UNKNOWN, the level as mip offset, the slice, count 1) decides
+by the resource's bind: a render target gets a `CreateRenderTargetView`
+(format: the SRV's when the resource is TYPELESS, else UNKNOWN; the RTV
+dimension by the SRV's: 1D/2D {mip}, arrays and 3D {mip, slice, count},
+2DMS nothing, 2DMS array {slice, count}, a cube → dimension 7 with the
+array fields) and `RegisterD3DSurface`; a depth target a
+`CreateDepthStencilView` (not ported); anything else
+`RegisterD3DNonBoundRenderTextureResource` (0x140435880: the descriptions
+from the SRV moved to the level and slice, the usage query, no views).
+Then the texture's tag, object type 5, the texture (+0xd0), level
+(+0xe0), slice (+0xe4).
+
+`IGPUTexture::SetImage2D(data, level, slice, flag)` (0x140436bd0): the
+texture's `CheckSetImage2D` (vtable +0x20 → `IGPUPixelContainer::
+CheckSetImage2D` 0x14043a4d0: data, not multisampled, a type-3 container
+only slice 0, a view surface only level 0 / slice 0, DEFAULT usage), then
+the level surface's `SetImage2D` (0x140435950): its own check, then
+`UpdateSubresource(resource, firstSlice · mipLevels + mip
+(GetD3DSubresourceIndex 0x140434b70), null box, data, width ·
+GPUUtil_GetPixelFormatSize(format), 0)`.
+
+`GPUUtil_GetPixelFormatSize` (0x1403cef60): 16 / 12 / 8 / 4 / 2 / 1 bytes
+by family (R10G10B10A2, R11G11B10, R9G9B9E5 and the B8G8R8A8/X8 formats
+4; B5G6R5, B5G5R5A1 2; R8 and A8 1); `GPUUtil_IsTypelessFormat`
+(0x1403d0260): format ≤ 16 with bit `format & 31` of 0x8202, or
+`format − 19` ≤ 63 with that bit of 0x9248020422104111.
+
+### `CTextureUtil::InitializeDevice` (0x1403e6890) — the constant textures
+
+In call order (stacks of the default case):
+
+1. `CRenderTexture::InitializeDevice` → `CreateDeviceResources`
+   (0x1403d1280): a 16×16 render texture — `T2D#0` (R8G8B8A8_TYPELESS, its
+   view and render-target view R8G8B8A8_UNORM). **Not ported yet**: the
+   probe makes the same `CreateTexture` call as a stand-in.
+2. **The 4×4 dither texture** (+0x21620) — **ported, identical bytes**
+   (`texture_util.cpp`): `CreateTexture(4, 4, 1, 0, R8G8B8A8_UNORM, 0, 0,
+   …, 0)` (the arguments from the disassembly at 0x1403e6ad0: Ghidra drops
+   the stacked ones of a virtual call); the Bayer matrix {0 8 2 10 / 12 4
+   14 6 / 3 11 1 9 / 15 7 13 5} (constants 0x140529390, 0x140529370,
+   0x140529380, 0x140529360), each v · 0.0625 + 0.03125; texel j of row r =
+   (M[r][j], M[r][0], M[r][0], M[r][j]); bytes (int64)(v · 255.99989
+   (0x437ffff9)); `SetImage2D` level 0; sampler mode 0xd (point, wrap).
+3. **The Gaussian-noise texture** — **ported, all nine levels identical**
+   (`texture_util.cpp`): with the flag at +0x21660 (who sets it: not
+   read; set in the default case), `CreateTexture(256, 256, 0 levels,
+   usage 0, R8G8B8A8_UNORM, 0, 0, +0x21668, flags 4)` (flags from R15 =
+   4: only bit 0 is read by `IGPUTexture::CreateTexture`),
+   `GPUTexUtil_Build2DMipmaps(texture, ppfx_GaussianNoise, 2.2
+   (0x400ccccd), true, true, null)`, sampler mode 0xf (trilinear, wrap).
+   `ppfx_GaussianNoise` (0x140530e20, 256 KB RGBA8, `GaussianNoise.obj`)
+   is read from the user's acs.exe in memory (`yebis/acs_image.h`).
+
+   `GPUTexUtil_Build2DMipmaps(texture, pixels, gamma, ditherColour,
+   ditherAlpha, out)` (0x1403de7e0): level 0 is a copy of `pixels`; level
+   n from level n−1 (`GPUUtil_TexLevelDimension` 0x1403cff40 = max(1,
+   size >> n)): a pair of columns (2x, 2x+1) where the width halved, else
+   column x, the same for rows; per channel `(uchar)(int64)((bias +
+   (float)(a + b + c + d)) · 0.25)`; bias 2.0, or with the channel's dither
+   flag and the level's larger side ≥ 4 the matrix entry [x & 3][y & 3]
+   of {0 2 0.5 2.5 / 3 1 3.5 1.5 / 0.75 2.75 0.25 2.25 / 3.75 1.75 3.25
+   1.25} (0x140529350, 0x140529320, 0x140529340, 0x140529310); every
+   level to `SetImage2D` (vtable +0x30); the levels freed unless `out` is
+   given. **`gamma` is not used** (the 2.2 the caller passes changes
+   nothing).
+4. **The spectrum** (+0x21670) — **ported, all nine levels identical**
+   (`gpu_math.cpp`, `texture_util.cpp`): `CreateTexture(256, 1, 0, 0,
+   R8G8B8A8_UNORM, 0, 0, flags 4)`; texel i = `GetABGR8` of
+   `GPUMath_Wavelength_to_RGB((float)i · 1.4901961 (0x3fbebebf) + 350
+   (0x43af0000), sRGB = true, gamma 2.2, normalise = true, soft clip =
+   true, softness 0.2 (0x3e4ccccd))` (arguments from the disassembly at
+   0x1403e6f30); texels 0 and 255 all zero; `Build2DMipmaps(…, 2.2, true,
+   true)`; sampler mode 3 (trilinear, border).
+
+   **The spectrum's maths** (the disassembly's operation order):
+   * `GPUMath_Wavelength_to_CIEXYZ` (0x1403a0ac0): the CIE 1931 table at
+     0x141521000 (.data, 97 × {X, Y, Z, λ}, 355..835 nm); λ clamped to it,
+     t = (λ − 355) / 5 (a DIVSS), i = (int)floorf(t), next = min(i + 1,
+     96), each of X, Y, Z = (next − this) · (t − i) + this; alpha 0.
+   * `GPUMath_Wavelength_to_CIEPhotopicLuminousEfficiency` (0x1403a09f0):
+     the table at 0x141520d60 (83 × {V, λ}, 375..785 nm), the same
+     interpolation with next = min(i + 1, 82).
+   * XYZ → RGB with one of two 3×3 matrices loaded onto the stack
+     (0x1403a0e4d..0x1403a0f2b; sRGB 3.24047899, −1.53715003, … from
+     0x140515d4c…, the other 0.418434381, … from 0x140515c84…): r = ((Y·m4
+     + X·m0) + Z·m8) + 0, g = ((X·m1 + Y·m5) + Z·m9) + 0, b = ((X·m2 +
+     Y·m6) + Z·m10) + 0.
+   * `FUN_1403add60` (no acs.pdb name): over every entry of the XYZ table,
+     both matrices' r, g, b (the same arithmetic, the negative entries as
+     subtractions), the per-channel maxima from −FLT_MAX (0x140515e40),
+     then the largest of the three: 0x14155deec (sRGB), 0x14155defc
+     (other). Its flag at 0x141521610 is set to 1 when it runs and never
+     cleared: it recomputes on every call. **M (sRGB) = 2.5166893.**
+   * `Wavelength_to_RGB(λ, srgb, gamma, normalise, softClip, softness)`
+     (0x1403a0db0): XYZ → RGB, alpha 0; a gamma ≠ 1 (UCOMISS) forces
+     normalise and soft clip; normalise: k = 1 / M, each channel and
+     alpha · k; softness > 0 becomes ((max(g, 0)·0.7152 + max(r, 0)·0.2126)
+     + max(b, 0)·0.0722) · softness (0x140515c9c, c60, c38); soft clip with
+     s > 0: e0 = expf(0 / s), per channel v = logf(expf(c / s) + e0) · s,
+     kept unless v < c or not M ≥ v (then max(c, 0)); with s ≤ 0 every
+     channel max(·, 0); alpha = the photopic value; a gamma ≠ 1 raises
+     each positive channel (alpha too) to 0.454545438 (0x3ee8ba2e, powf).
+     expf, logf, powf are msvcr120's (`core/crt.h`).
+   * `COLORT4<float>::GetABGR8` (0x14040e950): per channel 255 from 1 up,
+     (uint)(int64)(c · 255.99989) above 0, else 0; R in the low byte.
+5. Heat-shimmer particles (`PfxNewArray<PFX_PARTICLE_HEATSHIMMER>`, when
+   +0x21680 ≠ 0: not ported) and **the radial falloff** (+0x21678) —
+   **ported, five levels identical**: `CreateTexture(64, 64,
+   GPUUtil_LevelsFromDimension(64) − 2 = 5, 0, A8_UNORM)`; per level (w = h
+   = max(1, 64 >> n), pw = 1/w, ph = 1/h; zero when pw ≥ 1 or ph ≥ 1) u =
+   ((((x + 0.5)/w − pw·0.5)·(1/pw)) / ((1/pw) − 1))·2 − 1, v alike, d =
+   √(v² + u²) (no square root at 0 and 1), g = expf(d·d / −0.346020728
+   (0xbeb129a1)), above d = 0.75 (0x3f400000) times (1 − d)·4, 0 from d =
+   1; the byte `GetARGB8(g, g, g, g) >> 24`; `SetImage2D` per level;
+   sampler mode 3 (0x1403e700f..0x1403e73ec).
+6. **Three 1×1 R8G8B8A8 textures** filled by memset 0x00 (+0x21630), 0x7f
+   (+0x21638), 0xff (+0x21640), sampler mode 5 — **ported, identical**.
+7. **The depth surface** (+0x21650): `CreateDepthStencilSurface` (vtable
+   +0x208; 0x1403d70c0) of the 16×16 render texture's level-0 size
+   (its CRenderTexture's +0x80 viewports), D24_UNORM_S8_UINT (0x2d) —
+   `IGPUSurface::CreateSurface` (0x140435e80): `CheckFormatSupport` first
+   (single-sampled and SHADER_SAMPLE 0x200 → bind + 8), a R24G8_TYPELESS
+   texture bound 0x48, `CreateRenderTargetOrDepthStencilViewFromResource`
+   (0x140434330: a DSV of TEXTURE2D) and `RegisterD3DSurface` (the depth
+   branch: `SetFromDepthStencilView` 0x140434880 with `VIEW_DESC::Set(DSV)`
+   0x140433e00; no attachment table) — **ported, identical**.
+8. **The 16×16 ramp** (+0x21658): texel i = (i, i, i, i), sampler mode 5
+   — **ported, identical**.
+9. **The draw buffers** — **ported, identical** (`gpu_buffer.cpp`):
+   `CreateVertexBuffer(192, 768, 0x200)` (vtable +0x220) → 768 dynamic
+   vertex buffers; `CreateIndexBuffer(8, 1, R16_UINT, 0x800, …, {0, 1, 2,
+   3} at 0x1405232a0)` (vtable +0x228) → one immutable index buffer with
+   that data; `CreateIndexBuffer(32, 768, R16_UINT, 0x200)` → 768 dynamic
+   index buffers. `IGPUBuffer::BuildBuffer` (0x140437730): usage STAGING
+   for flags bit 0, DYNAMIC for 0x200, IMMUTABLE for 0x800 (the last test
+   wins); bind VERTEX for kind 8 else INDEX; CPU write 0x10000 above
+   IMMUTABLE; the same initial data for every buffer; the current buffer
+   = count − 1. Its post-loop Map of immutable data never runs (the loop
+   clears the flag it tests).
+
+After `CTextureUtil::InitializeDevice`, `CPostEffect::Initialize` selects
+its formats (`SelectRenderSceneHdrFormat` 0x1403b0150 through
+`GetDeviceFormatUsageSupported`, `SelectGlareFormat` 0x1403b01e0 through
+`CheckDeviceFormat`) and `CRenderTextureArray::InitializeDevice`
+(0x14040f710) creates the full-size targets through
+`CRenderTexture::InitializeDevice`: three 1512×982 R16G16B16A16 render
+textures, a 1512×982 depth surface, R8G8B8A8 ones, … — next to port.
+
+## Not established
+
+* Which parameter is the uninitialised word at 0x974, and whether any
+  shader reads it.
+* The real device's capability answers in the bottle.
+* The Kunos side's exact values (ksCameraYebis.md); the case above types
+  them in.
+* The port beyond line 1748: `CRenderTexture` (the 16×16 is a stand-in
+  call), `CPostEffect::Initialize`'s choices, `CRenderTextureArray` and
+  everything after. Not read: `SetFromDepthStencilView`, the buffer / 1D / 3D
+  branches of the surface's resource description in our seam,
+  `DetachFramebuffer`'s target call (+0x68).
+* What Kunos's real viewport is when it initialises YEBIS (the oracle
+  case assumes the full screen).

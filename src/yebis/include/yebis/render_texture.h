@@ -1,0 +1,54 @@
+#pragma once
+
+// PPFX::CRenderTexture — a render target with its mip levels
+// (GPURenderTexture.cpp; docs/functions/yebis.md, "CRenderTexture").
+
+#include "yebis/gpu_device.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace oac::yebis {
+
+// RENDERTEXPARAM (0x20 bytes; CRenderTexture +0x38).
+struct RenderTexParam {
+    std::uint32_t flags = 0;
+    std::uint32_t width = 0, height = 0;
+    d3d::Format format = 0;
+    std::uint32_t levels = 1;
+    std::uint32_t multisample = 0, quality = 0;
+    d3d::Format viewFormat = 0;
+};
+
+class RenderTexture {
+public:
+    // CRenderTexture::Initialize (0x1403d1f50).
+    void initialize(const RenderTexParam& p);
+    // CRenderTexture::InitializeDevice (0x1403d23b0) →
+    // CreateDeviceResources (0x1403d1280).
+    bool initializeDevice(GPUDevice& device);
+
+    const RenderTexParam& param() const { return param_; }
+    std::uint32_t createFlags() const { return createFlags_; }
+    GPUTexture* texture() const { return texture_; }
+    // The level viewports {0, 0, w, h, 0, 1} (+0x80).
+    const std::vector<GPUViewport>& levelViewports() const { return levels_; }
+    std::uint32_t state() const { return state_; }
+
+private:
+    bool createDeviceResources(GPUDevice& device);
+
+    RenderTexParam param_;            // +0x38
+    std::uint32_t createFlags_ = 0;   // +0x58
+    std::uint32_t usedWidth_ = 0, usedHeight_ = 0; // +0x5c, +0x60
+    std::uint32_t state_ = 0;         // +0x74: bit 1 not a power of two
+    d3d::Format rtvFormat_ = 0;       // +0x78
+    std::uint32_t border_ = 0;        // +0x9c
+    GPUTexture* texture_ = nullptr;   // +0xa8
+    GPUSurface* level0_ = nullptr;    // +0xb0
+    GPUSurface* renderTarget_ = nullptr; // +0xb8
+    GPUSurface* resolve_ = nullptr;   // +0xc0
+    std::vector<GPUViewport> levels_; // +0x80 (count at +0x98)
+};
+
+} // namespace oac::yebis

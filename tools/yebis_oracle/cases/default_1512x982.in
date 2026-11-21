@@ -1,0 +1,96 @@
+# One frame of YEBIS as CameraForwardYebis drives it (docs/functions/ksCameraYebis.md):
+# initPostProcessing (0x140024ca0), then setPostProcessing (0x140025080) and
+# applyPostProcessing (0x140025c30) once. 1512x982, AASAMPLES=2, the
+# bottle's video.ini [POST_PROCESS] (GLARE=3 DOF=3 QUALITY=3 FXAA=1
+# RAYS_OF_GOD=1 HEAT_SHIMMER=1) and system/cfg/ppfilters/default.ini.
+#
+# An exercise case: the values Kunos's side passes are typed in here from
+# the ini by hand, not yet computed by our port of readPPSetOptions /
+# updateYebisParameters — that port will write this script itself.
+
+# Kunos's targets (CameraForwardYebis::initRenderTargets 0x140029a90, AA on):
+# the resolved scene colour (eR16G16B16A16 → R16G16B16A16_FLOAT = 10), the
+# resolved depth (eR32F → R32_FLOAT = 41) and the FXAA input (eR8G8B8A8 → 28).
+texture sceneColor 1512 982 10 28 1
+srv sceneColorSRV sceneColor 10
+texture sceneDepth 1512 982 41 28 1
+srv sceneDepthSRV sceneDepth 41
+texture fxaaTemp 1512 982 28 28 1
+rtv fxaaTempRTV fxaaTemp
+
+# Kunos's viewport while it initialises YEBIS (the full screen; not measured
+# on the running game yet).
+viewport 0 0 1512 982 0 1
+
+# --- initPostProcessing ---
+call Instantiate PPFX::IPfxContext_Dx11::Instantiate => pfx
+call GetMaxGlareQuality PPFX::IPfxBaseContext::GetMaxGlareQuality
+call GetMaxDepthOfFieldQuality PPFX::IPfxBaseContext::GetMaxDepthOfFieldQuality
+alloc init 256
+call PFX_INITPARAM::Initialize PPFX::PFX_INITPARAM::Initialize obj:init
+poke init 2c i4:1          # m_nMultisamples
+poke init 30 i4:0          # m_iMultisampleQuality
+poke init 61 b:0           # m_bGlareAfterimage   [GLARE] AFTER_IMAGE=0
+poke init 60 b:1           # m_bGlareGhost        [GLARE] GHOST=1
+poke init 80 i4:-1         # m_eDepthOfFieldEdgeQuality = PFXDOFEDGE_AUTO
+poke init c4 i4:3          # m_eApertureShape     [DOF] APERTURE_SHAPE=3
+poke init 58 f:1           # m_fGlareResultBlur   [GLARE] BLUR=1
+poke init 28 i4:-1         # m_eTonemapResampleFilter = PFXRSF_AUTO
+poke init f8 i4:2          # m_eAlphaOutput = PFXALPHAOUT_EFFECTRESULT_ALPHA
+poke init 3c i4:907        # m_uiEffectBufferCriterionWidth = (int)(3/5 · 1512)
+poke init f0 i4:0          # m_uiMaxParticles = sets · HEAT_PARTICLE_MAX_NUMBER (no cars: 0 sets)
+alloc devparam 16
+poke devparam 0 ctx
+poke devparam 8 obj:fxaaTempRTV
+# flags: depth 0x20000 | chromatic aberration 0x40000 | god rays 0x10000000 |
+# glare precision 0 → 0x10 | 0x200 | heat shimmer 0x40000 = 0x10060210;
+# qualities (int)(min(max, 5) · 3/5) = 3 when the maxima are ≥ 5.
+call Initialize PPFX::IPfxBaseContext::Initialize var:pfx obj:devparam i:3 i:3 u:10060210 obj:init
+call SetDepthFactorRangeFloatOptimizeEnable PPFX::IPfxBaseContext::SetDepthFactorRangeFloatOptimizeEnable var:pfx b:1
+call SetVignetteParameters PPFX::IPfxBaseContext::SetVignetteParameters var:pfx f:0.035 f:0
+call SetApertureAiryDiscEnable PPFX::IPfxBaseContext::SetApertureAiryDiscEnable var:pfx b:0
+
+# --- setPostProcessing (one frame; camera: near 0.1, far 1000, fov 56°) ---
+call SetRenderSceneParameters PPFX::IPfxBaseContext::SetRenderSceneParameters var:pfx f:0.1 f:1000 f:0.97738438 f:0.016666668 f:1
+alloc camera 64
+poke camera 0 f:1
+poke camera 14 f:1
+poke camera 28 f:1
+poke camera 3c f:1
+call SetRenderSceneCameraMatrix PPFX::IPfxBaseContext::SetRenderSceneCameraMatrix var:pfx obj:camera b:0
+call SetRenderSceneViewMatrix PPFX::IPfxBaseContext::SetRenderSceneViewMatrix var:pfx obj:camera b:0
+call SetRenderScenePerspective PPFX::IPfxBaseContext::SetRenderScenePerspective var:pfx f:0.1 f:1000 f:0.97738438
+call SetAutoExposureEnable PPFX::IPfxBaseContext::SetAutoExposureEnable var:pfx i:-1 b:1
+call GetAutoExposureAdjusted PPFX::IPfxBaseContext::GetAutoExposureAdjusted var:pfx i:-1
+call SetAutoExposureDelay PPFX::IPfxBaseContext::SetAutoExposureDelay var:pfx i:-1 i:0 f:0
+call SetAutoExposureRange PPFX::IPfxBaseContext::SetAutoExposureRange var:pfx i:-1 f:0.2 f:0.5
+call SetAutoExposureMeteringArea PPFX::IPfxBaseContext::SetAutoExposureMeteringArea var:pfx i:-1 f:1 f:1 f:0 f:0
+call SetAutoExposureMiddleGray PPFX::IPfxBaseContext::SetAutoExposureMiddleGray var:pfx i:-1 f:0.32 b:0
+call SetTonemapParameters PPFX::IPfxBaseContext::SetTonemapParameters var:pfx f:0.28 f:1.2 i:-1 f:32 fx:ff7fffff
+call SetTonemapViewportScale PPFX::IPfxBaseContext::SetTonemapViewportScale var:pfx f:1 f:1 f:0 f:0
+call SetHeatShimmerParticleEnable PPFX::IPfxBaseContext::SetHeatShimmerParticleEnable var:pfx b:0
+call SetDepthOfFieldEnable PPFX::IPfxBaseContext::SetDepthOfFieldEnable var:pfx b:0
+call SetLightShaftEnable PPFX::IPfxBaseContext::SetLightShaftEnable var:pfx b:0
+call SetChromaticAberrationEnable PPFX::IPfxBaseContext::SetChromaticAberrationEnable var:pfx b:0
+call SetFeedbackEnable PPFX::IPfxBaseContext::SetFeedbackEnable var:pfx b:0
+call SetGlareShape ?SetGlareShape@IPfxBaseContext@PPFX@@QEAAJW4EPFX_GLARESHAPE@2@@Z var:pfx i:11
+call SetGlareGhostConcentricDistortion PPFX::IPfxBaseContext::SetGlareGhostConcentricDistortion var:pfx f:1
+call SetGlareParameters PPFX::IPfxBaseContext::SetGlareParameters var:pfx f:1.6 f:5 i:0 f:1
+call SetGlareBloomFilterThreshold PPFX::IPfxBaseContext::SetGlareBloomFilterThreshold var:pfx f:0.002
+call SetGlareBloomGaussianRadiusScale PPFX::IPfxBaseContext::SetGlareBloomGaussianRadiusScale var:pfx f:0.95
+call SetGlareBloomLuminanceGamma PPFX::IPfxBaseContext::SetGlareBloomLuminanceGamma var:pfx f:2
+call SetGlareBloomNumLevels PPFX::IPfxBaseContext::SetGlareBloomNumLevels var:pfx i:0
+call SetGlareGenerationRangeScale PPFX::IPfxBaseContext::SetGlareGenerationRangeScale var:pfx f:1
+call SetGlareStarFilterThreshold PPFX::IPfxBaseContext::SetGlareStarFilterThreshold var:pfx f:0.0002
+call SetGlareStarSoftness PPFX::IPfxBaseContext::SetGlareStarSoftness var:pfx f:0.5
+call SetGlareStarLengthFovDependence PPFX::IPfxBaseContext::SetGlareStarLengthFovDependence var:pfx f:0
+call SetGlareResultBlur PPFX::IPfxBaseContext::SetGlareResultBlur var:pfx f:1
+call SetGlareAnamorphicLensFlareEnable PPFX::IPfxBaseContext::SetGlareAnamorphicLensFlareEnable var:pfx b:0
+call SetLensDistortionEnable PPFX::IPfxBaseContext::SetLensDistortionEnable var:pfx b:0
+call InitializeMatrix PPFX::IPfxBaseContext::InitializeMatrix var:pfx i:1
+call MultiplyMatrixColorSaturation ?MultiplyMatrixColorSaturation@IPfxBaseContext@PPFX@@QEAAJW4EPFX_MATRIXTYPE@2@M@Z var:pfx i:1 f:0.95
+
+# --- applyPostProcessing ---
+call SetEffectSource ?SetEffectSource@IPfxBaseContext@PPFX@@QEAAJPEAUID3D11ShaderResourceView@@IIW4DXGI_FORMAT@@@Z var:pfx obj:sceneColorSRV i:1512 i:982 i:10
+call SetDepthFactorSource ?SetDepthFactorSource@IPfxBaseContext@PPFX@@QEAAJW4EPFX_DEPTHFACTORSOURCE@2@PEAUID3D11ShaderResourceView@@IIW4DXGI_FORMAT@@W4EPFX_DEPTHFACTORFORMAT@2@MM@Z var:pfx i:0 obj:sceneDepthSRV i:1512 i:982 i:41 i:0 f:1 f:0
+call ApplyEffects PPFX::IPfxBaseContext::ApplyEffects var:pfx i:0
