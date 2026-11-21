@@ -25,6 +25,8 @@ public:
         bool online = false;                   // sim->client
         float escMenuFadeMS = 0.0f;            // system/cfg/fades.ini [ESC_MENU_FADE] MS
         const RaceControlState* raceControl = nullptr; // what the race control screen reads (not null)
+        std::function<void()> shutdown;                // Game::shutdown (the exit button)
+        std::function<void()> startGame;               // Sim::startGame (the drive button)
     };
     EscMenu(ui::GUI* gui, const Inputs& in);
 
@@ -49,7 +51,11 @@ public:
     ui::ActiveButton* butExit = nullptr;
     ui::ActiveButton* lastSelected = nullptr;
     RaceControlScreen* raceControl = nullptr;
-    float fadeTime = 0.0f; // 0x1b4: ESC_MENU_FADE · 0.001 — not used yet (its reader is not read)
+    ui::Control* comparativeTelemetry = nullptr; // a placeholder (ComparativeTelemetry not read)
+    ui::Control* timeTable = nullptr;            // a placeholder (EscMenuTimeTable not read)
+    float fadeTime = 0.0f; // 0x1b4: ESC_MENU_FADE · 0.001 — Sim::startGame's fade time
+    bool showLeaderboard = false;  // 0x1b0: set by startGame's lambda; its reader (the menu's leaderboard) not ported
+    bool driveMenuPressed = false; // 0x1b1: the first drive; then the previous session's user camera (not ported)
 
 private:
     ui::ActiveButton* addButton(const std::string& name, float y);

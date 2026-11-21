@@ -26,6 +26,26 @@ struct Texture {
     std::string fileName;
 };
 
+// MouseButton (acs.pdb). WndProc (0x140030940) maps WM_LBUTTON* to Left,
+// WM_RBUTTONDOWN to Right and WM_MBUTTONDOWN to Middle — and, on release,
+// WM_RBUTTONUP to Middle and WM_MBUTTONUP to Right (sic).
+enum class MouseButton { Unknown = -1, Left = 0, Middle = 1, Right = 2 };
+
+// MouseEvent (OnMouseDownEvent, OnMouseMoveEvent, OnMouseUpEvent): the
+// window's client pixel; a move carries Unknown.
+struct MouseEvent {
+    int x = 0, y = 0;
+    MouseButton button = MouseButton::Unknown;
+};
+
+class Control;
+
+// ksgui::OnControlClicked: the control and the local point.
+struct OnControlClicked {
+    Control* control = nullptr;
+    int x = 0, y = 0;
+};
+
 class Control {
 public:
     // Control::Control(name, gui) (0x140244150).
@@ -43,6 +63,13 @@ public:
     virtual void setSize(float w, float h);
     virtual void onVisibleChanged(bool visible);
     virtual void setText(const std::string& text) { text_ = text; }
+    // hitTest (+0x8, 0x140244730), worldToLocal (+0x28, 0x1402452b0).
+    virtual bool hitTest(int x, int y) const;
+    virtual void worldToLocal(float x, float y, float& lx, float& ly) const;
+    // The mouse (+0x50, +0x60, +0x58): docs/functions/ksGUI.md, "Input".
+    virtual bool onMouseDown(const MouseEvent& e);
+    virtual void onMouseMove(const MouseEvent& e);
+    virtual void onMouseUp(const MouseEvent& e);
 
     void setVisible(bool v);
     bool isVisible() const { return visible_; }
@@ -55,10 +82,10 @@ public:
     Control* parent() const { return parent_; }
     const std::vector<Control*>& controls() const { return controls_; }
 
-    // evClicked's handlers, fired by `click()` (input is not ported: the
-    // menu fires its own clicks, as the original does).
-    void addClickHandler(std::function<void(Control*)> h) { evClicked_.push_back(std::move(h)); }
-    void click();
+    // evClicked's handlers, fired by onMouseDown or by `click()` (the menu
+    // fires its own clicks too, as the original does).
+    void addClickHandler(std::function<void(const OnControlClicked&)> h) { evClicked_.push_back(std::move(h)); }
+    void click(int x = 0, int y = 0);
 
     // Public, as the original's fields are reached from outside (ESCMenu
     // writes them directly).
@@ -77,7 +104,7 @@ public:
     float repeatInterval = 0.0f;                    // 0x114 — not used yet
     float fontScale = 1.0f;                         // 0x118
     bool isHighlight = false;                       // 0x140
-    bool isMouseDown = false;                       // 0x151 — not used yet
+    bool isMouseDown = false;                       // 0x151
     float intervalCounter = 0.0f;                   // 0x154 — not used yet
     bool isRepeating = false;                       // 0x158 — not used yet
     float scaleMult = 1.0f;                         // 0x15c — not used yet
@@ -89,7 +116,7 @@ protected:
     Rect rect_;                                    // 0x28
     std::vector<Control*> controls_;               // 0xa0
     Control* parent_ = nullptr;                    // 0xb8
-    std::vector<std::function<void(Control*)>> evClicked_; // 0xc8
+    std::vector<std::function<void(const OnControlClicked&)>> evClicked_; // 0xc8
     std::string text_;                             // 0x120
     bool visible_ = true;                          // 0x150
 };

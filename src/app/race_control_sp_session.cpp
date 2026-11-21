@@ -27,12 +27,23 @@ RaceControlSPSession::RaceControlSPSession(ui::GUI* gui, const RaceControlState*
         addControl(b);
         return b;
     };
-    // The names are the original's (the vote buttons' names, reused).
-    // Their clicks — lambdas 2800876d (restart), 209ecef5 (skip), 1b9330ea
-    // (exit) — are not ported.
+    // The names are the original's (the vote buttons' names, reused). The
+    // clicks: lambda 2800876d (0x1400b87e0) RaceManager::
+    // restartCurrentSession, 209ecef5 (0x1400b87c0) skipCurrentSession,
+    // 1b9330ea (0x1400b87a0) the game's shutdown — each added before
+    // addControl.
     butRestart = addButton("BUT_VOTE_NEXT_SESSION", "content/gui/raceControl/restart_icon", "Restart Session", 45.0f); // 0x42340000
     butSkip = addButton("BUT_VOTE_RESTART_SESSION", "content/gui/raceControl/skip_icon", "Skip Session", 130.0f);     // 0x43020000
     butExit = addButton("BUT_VOTE_YES", "content/gui/raceControl/vote_no", "Exit", 215.0f);                           // 0x43570000
+    butRestart->addClickHandler([this](const ui::OnControlClicked&) {
+        if (this->state->restartCurrentSession) this->state->restartCurrentSession();
+    });
+    butSkip->addClickHandler([this](const ui::OnControlClicked&) {
+        if (this->state->skipCurrentSession) this->state->skipCurrentSession();
+    });
+    butExit->addClickHandler([this](const ui::OnControlClicked&) {
+        if (this->state->shutdown) this->state->shutdown();
+    });
 }
 
 void RaceControlSPSession::render(float dt, ui::DrawList& out) {

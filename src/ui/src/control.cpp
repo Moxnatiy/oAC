@@ -28,10 +28,67 @@ void Control::setVisible(bool v) {
     onVisibleChanged(v);
 }
 
-void Control::onVisibleChanged(bool) {}
+void Control::onVisibleChanged(bool visible) {
+    // onVisibleChanged (0x140035ff0): every child's, visible or not.
+    for (Control* c : controls_) c->onVisibleChanged(visible);
+}
 
-void Control::click() {
-    for (const auto& h : evClicked_) h(this);
+void Control::click(int x, int y) {
+    const OnControlClicked ev{this, x, y};
+    for (const auto& h : evClicked_) h(ev);
+}
+
+bool Control::hitTest(int x, int y) const {
+    // hitTest (0x140244730): local coordinates inside [0, width] × [0,
+    // height], the ints compared as floats.
+    return x > -1 && static_cast<float>(x) <= rect_.right - rect_.left && y > -1 &&
+           static_cast<float>(y) <= rect_.bottom - rect_.top;
+}
+
+void Control::worldToLocal(float x, float y, float& lx, float& ly) const {
+    // worldToLocal (0x1402452b0): minus this rect's left/top, then the
+    // parent's worldToLocal of that.
+    lx = x - rect_.left;
+    ly = y - rect_.top;
+    if (parent_ != nullptr) parent_->worldToLocal(lx, ly, lx, ly);
+}
+
+bool Control::onMouseDown(const MouseEvent& e) {
+    // onMouseDown (0x140244890): every visible child gets it first (all of
+    // them: a child that takes it does not stop the others); then, when the
+    // point falls inside this control, evClicked fires with the local point
+    // (truncated to int) and isMouseDown is set.
+    if (!visible_) return false;
+    for (Control* c : controls_) {
+        if (c->visible_) c->onMouseDown(e);
+    }
+    float lx = 0.0f, ly = 0.0f;
+    worldToLocal(static_cast<float>(e.x), static_cast<float>(e.y), lx, ly);
+    if (!hitTest(static_cast<int>(lx), static_cast<int>(ly))) return false;
+    click(static_cast<int>(lx), static_cast<int>(ly));
+    isMouseDown = true;
+    return true;
+}
+
+void Control::onMouseMove(const MouseEvent& e) {
+    // onMouseMove (0x1402449b0): with `highlight`, isHighlight = the point
+    // inside; then every visible child.
+    if (!visible_) return;
+    if (highlight) {
+        float lx = 0.0f, ly = 0.0f;
+        worldToLocal(static_cast<float>(e.x), static_cast<float>(e.y), lx, ly);
+        isHighlight = hitTest(static_cast<int>(lx), static_cast<int>(ly));
+    }
+    for (Control* c : controls_) {
+        if (c->visible_) c->onMouseMove(e);
+    }
+}
+
+void Control::onMouseUp(const MouseEvent& e) {
+    // onMouseUp (0x140244a90): isMouseDown cleared, every child (visible or
+    // not) gets it.
+    isMouseDown = false;
+    for (Control* c : controls_) c->onMouseUp(e);
 }
 
 void Control::setPosition(float x, float y) {
@@ -97,16 +154,12 @@ void Control::render(float dt, DrawList& out) {
         out.push_back(q);
     }
     if (drawBorder) {
-        // The line strip (l,t) (l,b) (r,b) (r,t) (l,t).
-        const float xs[5] = {w.left, w.left, w.right, w.right, w.left};
-        const float ys[5] = {w.top, w.bottom, w.bottom, w.top, w.top};
-        for (int i = 0; i < 4; ++i) {
-            DrawCmd l;
-            l.kind = DrawCmd::Kind::Line;
-            l.color = borderColor;
-            l.x0 = xs[i], l.y0 = ys[i], l.x1 = xs[i + 1], l.y1 = ys[i + 1];
-            out.push_back(l);
-        }
+        // One eLinesStrip: (l,t) (l,b) (r,b) (r,t) (l,t).
+        DrawCmd l;
+        l.kind = DrawCmd::Kind::LineStrip;
+        l.color = borderColor;
+        l.strip = {w.left, w.top, w.left, w.bottom, w.right, w.bottom, w.right, w.top, w.left, w.top};
+        out.push_back(std::move(l));
     }
     if (!text_.empty()) {
         // x: left, right, or the middle (0x3f000000).

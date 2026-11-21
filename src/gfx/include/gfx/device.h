@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace oac::gfx {
 
@@ -54,6 +55,18 @@ public:
 
     // Mouse movement accumulated since the last call, in pixels.
     void takeMouseDelta(float& dx, float& dy);
+    // The mouse's moves and button presses since the last call, in order,
+    // in window coordinates (SDL's: points, y down). `button`: SDL's
+    // (1 left, 2 middle, 3 right); 0 for a move.
+    struct MouseEvent {
+        enum class Kind { Move, Down, Up } kind = Kind::Move;
+        float x = 0.0f, y = 0.0f;
+        int button = 0;
+    };
+    std::vector<MouseEvent> takeMouseEvents();
+    bool cursorVisible() const;
+    // The window's size in SDL's window coordinates.
+    void windowSize(int& width, int& height) const;
     bool isKeyDown(SDL_Scancode code) const;
     void setRelativeMouse(bool enabled);
 
@@ -81,6 +94,7 @@ private:
     bool quit_ = false;
     float mouseDeltaX_ = 0.0f;
     float mouseDeltaY_ = 0.0f;
+    std::vector<MouseEvent> mouseEvents_;
 
     SDL_GPUTexture* depth_ = nullptr;
     SDL_GPUTextureFormat depthFormat_ = SDL_GPU_TEXTUREFORMAT_INVALID;

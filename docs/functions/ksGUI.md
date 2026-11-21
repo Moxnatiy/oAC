@@ -127,6 +127,58 @@ pointer texture, the form data map) not read yet.
   objects' `renderHUD` (docs/functions/acs.md), so the splash screen draws
   over the GUI.
 
-Not read yet: Form, Label, Taskbar, TaskBarIcon, GameScreen, the input
-handling (`onMouseDown/Move/Up`, roll-over), ListBox, ScrollBar, Slider,
-Spinner, TextBox/TextInput, Graph, PopOver, ProgressBar, MovingBar.
+## Input: the mouse (read 2026-11-08)
+
+**From the window.** `WndProc` (0x140030940): WM_MOUSEMOVE → `kglOnMouseMove(x,
+y)`; WM_LBUTTONDOWN/RBUTTONDOWN/MBUTTONDOWN → `kglOnMouseDown(x, y, 0 / 2 /
+1)`; WM_LBUTTONUP/RBUTTONUP/MBUTTONUP → `kglOnMouseUp(x, y, 0 / 1 / 2)` —
+the release swaps right and middle (sic); x, y the low/high words of
+lParam (client pixels); WM_MOUSEWHEEL → `ScreenToClient`, `kglOnMouseWheel(x,
+y, (short)HIWORD(wParam))`. `RenderWindow::RenderWindow` (0x1401fd640) sets
+the callbacks to the free `onMouseDown` (0x1401fdb10), `onMouseUp`
+(0x1401fdc30), `::onMouseMove` (0x1401fdbc0) and sets
+`disableEventsWithMouseHidden` (+0xe8) = true. `onMouseDown`: with that
+flag, `GetCursorInfo` must succeed with flags == CURSOR_SHOWING (1), else
+the press is dropped; then `evOnMouseDown({x, y, button})`. `onMouseMove`:
+`evOnMouseMove({x, y, Unknown (−1)})`. `onMouseUp`: `evOnMouseUp({x, y,
+button})`, no cursor test. `MouseEvent` = {int x, int y, MouseButton
+button}; `MouseButton` Unknown −1, Left 0, Middle 1, Right 2.
+
+**`GUI::attachToRenderWindowEvents`** (0x140252eb0): lambdas `10a104a7`,
+`cdfa6623`, `cd0b5fd4`, `8e38eb13` pass the window's down/up/move/wheel
+straight to `GUI::onMouseDown` (0x140254290: `capturedForm` = null, the
+taskbar's `onMouseDown`, every top-level control's), `onMouseUp`
+(0x1402545c0: a captured form put back at `oldGoodPos` unless `moveApp`,
+its back colour reset to skin `[FORM] BACK`, `renderDrawingArea` false;
+then the taskbar's and every control's), `onMouseMove` (0x140254320:
+without a blocking captured form — dragging one: `renderDrawingArea`, its
+colour, the overlap test against the taskbar's forms; then the taskbar's,
+every control's, `mousePos` = the point), `onMouseWheelMoved`. The forms
+and the taskbar are not ported.
+
+**`Control`:** `hitTest(x, y)` (0x140244730): `x > −1 && x ≤ width && y >
+−1 && y ≤ height` (ints compared as floats; the far edges inside).
+`worldToLocal(p)` (0x1402452b0): `p − (rect.left, rect.top)`, then the
+parent's. **`onMouseDown(e)`** (0x140244890): visible only — every visible
+child's `onMouseDown` (a child that takes it does not stop the others);
+then `worldToLocal`, `hitTest` of the truncated point; inside →
+**`evClicked` fired with `OnControlClicked{this, local x, local y}`** and
+`isMouseDown = true`, true. A click is the press, not the release.
+`onMouseMove` (0x1402449b0): visible only — with `highlight`,
+`isHighlight = hitTest(local)`; every visible child's. `onMouseUp`
+(0x140244a90): `isMouseDown = false`, every child's (visible or not).
+`onVisibleChanged(v)` (0x140035ff0): every child's.
+
+**`ActiveButton`:** `onMouseMove` (0x14024b470): the world rect; status
+`eABRollOver` when `highlightOnCursorOver` and `left < x && y < bottom && x
+< right && top < y` (strict), else `eABUnselected`; the children are not
+visited. `onVisibleChanged` (0x14024b500): status `eABUnselected` only.
+`eActiveButtonStates`: eABUnselected 0, eABSelected 1, eABRollOver 2.
+
+Ported: `ui::Control` / `ActiveButton` / `GUI`, `app/window_mouse` (the
+window's rules), main's event pump.
+
+Not read yet: Form, Label, Taskbar, TaskBarIcon, GameScreen, the keyboard
+(`onKeyDown`, `onKeyChar` forward to every child when visible), the wheel,
+ListBox, ScrollBar, Slider, Spinner, TextBox/TextInput, Graph, PopOver,
+ProgressBar, MovingBar.

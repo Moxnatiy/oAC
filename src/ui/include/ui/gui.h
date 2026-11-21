@@ -38,6 +38,16 @@ public:
     // render (0x140254c10): every visible control in order.
     void render(float dt, DrawList& out);
 
+    // The window's mouse events (GUI::attachToRenderWindowEvents
+    // 0x140252eb0 hands them on unchanged): onMouseDown (0x140254290),
+    // onMouseMove (0x140254320), onMouseUp (0x1402545c0) — every top-level
+    // control's, in order. The captured form and the taskbar's share are
+    // not ported.
+    void onMouseDown(const MouseEvent& e);
+    void onMouseMove(const MouseEvent& e);
+    void onMouseUp(const MouseEvent& e);
+    float mousePosX = 0.0f, mousePosY = 0.0f; // mousePos: the last move's point
+
     const Font& font() const { return font_; }
     TextureStore& textures() { return textures_; }
     bool isActive = true; // 0x8

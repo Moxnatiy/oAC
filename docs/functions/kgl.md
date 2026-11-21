@@ -1,0 +1,239 @@
+# `kgl` — acs.exe's own Direct3D 11 layer
+
+Addresses: acs.exe 1.16.4 (docs/research/00-install.md). The library is nine
+translation units (`kgl\dx11\kgl.cpp`, `KGLShader.cpp`, `KGLTexture.cpp`,
+`KGLCBuffer.cpp`, `KGLVertexBuffer.cpp`, `KGLIndexBuffer.cpp`,
+`KGLRenderTarget.cpp`, `KGLCubeMap.cpp`, `kglWindow.cpp`), about 170 own
+functions (27 KB) — a C API (`kglXxx`, opaque `void*` handles) over D3D11,
+D3DX11, DXGI and DirectWrite. KunosSim's renderer (`Shader`, `GLRenderer`,
+`GraphicsManager`, the YEBIS camera) calls only this API, which makes it the
+seam for the port: `src/kgl` implements it over SDL_GPU (Metal), and the
+original's compiled shaders run through our translator.
+
+Decompilation: `ghidra_projects/decomp/kgl_all.c` (all 214 functions),
+`kgl_states.asm`, `kgl_load.asm`.
+
+## The shaders
+
+**What `.fxo` is** (measured 2026-11-21, `tools/dxbc_msl`): a bare DXBC
+container — all 144 files of `system/shaders/win` (72 effects, `_vs.fxo` +
+`_ps.fxo`) are Shader Model **4.1** vertex/pixel programs (`SHDR`), with
+`RDEF`, `ISGN`, `OSGN`, `STAT`. acs.exe itself embeds **2649** more DXBC
+containers, all Shader Model **4.0** (2612 pixel, 37 vertex): YEBIS's
+permutations. Across all 2793 the programs use 62 opcodes (no geometry,
+hull, domain or compute stages, no indexable temps); up to 5 constant
+buffers (slots ≤ 13), 16 textures (slots ≤ 21) and 16 samplers per shader.
+
+**`kglCreateShader(name)`** (0x140019c50): `new KGLShader` (0x90 bytes),
+`fileName` = name, `device`, then `loadShaderBinary(name)`.
+
+**`KGLShader::loadShaderBinary(name)`** (0x14001f0c0): `<name>_meta.ini`
+(`ERROR: Cannot find shader meta %S` when missing); `[METADATA] ALPHATEST`
+→ `isAlphaTested` (+0x18) = ≠ 0; `PARTICLE` ≠ 0 → `ilType` (+0x1c) = 2,
+else `SKINNED` ≠ 0 → 1, else 0. **The key `2D` (in `GL2D_meta.ini`) is
+not read by kgl.** Then `readBlob(<name>_vs.fxo)` (0x14001ef50: the whole
+file through an ifstream into a `D3DCreateBlob`) → `createVertexShader`;
+`readBlob(<name>_ps.fxo)` → `createPixelShader`.
+
+**`createVertexShader(blob)`** (0x14001f490): `reflectVars(blob)`,
+`ID3D11Device::CreateVertexShader` (`ERROR: CreateVertexShader failed
+(%S)`), then `inputLayout = getInputLayout(device, bytecode, size,
+ilType)`. **`createPixelShader`** (0x14001f550): `reflectVars`,
+`CreatePixelShader` (`ERROR: CreatePixelShader failed (%s)`).
+
+**`reflectVars(blob)`** (0x14001f5f0): `D3DReflect`; per constant buffer
+`addCBuffer(name, size, slot)` (0x14001fc50: a `KGLShaderCBuffer` {name,
+size, slot} when the name is new); per variable not yet known by name
+(`getVarByName` 0x14001fb90) a `KGLShaderVar` {name, cBufferName,
+cBufferSlot, size, offset}; per bound resource of type 2 (texture) whose
+**bind point is not 6..19** (`bindPoint − 6 > 13` unsigned: slots 0..5 and
+20+) a `KGLShaderTexture` {name, slot = bind point} — slots 6..19 are left
+out of the list (who binds them is not read). The vertex and the pixel
+program both add to the same lists.
+
+**`getInputLayout(device, bytecode, size, type)`** (0x14001eb00): a
+`std::map<int, ID3D11InputLayout*>` (`inputLayouts`), one layout per type,
+created with the first shader's bytecode that asks for it. The elements
+(slot 0, per-vertex):
+
+| type | elements (format, byte offset) | stride |
+|---|---|---|
+| 0 static (`MeshVertex`) | POSITION R32G32B32_FLOAT 0; NORMAL R32G32B32_FLOAT 12; TEXCOORD0 R32G32_FLOAT 24; TANGENT R32G32B32_FLOAT 32 | 44 |
+| 1 skinned | type 0's four, then TEXCOORD1 R32G32B32A32_FLOAT 44; TEXCOORD2 R32G32B32A32_FLOAT 60 | 76 |
+| 2 particle | POSITION R32G32B32_FLOAT 0; COLOR R32G32B32A32_FLOAT 12; TEXCOORD0 R32G32_FLOAT 28 | 36 |
+| 3 | POSITION R32G32_FLOAT 0; COLOR R32G32B32A32_FLOAT 8; TEXCOORD0 … (the decompiler folds it into type 2; no caller asks for 3) | — |
+
+The vertex shaders' input signatures agree: 65 static effects read
+POSITION, NORMAL, TEXCOORD0, TANGENT; 3 skinned ones the six; the particle
+one POSITION, COLOR, TEXCOORD0; `GL2D` POSITION.xy, COLOR, TEXCOORD0 (its
+`ilType` is 0 — who draws with it is not read).
+
+**`kglSetShader(s)`** (0x140019dc0): `IASetInputLayout(s.inputLayout)`
+when it differs from `currentLayout`; `VSSetShader(s.vs)`,
+`PSSetShader(s.ps)`. `kglShaderGetParam(s, 0)` (0x140019e60) =
+`isAlphaTested`, `(s, 1)` = `ilType`, else −1. The `GetVarsCount`,
+`GetVarDescAtIndex`, `GetCBuffersCount`, `GetCBufferDescAtIndex`,
+`GetTexturesCount`, `GetTextureDescAtIndex` getters read those lists.
+`Shader::Shader` (KunosSim, 0x140219de0) is the caller of
+`kglCreateShader` and `kglShaderGetParam`.
+
+## Constant buffers
+
+`kglCreateCBuffer(size)` (0x140019870, `KGLCBuffer::KGLCBuffer`
+0x140023cb0): a `D3D11_BUFFER_DESC {size, usage DEFAULT (0), bind
+CONSTANT_BUFFER (4)}` (`ERROR: CBuffer CreateBuffer failed size=%d`).
+**`kglCBufferMap(cb, data, size)`** (0x140019bb0):
+`UpdateSubresource(cb.buffer, 0, null, data, 0, 0)` — the whole buffer.
+**`kglCBufferBind(cb, slot)`** (0x140019bf0): the same buffer to
+`VSSetConstantBuffers(slot)` and `PSSetConstantBuffers(slot)`.
+
+## Textures and samplers
+
+`kglCreateTextureFromFile(path)` (0x1400190e0) → `KGLTexture(path)`
+(0x140023820): `D3DX11GetImageInfoFromFileW` (fileFormat: 0 BMP, 1 JPG, 3
+PNG, 4 DDS), `D3DX11CreateShaderResourceViewFromFileW` with the default
+load info (`ERROR: D3DX11CreateShaderResourceViewFromFileA failed %S`),
+`initSize` (0x140023c10: width, height, format from the texture's desc).
+`kglCreateTextureFromBuffer(data, size)` (0x140019210 → 0x140023970): the
+same from memory, `D3DX11_IMAGE_LOAD_INFO` with width/height/depth/first
+mip/mip levels left default (−1), usage 1, bind SHADER_RESOURCE (8), the
+image's misc flags, filter 4, mip filter 0 (the exact field order is not
+checked against the instructions). `kglCreateTextureFromBufferWithFormat(
+data, fmt, w, h)` (0x1400191a0 → 0x140023aa0): fmt 1 → R8G8B8A8_UNORM, 2
+→ R32G32B32A32_FLOAT; a 1-mip immutable texture, pitch w · 4 (`FAILED
+CREATING  TEXTURE`).
+
+`kglSetTexture(slot, t)` (0x140019380): `PSSetShaderResources(slot, t's
+view)`, or null. `kglSetTextureRT(slot, rt)` (0x140018ec0): the render
+target's shader view. **Only the pixel stage gets textures and samplers.**
+
+`kglCreateSampler(filter, address, maxAnisotropy, mipLodBias)`
+(0x140018be0): filter 0 → ANISOTROPIC (0x55) with that max anisotropy; 1 →
+MIN_MAG_MIP_LINEAR (0x15); 2 → MIN_MAG_MIP_POINT (0); 3 →
+COMPARISON_MIN_MAG_LINEAR_MIP_POINT (0x94) with comparison LESS (2);
+address 1 → CLAMP (3) for U, V, W, else WRAP (1); `MipLODBias` = the
+fourth argument; MinLOD 0, MaxLOD FLT_MAX (0x7f7fffff). `kglSetSamplerPS(
+s, slot)` (0x140018cf0): `PSSetSamplers(slot)`.
+
+## Buffers and drawing
+
+`kglCreateVertexBuffer(size, stride, data)` (0x140019fc0) and
+`kglCreateDynamicVertexBuffer` (0x14001a020) → `KGLVertexBuffer`
+(0x140023d40): usage IMMUTABLE (1) or DYNAMIC (2) with CPU write
+(0x10000), bind VERTEX_BUFFER (1) (`FAILED TO CREATE VERTEX BUFFER
+size:%d stride:%d dynamic:%d`). `kglVertexBufferMap(vb, data, size)`
+(0x14001a090) / `KGLVertexBuffer::map`: `Map(WRITE_DISCARD)`, memcpy,
+`Unmap`; `mapNoOverWrite(data, offset, size)` (0x140023ec0):
+`Map(WRITE_NO_OVERWRITE)`, the bytes copied at that offset.
+`kglSetVertexBuffer(vb)` (0x14001a0d0): slot 0, the buffer's stride,
+offset 0. `kglCreateIndexBuffer(count, indices)` (0x14001a120 →
+0x140023f60): immutable, `count` bytes (the caller passes bytes),
+`kglSetIndexBuffer` (0x14001a170): **R16_UINT** (0x39), offset 0.
+`kglDraw(count, start)` (0x14001a1b0), `kglDrawIndexed(count, start,
+baseVertex)` (0x14001a190). `kglSetPrimitiveType(t)` (0x140019340): 0
+TRIANGLELIST, 1 LINELIST, 2 LINESTRIP, 3 TRIANGLESTRIP.
+`kglSetViewport(x, y, w, h)` (0x140018ee0): depth 0..1.
+
+## The fixed states
+
+Created once (`initDX11` 0x14001a590, `initBlendStates` 0x14001aeb0,
+`initCullStates` 0x14001b0a0) and picked by index:
+
+| `kglSetBlendState(i)` (0x140018ff0) | blend | colour | alpha | write | alpha to coverage |
+|---|---|---|---|---|---|
+| 0 | off | SRC_ALPHA, INV_SRC_ALPHA, ADD | ONE, ONE, ADD | RGBA | no |
+| 1 | on | SRC_ALPHA, INV_SRC_ALPHA, ADD | ONE, ONE, MAX | RGBA | no |
+| 2 | off | SRC_ALPHA, INV_SRC_ALPHA, ADD | ONE, ONE, MAX | RGBA | **yes** |
+| 3 | on | SRC_ALPHA, INV_SRC_ALPHA, ADD | ONE, ONE, MAX | none | no |
+
+(Blend factor 0, sample mask 0xffffffff; `blendStates` at 0x141560bf0.)
+
+| `kglSetDepthState(i)` (0x140019020) | depth test | write | function |
+|---|---|---|---|
+| 0 | on | on | LESS |
+| 1 | on | off | LESS_EQUAL (`depthStencilStateZWriteOFF`) |
+| 2 | off | off | ALWAYS |
+| 3 | on | on | LESS_EQUAL |
+
+(Stencil off; `depthStates` at 0x141560c10.)
+
+| `kglSetCullState(i)` (0x140019050) | fill | cull | depth bias | multisample |
+|---|---|---|---|---|
+| 0 | solid | FRONT | — | `videoSettings.aaSamples ≠ 1` |
+| 1 | solid | BACK | — | off |
+| 2 | solid | none | — | off |
+| 3 | solid | none | −100, clamp 0.1 (0x3dcccccd), slope 0 | off |
+| 4 | wireframe | none | — | off |
+| 5 | solid | FRONT | — | off |
+
+(Front faces clockwise (FrontCounterClockwise 0), depth clip on, scissor
+off, antialiased lines off; `cullStates` at 0x141560bc0; state 0 is
+applied at creation.)
+
+**`kglSetDefaultState`** (0x140018920): triangle list; no vertex buffer,
+no geometry/hull/domain shaders, no pixel or vertex shader; blend 0, cull
+**2**, depth 0; `currentLayout` = null.
+
+`kglClearColor(rgba)` (0x140018f80): the active render target view, when
+there is one. `kglClearDepth(d)` (0x140018fb0): depth only, stencil 0.
+`kglSwapBuffers` (0x140019080): `Present(videoSettings.vSync ≠ 0)`; a
+failure prints `swapChain->Present failed` and calls `ResizeBuffers(0, 0)`.
+
+**The screen.** `initDX11`: `createDeviceAndSwapChain` (0x14001a790),
+`createDepthBuffer` (0x14001acc0: an R32_TYPELESS texture of the video
+size, `aaSamples` samples (1 with HDR post-processing), bind 0x48 (depth +
+shader resource), viewed as D32_FLOAT (0x28), dimension TEXTURE2D or
+TEXTURE2DMS); the back buffer's view as `screenRenderTarget`; the four
+depth states; fullscreen when asked (`***** GOING FULLSCREEN ***`).
+
+## Not read yet
+
+`createDeviceAndSwapChain`, `kglInit`, `kglOpenWindow`, `kglResizeBuffers`,
+the render targets (`kglCreateRenderTarget`, `…Depth`, `kglSetRenderTarget(s)`,
+`kglResolveRenderTarget`, `kglCreateTextureFromRT`,
+`kglRenderTargetSaveToFile`), the cube maps, the timestamp queries, the
+fonts (`kglCreateFont`, `kglBlitStringWide`, `CCollectionLoader` — read in
+acs.md), `kglSaveScreenCapture`, `kglGetVideoModesList`.
+
+## The port (`src/kgl`)
+
+* `kgl/dxbc.h` reads a container whole: `RDEF` (constant buffers,
+  variables, bindings), `ISGN`/`OSGN`, and the program decoded to
+  instructions and operands — every one of the 2793 shaders reads exactly
+  to its length.
+* `kgl/msl.h` translates a program to Metal Shading Language. Registers are
+  `float4`s holding 32-bit patterns; integer instructions read and write
+  them through `as_type` (bit-exact); comparisons give all-ones masks.
+  SDL_GPU's limits are met by remapping: the constant buffers become one
+  uniform block (slot 0), the (texture, sampler) pairs a program samples
+  with become SDL_GPU's paired sampler slots; a texture sampled with a
+  comparison is a `depth2d`. Stage linkage is by register (`user(locN)`),
+  as D3D11 links a pair compiled together. **All 2793 translate and
+  compile with Metal** (`dxbc_msl <install> --compile`, ~8 minutes; Metal
+  compiles each in ~0.17 s, so the port compiles lazily). Compiling is not
+  correctness: each effect is checked by rendering against the original.
+* `kgl/kgl.h` is the API under the original's names: shaders (the meta,
+  both programs, the reflection lists, `kglShaderGetParam`), constant
+  buffers (CPU copies assembled into each program's uniform block per draw,
+  bound to both stages as `kglCBufferBind` does), textures (DDS and PNG
+  through `kgl/image.h`; PNG's chain made by SDL_GPU — D3DX11's filter is
+  not measured; JPG and BMP not decoded yet), the four samplers, vertex and
+  index buffers (a WRITE_DISCARD map is an upload that cycles the buffer;
+  16-bit indices), the fixed blend/depth/cull tables above, viewport,
+  clears, draws; a pipeline cache keyed by shader, states, primitive and
+  formats. A program input missing from its input layout skips the draw
+  with a message (what D3D11 does then is not measured).
+* **Checked end to end** (`tools/kgl_probe <install>`, 2026-11-21): the
+  original's `GL` and `GLTextured` programs (cbuffers `cbCamera` slot 0,
+  224 bytes; `cbPerObject` slot 1, 64 bytes; `GL` reads the colour from
+  NORMAL.xyz and TANGENT.x) draw a quad each into a 64×64 target through
+  kgl — the vertex colour, a 2×2 texture through the point sampler, blend
+  state 1 over the first — and **all 16 384 channels read back as
+  expected** (± 1/255). `tests/test_kgl_dxbc.cpp` checks the reader and the
+  translator on a program made token by token.
+* Not ported yet: render targets (`kglCreateRenderTarget`, MSAA, resolve,
+  a target as a texture, depth textures sampled), cube maps, the timestamp
+  queries, `kglSaveScreenCapture`, the fonts (Screen2D's SDL_ttf stays),
+  the window functions (SDL's). The callers — `Shader`, `GLRenderer`,
+  `GraphicsManager` (KunosSim) — still draw through `gfx::Screen2D` and the
+  debug view; moving them onto kgl is the next pass.

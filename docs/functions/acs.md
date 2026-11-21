@@ -474,11 +474,217 @@ checked against the instructions.)
 **`acTranslate(key)`** (0x140240cf0, ksGame's LocalizationManager.obj): the
 global `translatedText` map's value when the key is there, else the key.
 
+**`GLRenderer::quadCentredRotated(cx, cy, w, h, angle, textured)`**
+(0x1401ff6b0): the world matrix saved; `mat44f::createFromAxisAngle((0, 0,
+1), angle)` (0x1400571a0: M11 = M22 = cos, M12 = sin, M21 = −sin — about
+z, from `cosf`/`sinf`) times a translation to (cx, cy) as the world
+matrix; a quad of corners (±w/2, ±h/2) (row vectors: (x, y) → (x cos − y
+sin, x sin + y cos)), uv (0,0) (0,1) (1,1) (1,0); the world matrix put
+back.
+
 **Not read yet:** `ACStandardLeaderboard` (its 1700 decompiled lines are in
 `racecontrol.c`), `RaceControlSessionServer`, `RaceControlVoting`,
-`ACChat`, `GLRenderer::quadCentredRotated`, the SP buttons' lambdas, who
-writes `PhysicsAvatar::temperatureInfo`/`windData` after the constructor,
-and the session clock.
+`ACChat`, who writes `PhysicsAvatar::temperatureInfo`/`windData` after the
+constructor.
+
+## The race control screen's clicks, the session clock, the fade (read 2026-11-08)
+
+**SESSION CONTROL** (`RaceControlSPSession`'s lambdas): Restart `2800876d`
+(0x1400b87e0) → `RaceManager::restartCurrentSession`; Skip `209ecef5`
+(0x1400b87c0) → `skipCurrentSession`; Exit `1b9330ea` (0x1400b87a0) →
+`sim->game` vtable +0x8 = **`Game::shutdown`** (0x140242fb0: `isClosing =
+true` — `Game::run` leaves its loop).
+
+**The ESC menu's buttons** (lambdas in `ESCMenu::ESCMenu`): drive
+`5d9b635e` (0x1400fdc30) → `Sim::startGame` when the button `isActive`
+(+0x1c6); setup `ac75fad7` (0x1400fd7e0) → without `fixedSetup`
+`SetupScreen::switchVisibility` and `selectButton`, with it
+`SystemMessage::addMessage("Blocked", "Cannot modify setup for this
+session", eDefault)`; telemetry `28ffb82c` (0x1400fd730) → the form's
+visibility toggled, then `selectButton`'s body inlined; time `cac113e2`
+(0x1400fd9c0) → `timeTable.sessionID = raceControl.getShownSessionID()`,
+the table toggled, `selectButton`'s body; exit `c19fbd26` (0x1400fdc70) →
+`selectButton`, then `Game::shutdown`.
+
+**`RaceManager::setCurrentSession(i)`** (0x140140df0), when i is a
+session: `currentSession = sessions[i]`, `currentSessionIndex = i`;
+**`startTime` = 1.7976931348623157e+308 (DBL_MAX) for an offline race,
+else `ksGetTime()`** — an offline race is "not started" until its start
+sets it; the physics' `penaltyMode` (CutGas in a race, else
+InvalidateLap); per car `lockControlsUntilTime(0, 0, false)`,
+`resetPenalty(true)`, `pitLaneEntryTime` 0, `wasInPitlane` false; the pit
+window times 0, `timeRaceEnded`, `isTimedLastLap`, `isOver` false; the
+real-time positions reset (flag 0, −1); `sim.evOnNewSession` fired with
+a copy of the session and i; each race status entry 5 (0x40a00000) and
+its car's controls unlocked; the multiplayer completed flags cleared;
+the client's and the timing services' laps reset; `resetMandatoryPit`.
+
+**The clock.** `getTimeToSessionStart` and `getSessionTimeLeft` compare
+with **`game->gameTime.now`** (Game +0x18): `GameTime::update`
+(0x14044c250) sets `now = ksGetTime()` (ms) once per frame (`deltaT =
+min((now − previous) · 0.001, 0.2 (0x3e4ccccd))`, smoothed). Both are
+ksGetTime's milliseconds.
+
+**`restartCurrentSession`** (0x140140d00): with a camera manager — when
+its `evOnFadeInFinished` has no handlers, `registerToFadeInEvent(lambda
+51a6899a, this)` and `fadeIn({eFadeColor, 0, 1 (0x3f800000), this})`;
+with handlers pending, nothing; without a camera manager
+`setCurrentSession(current)` at once. Lambda `51a6899a` (0x1401352f0):
+`sim->endSessionDisplayer.hide()` when there is one,
+`setCurrentSession(current)`.
+
+**`skipCurrentSession`** (0x140141350): when `currentSessionIndex <
+sessions − 1`, a camera manager and no pending handlers —
+`registerToFadeInEvent(lambda 8b00771a, this)`, `fadeIn({eFadeColor, 0,
+2.5 (0x40200000), this})`; returns true either way. Lambda `8b00771a`
+(0x140135360): `finalizeCurrentSession` (0x140136b30, not read: 650
+lines), `setCurrentSession(current + 1)`, and lambda `10990f4e`
+(0x140133ac0) queued on the physics thread: when `windSettings.baseSpeed
+> 0`, a new wind — `Speed::fromKMH(…)` and direction `base + rand · 2⁻¹⁵ ·
+40 − 20` (0x38000100, 0x42200000, 0x41a00000), printed `Generating wind,
+base %f %f -> %f %f`, `PhysicsEngine::setWind`.
+
+**The fade** (`ACCameraManager`: `fadeMode` FadeModeDef {mode, fadeTime,
+fadeTotalTime, sender} +0x128, `fadeTexture` +0x140, `fadeColor` +0x168,
+`evOnFadeInFinished` Event<bool> +0x178). The ctor (0x140031270): mode
+colour, times 0, the texture `content/cars/<car>/ui/fade_texture.png` or
+`content/gui/fade/fade_default.png` (`WARNING: Failed to load car default
+fade texture`), colour (0, 0, 0); at its end lambda `9999b7b5` on
+**`game.evOnPostGui`** (Game +0x1e0) and **`fadeTime = fadeTotalTime =
+4`**. `fadeIn(def)` (0x140033690): prints `ACCameraManager::fadeIn`, takes
+mode, times and sender. `registerToFadeInEvent(h, sender)` (0x140033ce0):
+pending handlers fired (true) and `removeHandler(fadeMode.sender)`, then
+`h` added for `sender`. **Lambda `9999b7b5`** (0x140032770), with t =
+fadeTime, T = fadeTotalTime: `2T ≤ t` (2 = 0x1404a6864) → the pending
+handlers fired and removed, nothing drawn; else `T ≤ t` → fired and
+removed, alpha `2 − t/T` (read again after the handlers); else alpha
+`t/T`; unless VR, a quad (0, 0, videoSettings width, height) in
+`fadeColor` at that alpha; then `t += dt`. The mode and texture are not
+read by it. So the session opens clearing from black over 4 s; a restart
+darkens over 1 s, restarts at black, clears over 1 s; a skip the same
+over 2.5 s.
+
+**Order in a frame** (`Game::onIdle` 0x140242730): `evOnPreGUI`; when
+`isRenderingGui`, `GUI::render` and the tree's `renderHUD` (the splash);
+then **`evOnPostGui`** — the fade over all of it; the whole render part
+only when `gameTime.deltaT > 0`.
+
+Ported: `app/race_manager` (setCurrentSession's session part, restart,
+skip, the clock), `app/camera_fade`, the clicks (SESSION CONTROL; the ESC
+menu's exit, time, telemetry, race control; setup's selection). Not
+ported: the cars' and physics' share of setCurrentSession,
+`evOnNewSession`, `finalizeCurrentSession`, the new wind, the end-session
+display, `SetupScreen`, `SystemMessage`, the time table and the
+comparative telemetry (placeholders).
+
+## The race session (read 2026-11-08)
+
+Decompilation `ghidra_projects/decomp/racemanager_all.c` (every
+`RaceManager::`, `StartingLights::`, `RaceTimingServices::` function and
+`Sim::startGame`: 17 000 lines), `rm_update.c` (update, filtered),
+`startinglights.asm`.
+
+**`Sim::startGame`** (0x14019eb00), the drive button: when car 0's
+`physicsState.setupState` (CarAvatar +0x268, CarPhysicsState +0x7d8) is
+`Legal` (1) — lambda `86aed2f1` registered on the camera manager's fade
+(sender the Sim) and `fadeIn({eFadeColor, 0, escMenu.fadeTime})`.
+**Lambda `86aed2f1`** (0x140195cf0), at the dark point:
+`escMenu.showLeaderboard` (+0x1b0) = true; **`raceManager.startRace(10000
+(0x461c4000))`**; the menu hidden; `cameraOnBoardFree.setIntroMode(false)`;
+car 0's `setControlsLock(false)`; `focusedCarIndex` = 0 when there are
+cars; `escMenu.evOnDriveMenuPressed(true)`; on the first drive
+`driveMenuPressed` (+0x1b1) = true and
+`ACCameraManager::loadPreviousSessionUserCamera`.
+
+**`startRace(delay)`** (0x140141470): an offline race whose start is
+still ahead (`getTimeToSessionStart() > 0`) — **`startTime = (double)delay
++ gameTime.now + (double)((float)rand() · 3.0518509e-5 (0x38000100) · 2000
+(0x44fa0000) − 1000 (0x447a0000))`**: the start 9–11 s after the drive;
+lambda `8ad8d2e7` (Ghidra folds its body with `0abb9387`, 0x140135220)
+queued on the physics thread: `PhysicsEngine::setCurrentSessionStartTime(
+startTime)`. `leaderLastLap = false` either way. `hasSessionStarted`
+(0x14013a170): `startTime < gameTime.now`.
+
+**`update(dt)`** (0x140141550), offline:
+
+1. In replay mode or `pauseMode` (+0xa3): `startTime += (double)(dt ·
+   1000)` and lambda `0abb9387` (the physics' start time again) — the
+   session clock stops; nothing else.
+2. `getTimeToSessionStart() < 0` → `resetInvalidStateCarsToPits(dt)`.
+3. `duration = durationMinutes · 60 · 1000` (floats, 0x42700000,
+   0x447a0000); `elapsed = (float)(gameTime.now − startTime)`.
+4. A race: unless `isRaceOver(0)`, `updateCarsRealTimePositions(dt)`; a
+   timed race not ended with `duration < elapsed` → `timeRaceEnded`,
+   `isOver`; then, while not over, each race-status entry not yet flagged
+   whose car has +0xa0c set (purpose not established; reads as retired) →
+   the system message `Driver <guid> : <name>` / `Retired`, flagged; once
+   over, `updateCarsEndRace(dt)`.
+5. `startTime ≠ 0`, `durationMinutes > 0`, `duration < elapsed` and
+   `overtime_ms == −1` (0xbf800000): the fastest non-zero best lap over the
+   race-status cars (`getBestLap`) · `overTimeMult`, at least 10000
+   (0x461c4000), into `overtime_ms`; anything but a qualify gets 0.
+6. An offline qualify with `overtime_ms ≥ 0`: every car in the pits gets
+   the completed flag (timing services; online the multiplayer flags);
+   `allCompleted` while every car has it; car 0 completed and on track,
+   the camera idle → lambda `8a29b852` on a 2.5 s fade (not read).
+7. **`overtime_ms ≠ −1` and (`overtime_ms < elapsed − duration` or
+   `allCompleted` — true for any session but the qualify), a session
+   after this one, the camera idle → lambda `1facb2a9` (0x140135270) on a
+   2.5 s fade (0x40200000)**: `finalizeCurrentSession`,
+   `setCurrentSession(i + 1)`, the new wind (lambda `10990f4e`) — skip's
+   body. So a practice moves on as soon as its time is up; a qualify after
+   its overtime (or when everyone is in); a lap race never by time.
+8. Online: the session results into `mpCacheLeaderboard`, the pit window
+   (`pitWindowStartTime`/`EndTime` by laps or minutes), the mandatory-pit
+   black flag (`Blackflagged due to Manadatory Pit rule`).
+
+`overTimeMult` (+0xa8): 1.5 from the ctor (0x140132db0), then
+`system/cfg/assetto_corsa.ini [RACE] OVER_TIME_MULT` when that section
+exists (the install: 1.2).
+
+**`StartingLights`** (0xf0 bytes; ctor 0x1401a1a20): GameObject
+`STARTING_LIGHTS`; handlers on `evOnReplayStatusChanged` (`e35e3f25`) and
+`evOnPauseModeChanged` (`301fae3a`) (not read); `texOFF` =
+`content/texture/off.png`; **six lights** (`eStartLightColour` 0 each);
+`colours` = off (0.5, 0.5, 0.5), red (3, 0, 0), green (0, 1, 0)
+(0x1414196ec/f8/f0); `randomTimeOffsetStart` and then
+`randomTimeOffsetRedWait` = `rand · 3.0518509e-5 · 1000 − 500` (ms);
+the track's `<track>/data/startinglights.ini` `[SETTINGS] INTENSITY`,
+`EMISSIVE`, the `KS_START_LIGHT_*` materials' `ksDiffuse`/`ksAmbient`/
+`ksSpecular`/`ksEmissive` (the 3D lights, not read in detail).
+**`renderHUD`** (0x1401a2e80): nothing while the pause menu is visible;
+shown (offline) while `!hasSessionStarted` and the session is a race;
+`tts = (float)getTimeToSessionStart()`; every 11th call `Starting light
+should show. TTS: %f`; with `s = randomTimeOffsetStart`, `span = s + 4000`,
+`redAt = s + 3000 + randomTimeOffsetRedWait` (0x1404d9d8c, 0x1404d9d88):
+when `tts < s + 15000` (0x1404d9d90) — light k of n (from the left) red
+when `tts − redAt ≤ (span / n) · (n − k)`, else off (`lightsON` set by a
+red one); the row drawn by lambda `e932deec` (0x1401a1820): from x =
+`width · 0.5 − texW · n · 0.5`, y 225 (0x43610000), each `renderLight`
+(0x1401a3420: the off texture at its size in the light's colour), x +=
+texW; the track lights lit/unlit the same way. Not shown: all off
+(`lightsON` cleared, the track lights reset). Green is never used here.
+
+**RaceManager whole — what is read.** Read and ported (`app/race_manager`):
+setCurrentSession (session part), restartCurrentSession,
+skipCurrentSession, startRace, update (the offline, car-less part),
+getTimeToSessionStart, getSessionTimeLeft, hasSessionStarted,
+getSessionCount, getSessionInfo, getCurrentSessionIndex,
+getInvertedGridPositions, getPitWindowStart/End, getTimetoWait (online
+`raceClosingTime`, offline 0), initLighting. Read, not ported (they need
+the cars): initOffline's cars (above). Decompiled in `racemanager_all.c`,
+not read yet: finalizeCurrentSession (645 lines), onLapCompleted,
+isRaceOver, updateCarsEndRace, updateCarsRealTimePositions,
+resetInvalidStateCarsToPits, checkMandatoryPit, resetMandatoryPit,
+resetCurrentLaps, the lap and split getters (getBestLap, getLastLap,
+getLapCount, getLeaderLapCount, getCurrentLap, getSplit, getBestSplit,
+isBestSplit, getLaps, getInstanceBestLap, getSessionTotalTime,
+getLeaderboard, getCarLeaderboardPosition, getCarRealTimePosition,
+getHasCompletedFlag / setHasCompletedFlag), renderHUD (351),
+getRaceText (367), getPracticeQualifyText (157), loadSessions, shutdown
+(652), initOnline, initReplay, initGhostcar, RaceTimingServices (all).
+They all work on cars — laps, sectors, pits — and wait for the physics
+in the window.
 
 ## The session's entry: from the splash screen to the first physics step (map, 2026-10-22)
 

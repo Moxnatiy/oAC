@@ -8,6 +8,8 @@
 //     -scriptPath tools/ghidra_scripts -postScript DecompileByName.java \
 //     out.txt "PhysicsEngine::step"
 //
+// An argument "@0x<address>" takes the function containing that address.
+//
 // @category OpenAsetto
 
 import ghidra.app.decompiler.DecompInterface;
@@ -50,6 +52,12 @@ public class DecompileByName extends GhidraScript {
 
                 boolean matches = false;
                 for (String needle : wanted) {
+                    // "@0x140135220": the function containing that address
+                    // (Ghidra names some functions differently from acs.pdb).
+                    if (needle.startsWith("@") && function.getBody().contains(toAddr(needle.substring(1)))) {
+                        matches = true;
+                        break;
+                    }
                     if (name.contains(needle)) {
                         matches = true;
                         break;

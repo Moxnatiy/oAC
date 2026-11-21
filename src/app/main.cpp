@@ -11,7 +11,9 @@
 //              [--benchmark <acr> [--replay-frame k] [--onboard-ini <ini>]]
 //              [--size W H]
 //
-// Controls: mouse looks, W/A/S/D move, Q/E down/up, Shift faster, Esc quits.
+// Controls: with the ESC menu shown the mouse is the GUI's (clicks, roll-over);
+// with it hidden the mouse looks. W/A/S/D move, Q/E down/up, Shift faster,
+// Esc quits.
 // Everything printed goes to the terminal and to
 // Documents/Assetto Corsa/logs/openasetto_log.txt (app/debug_log.h).
 
@@ -24,11 +26,15 @@
 #include "gfx/device.h"
 #include "gfx/screen2d.h"
 #include "race_ini_check.h"
+#include "race_manager.h"
+#include "start_game.h"
+#include "starting_lights.h"
 #include "session_view.h"
 #include "splash_screen.h"
 #include "esc_menu.h"
 #include "ui/gui.h"
 #include "video_settings.h"
+#include "window_mouse.h"
 #include "vfs/dlc.h"
 
 #include <algorithm>
@@ -179,6 +185,9 @@ int main(int argc, char** argv) {
     std::string track, layout, car;
     bool fixedSetup = false; // RaceManager::initOffline: [RACE] FIXED_SETUP > 0
     app::RaceControlState raceControl;
+    std::vector<app::Session> raceSessions;
+    // Game::isClosing (Game::shutdown sets it; Game::run leaves its loop).
+    bool isClosing = false;
     std::optional<app::BenchmarkView> bench;
     if (!opt.benchmark.empty()) {
         std::string error;
@@ -208,15 +217,11 @@ int main(int argc, char** argv) {
         car = race->getString("RACE", "MODEL");
         fixedSetup = race->getInt("RACE", "FIXED_SETUP").value_or(0) > 0;
         // What the race control screen reads (docs/functions/acs.md, "The
-        // race control screen"): initOffline's sessions, setCurrentSession(0);
-        // initLighting's sun angle when [LIGHTING] exists.
-        raceControl.sessions = app::readSessions(*race);
-        raceControl.currentSessionIndex = 0;
+        // race control screen"): initOffline's sessions (the RaceManager is
+        // made with the Sim); initLighting's sun angle when [LIGHTING]
+        // exists.
+        raceSessions = app::readSessions(*race);
         if (race->hasSection("LIGHTING")) raceControl.sunAngle = race->getFloat("LIGHTING", "SUN_ANGLE").value_or(0.0f);
-        // The session clock is not ported: before the drive button the
-        // original shows the session "not started" (captures/menu_orig), a
-        // positive time to the start.
-        raceControl.timeToSessionStart = 1.0;
         // Grip, temperatures and wind keep PhysicsAvatar's constructor values
         // (grip 1, {26, 32}, wind zero): their later writers are not ported.
     }
@@ -252,6 +257,16 @@ int main(int argc, char** argv) {
         video.aaQuality = 0;
         fullscreen = false;
     }
+    // GraphicsManager::initRenderFlags (0x140202f60), before kglInit:
+    // system/cfg/graphics.ini [DX11], verbose.
+    render::RendererFlags renderFlags;
+    if (const auto gfxIni = config::Ini::load((opt.root / "system" / "cfg" / "graphics.ini").string())) {
+        renderFlags.maxFrameLatency = verboseInt(*gfxIni, "DX11", "MAXIMUM_FRAME_LATENCY");
+        if (const auto bias = gfxIni->getFloat("DX11", "MIP_LOD_BIAS")) {
+            renderFlags.mipLodBias = *bias;
+            std::printf("[DX11] MIP_LOD_BIAS: %f\n", static_cast<double>(*bias));
+        }
+    }
     std::string error;
     // The back buffer is width × height pixels (log.txt's swap chain
     // BufferDesc.Width/Height), scaled to the display by the system.
@@ -266,6 +281,7 @@ int main(int argc, char** argv) {
     // 13. system/cfg/assetto_corsa.ini, verbose.
     int sleepTime = 0;
     float disableShowMode = 0.0f;
+    float overTimeMult = 1.5f; // RaceManager's ctor (0x3fc00000)
     if (const auto acIni = config::Ini::load((opt.root / "system" / "cfg" / "assetto_corsa.ini").string())) {
         sleepTime = verboseInt(*acIni, "ASSETTO_CORSA", "SLEEP_TIME");
         verboseInt(*acIni, "ASSETTO_CORSA", "WARNINGS_AS_ERRORS");
@@ -277,6 +293,9 @@ int main(int argc, char** argv) {
         // ESC menu after loading (Sim::Sim, 0x140194b03).
         disableShowMode = acIni->getFloat("OPTIONS", "DISABLE_SHOW_MODE").value_or(0.0f);
         std::printf("[OPTIONS] DISABLE_SHOW_MODE: %f\n", static_cast<double>(disableShowMode));
+        // RaceManager::RaceManager (0x140132db0): [RACE] OVER_TIME_MULT when
+        // the section exists (else the ctor's 1.5).
+        if (acIni->hasSection("RACE")) overTimeMult = acIni->getFloat("RACE", "OVER_TIME_MULT").value_or(0.0f);
     }
 
     // 14. The SplashScreen, then Game::run.
@@ -286,7 +305,14 @@ int main(int argc, char** argv) {
     std::printf("KGL CREATE FONT Segoe UI with locale \n");
     const fs::path fontFile = gfx::findFont(opt.root / "content" / "fonts", "Segoe UI", false);
     if (fontFile.empty()) std::printf("WARNING: no Segoe UI in content/fonts; no text drawn\n");
-    if (!screen.init(*device, fontFile, &error)) {
+    // GraphicsManager's video settings: the fields its ported part reads.
+    render::VideoSettings gmVideo;
+    gmVideo.aaSamples = video.aaSamples;
+    gmVideo.width = video.width;
+    gmVideo.height = video.height;
+    gmVideo.anisotropic = video.anisotropic;
+    gmVideo.ppHDREnabled = video.ppHDREnabled;
+    if (!screen.init(*device, opt.root, gmVideo, renderFlags, fontFile, &error)) {
         std::printf("ERROR: %s\n", error.c_str());
         return 1;
     }
@@ -342,17 +368,22 @@ int main(int argc, char** argv) {
         return it->second;
     };
 
-    // The 2D layer of a frame: the GUI (Game::onIdle's GUI::render), then
-    // the splash's renderHUD over it.
-    auto drawSplash = [&](const gfx::Frame& frame, float dt, bool clear) {
-        screen.begin(static_cast<float>(video.width), static_cast<float>(video.height));
-        ui::DrawList guiDraws;
-        gui.render(dt, guiDraws);
-        for (const ui::DrawCmd& d : guiDraws) {
+    // Sim::Sim's ACCameraManager (its fade), the RaceManager's sessions, the
+    // start lights; the main thread's CRT rand; game->gameTime.now.
+    std::optional<app::CameraFade> cameraFade;
+    std::optional<app::RaceManager> raceManager;
+    std::optional<app::StartingLights> startingLights;
+    core::CrtRandom mainRng;
+    double gameNow = 0.0;
+
+    auto drawList = [&](const ui::DrawList& list) {
+        for (const ui::DrawCmd& d : list) {
             if (d.kind == ui::DrawCmd::Kind::Quad) {
-                screen.quad(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0, d.texture, d.color.r, d.color.g, d.color.b, d.color.a);
+                screen.quad(d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0, d.texture, d.color.r, d.color.g, d.color.b, d.color.a, d.angle);
             } else if (d.kind == ui::DrawCmd::Kind::Line) {
                 screen.line(d.x0, d.y0, d.x1, d.y1, d.color.r, d.color.g, d.color.b, d.color.a);
+            } else if (d.kind == ui::DrawCmd::Kind::LineStrip) {
+                screen.lineStrip(d.strip, d.color.r, d.color.g, d.color.b, d.color.a);
             } else {
                 const gfx::Align align = d.align == ui::Align::Left     ? gfx::Align::Left
                                          : d.align == ui::Align::Center ? gfx::Align::Center
@@ -360,7 +391,32 @@ int main(int argc, char** argv) {
                 screen.text(d.text, d.x0, d.y0, d.size, align, d.color.r, d.color.g, d.color.b, d.color.a, faceFor(d));
             }
         }
+    };
+
+    // The 2D layer of a frame, as Game::onIdle orders it: the GUI
+    // (GUI::render), the tree's renderHUD — the splash (the root's first
+    // child), then the Sim's start lights — and evOnPostGui: the camera
+    // manager's fade over everything.
+    auto drawSplash = [&](const gfx::Frame& frame, float dt, bool clear) {
+        screen.begin();
+        ui::DrawList guiDraws;
+        gui.render(dt, guiDraws);
+        drawList(guiDraws);
+        auto postGui = [&] {
+            if (!cameraFade) return;
+            if (startingLights && raceManager) {
+                ui::DrawList lights;
+                startingLights->renderHUD({raceManager->hasSessionStarted(), raceManager->currentSession.sessionType,
+                                           raceManager->getTimeToSessionStart()},
+                                          static_cast<float>(video.width), false, lights);
+                drawList(lights);
+            }
+            ui::DrawList fade;
+            cameraFade->onPostGui(dt, static_cast<float>(video.width), static_cast<float>(video.height), fade);
+            drawList(fade);
+        };
         if (!splash.isActive()) {
+            postGui();
             screen.end(frame, clear);
             return;
         }
@@ -374,6 +430,7 @@ int main(int argc, char** argv) {
                 screen.text(d.text, d.x, d.y, d.size, align, d.r, d.g, d.b, d.a);
             }
         }
+        postGui();
         screen.end(frame, clear);
     };
     auto presentSplash = [&](float dt) {
@@ -437,6 +494,20 @@ int main(int argc, char** argv) {
                 return false;
             }
         }
+        // Sim::Sim: the camera manager (its fade from black), the race
+        // manager (initOffline's sessions, setCurrentSession(0) on the
+        // engine's clock, ksGetTime in ms).
+        // srand(ksGetSystemTime()) — ksGetSystemTime is not read; the clock
+        // here (the original's seed is the clock too: not reproducible).
+        mainRng.srand(static_cast<std::uint32_t>(nowMS()));
+        cameraFade.emplace();
+        raceManager.emplace(raceSessions, [] { return nowMS(); }, [&] { return gameNow; }, &*cameraFade, &mainRng);
+        raceManager->overTimeMult = overTimeMult;
+        raceManager->setCurrentSession(0);
+        startingLights.emplace(guiTextures, mainRng);
+        raceControl.restartCurrentSession = [&] { raceManager->restartCurrentSession(); };
+        raceControl.skipCurrentSession = [&] { raceManager->skipCurrentSession(); };
+        raceControl.shutdown = [&] { isClosing = true; };
         // Sim::Sim builds the ESC menu and adds it to the GUI; at its end
         // (0x140194b03) the menu is shown when no replay is loaded and
         // DISABLE_SHOW_MODE is 0 (the start camera, eStart, is not ported).
@@ -445,6 +516,8 @@ int main(int argc, char** argv) {
         menuIn.screenHeight = video.height;
         menuIn.fixedSetup = fixedSetup;
         menuIn.raceControl = &raceControl;
+        menuIn.shutdown = raceControl.shutdown;
+        menuIn.startGame = [&] { app::startGame(escMenu->setupState, *cameraFade, *raceManager, *escMenu, &*raceManager); };
         menuIn.escMenuFadeMS = escMenuFadeMS;
         escMenu = new app::EscMenu(&gui, menuIn);
         gui.addControl(escMenu);
@@ -463,13 +536,50 @@ int main(int argc, char** argv) {
         const auto now = std::chrono::steady_clock::now();
         const float dt = std::chrono::duration<float>(now - last).count();
         last = now;
+        // Game::run: closing → evOnShutdownRequested, and the loop ends.
+        if (isClosing) break;
+
+        // The window's mouse into the GUI (RenderWindow's events → GUI). Our
+        // debug camera looks with the mouse only while the ESC menu is
+        // hidden; with it shown the cursor is the GUI's.
+        const bool menuOpen = escMenu != nullptr && escMenu->isVisible();
+        if (session) device->setRelativeMouse(interactive && !bench && !menuOpen);
+        {
+            int ww = 0, wh = 0;
+            device->windowSize(ww, wh);
+            const float sx = ww > 0 ? static_cast<float>(video.width) / static_cast<float>(ww) : 1.0f;
+            const float sy = wh > 0 ? static_cast<float>(video.height) / static_cast<float>(wh) : 1.0f;
+            for (const gfx::Device::MouseEvent& m : device->takeMouseEvents()) {
+                const app::WindowMouseKind kind = m.kind == gfx::Device::MouseEvent::Kind::Down ? app::WindowMouseKind::Down
+                                                  : m.kind == gfx::Device::MouseEvent::Kind::Up ? app::WindowMouseKind::Up
+                                                                                                : app::WindowMouseKind::Move;
+                const auto e = app::toKglMouse({kind, m.x, m.y, m.button}, sx, sy, device->cursorVisible());
+                if (!e) continue;
+                if (kind == app::WindowMouseKind::Down) gui.onMouseDown(*e);
+                else if (kind == app::WindowMouseKind::Up) gui.onMouseUp(*e);
+                else gui.onMouseMove(*e);
+            }
+        }
+        // Game::onIdle after the window's messages: GameTime::update (now =
+        // ksGetTime()), then the tree's update (RaceManager::update) when
+        // deltaT > 0; the race control reads the session against the clock.
+        gameNow = nowMS();
+        if (raceManager && dt > 0.0f) raceManager->update(dt);
+        if (raceManager) {
+            raceControl.sessions = raceManager->sessions;
+            // The current session's own copy (its start time, overtime).
+            if (!raceControl.sessions.empty()) raceControl.sessions[static_cast<std::size_t>(raceManager->currentSessionIndex)] = raceManager->currentSession;
+            raceControl.currentSessionIndex = raceManager->currentSessionIndex;
+            raceControl.timeToSessionStart = raceManager->getTimeToSessionStart();
+            raceControl.sessionTimeLeft = raceManager->getSessionTimeLeft();
+        }
 
         auto frame = device->beginFrame();
         if (!frame) continue;
         if (session) {
-            device->setRelativeMouse(interactive && !bench);
             float mdx = 0, mdy = 0;
             device->takeMouseDelta(mdx, mdy);
+            if (menuOpen) mdx = mdy = 0.0f;
             yaw += mdx * 0.003f;
             pitch = std::fmax(-1.5f, std::fmin(1.5f, pitch - mdy * 0.003f));
             const core::vec3f fwd{std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};

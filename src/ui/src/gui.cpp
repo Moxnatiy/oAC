@@ -32,4 +32,23 @@ void GUI::render(float dt, DrawList& out) {
     }
 }
 
+void GUI::onMouseDown(const MouseEvent& e) {
+    // capturedForm cleared, the taskbar's onMouseDown, then every control's
+    // (each checks its own visibility).
+    for (Control* c : controls_) c->onMouseDown(e);
+}
+
+void GUI::onMouseMove(const MouseEvent& e) {
+    // Without a captured form: the taskbar's, every control's, then
+    // mousePos = the point.
+    for (Control* c : controls_) c->onMouseMove(e);
+    mousePosX = static_cast<float>(e.x);
+    mousePosY = static_cast<float>(e.y);
+}
+
+void GUI::onMouseUp(const MouseEvent& e) {
+    // The captured form put back, the taskbar's, every control's.
+    for (Control* c : controls_) c->onMouseUp(e);
+}
+
 } // namespace oac::ui

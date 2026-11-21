@@ -7,7 +7,8 @@
 
 namespace oac::ui {
 
-enum class ActiveButtonState { Unselected, RollOver }; // eActiveButtonStates (other values not read)
+// ksgui::eActiveButtonStates: eABUnselected 0, eABSelected 1, eABRollOver 2.
+enum class ActiveButtonState { Unselected = 0, Selected = 1, RollOver = 2 };
 
 class ActiveButton : public Control {
 public:
@@ -15,6 +16,13 @@ public:
     ActiveButton(std::string name, GUI* gui);
 
     void render(float dt, DrawList& out) override;
+    // onMouseMove (0x14024b470): RollOver while the point is strictly inside
+    // the world rect (and highlightOnCursorOver), else Unselected; the
+    // children are not visited.
+    void onMouseMove(const MouseEvent& e) override;
+    // onVisibleChanged (0x14024b500): status back to Unselected (the
+    // children are not visited).
+    void onVisibleChanged(bool visible) override;
     // setText (0x14024baa0): the button's own text, not Control's.
     void setText(const std::string& text) override { activeButtonText = text; }
     // setMultipleTexture (0x14024b2f0): <prefix>_ON.png and _OFF.png.
@@ -27,7 +35,7 @@ public:
     Color inactiveColor{0.699999988f, 0.699999988f, 0.699999988f, 1.0f}; // 0x1b0 (0x3f333333)
     ActiveButtonState status = ActiveButtonState::Unselected;     // 0x1c0
     bool blanked = false;                                         // 0x1c4
-    bool highlightOnCursorOver = true;                            // 0x1c5 — not used yet
+    bool highlightOnCursorOver = true;                            // 0x1c5
     bool isActive = true;                                         // 0x1c6
     std::string activeButtonText;                                 // 0x1c8
     bool selected = false;                                        // 0x1e8

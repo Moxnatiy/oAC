@@ -7,6 +7,7 @@
 
 #include "race_session.h"
 
+#include <functional>
 #include <vector>
 
 namespace oac::app {
@@ -40,6 +41,13 @@ struct RaceControlState {
     float windDirectionDEG = 0.0f;
     // sim->client: online. The online panels are not ported.
     bool online = false;
+
+    // What the SESSION CONTROL buttons call (lambdas 2800876d, 209ecef5,
+    // 1b9330ea): RaceManager::restartCurrentSession, skipCurrentSession,
+    // and the game's shutdown (Game::shutdown, vtable +0x8: isClosing).
+    std::function<void()> restartCurrentSession;
+    std::function<void()> skipCurrentSession;
+    std::function<void()> shutdown;
 };
 
 } // namespace oac::app

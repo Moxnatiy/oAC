@@ -1,0 +1,211 @@
+#include "kgl/image.h"
+
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_surface.h>
+
+#include <algorithm>
+#include <cstring>
+
+namespace oac::kgl {
+namespace {
+
+bool isBC(SDL_GPUTextureFormat f) {
+    switch (f) {
+    case SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM:
+        return true;
+    default:
+        return false;
+    }
+}
+
+std::uint32_t blockBytes(SDL_GPUTextureFormat f) {
+    switch (f) {
+    case SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM:
+        return 8;
+    default:
+        return 16;
+    }
+}
+
+std::uint32_t pixelBytes(SDL_GPUTextureFormat f) {
+    switch (f) {
+    case SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT: return 16;
+    case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT: return 8;
+    case SDL_GPU_TEXTUREFORMAT_A8_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_R8_UNORM: return 1;
+    case SDL_GPU_TEXTUREFORMAT_R8G8_UNORM: return 2;
+    default: return 4;
+    }
+}
+
+std::uint32_t u32(const std::uint8_t* p) {
+    std::uint32_t v;
+    std::memcpy(&v, p, 4);
+    return v;
+}
+
+// A DDS file: "DDS ", a 124-byte header, an optional DX10 header, the
+// faces' levels in order. The formats the content uses.
+std::optional<Image> decodeDds(const std::uint8_t* d, std::size_t size, std::string* error) {
+    auto fail = [error](const char* m) -> std::optional<Image> {
+        if (error) *error = m;
+        return std::nullopt;
+    };
+    if (size < 128) return fail("DDS too short");
+    Image img;
+    img.fileFormat = 4;
+    img.height = u32(d + 12);
+    img.width = u32(d + 16);
+    const std::uint32_t mipCount = std::max<std::uint32_t>(1, u32(d + 28));
+    const std::uint32_t pfFlags = u32(d + 80);
+    const std::uint32_t fourCC = u32(d + 84);
+    const std::uint32_t bits = u32(d + 88);
+    const std::uint32_t rMask = u32(d + 92), gMask = u32(d + 96), bMask = u32(d + 100), aMask = u32(d + 104);
+    const std::uint32_t caps2 = u32(d + 112);
+    std::size_t at = 128;
+    bool swapRB = false;
+    bool expandRGB = false;
+    if ((pfFlags & 4) != 0) { // DDPF_FOURCC
+        switch (fourCC) {
+        case 0x31545844: img.format = SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM; break; // DXT1
+        case 0x32545844:                                                          // DXT2
+        case 0x33545844: img.format = SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM; break; // DXT3
+        case 0x34545844:                                                          // DXT4
+        case 0x35545844: img.format = SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM; break; // DXT5
+        case 0x31495441:                                                          // ATI1
+        case 0x55344342: img.format = SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM; break;    // BC4U
+        case 0x32495441:                                                          // ATI2
+        case 0x55354342: img.format = SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM; break;   // BC5U
+        case 113: img.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT; break;    // D3DFMT_A16B16G16R16F
+        case 116: img.format = SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT; break;    // D3DFMT_A32B32G32R32F
+        case 0x30315844: {                                                         // DX10
+            if (size < 148) return fail("DDS DX10 header too short");
+            const std::uint32_t dxgi = u32(d + 128);
+            at = 148;
+            switch (dxgi) {
+            case 28: case 29: img.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM; break;
+            case 87: case 91: img.format = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM; break;
+            case 71: case 72: img.format = SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM; break;
+            case 74: case 75: img.format = SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM; break;
+            case 77: case 78: img.format = SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM; break;
+            case 80: img.format = SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM; break;
+            case 83: img.format = SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM; break;
+            case 98: case 99: img.format = SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM; break;
+            case 2: img.format = SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT; break;
+            case 10: img.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT; break;
+            default: return fail("DDS DX10 format not handled");
+            }
+            break;
+        }
+        default:
+            return fail("DDS fourCC not handled");
+        }
+    } else if (bits == 32) {
+        // A8R8G8B8 (masks 0xff0000 red) or A8B8G8R8 / X variants.
+        img.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        swapRB = rMask == 0x00ff0000u;
+        if (aMask == 0) expandRGB = false;
+        (void)gMask;
+        (void)bMask;
+    } else if (bits == 24) {
+        img.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        expandRGB = true;
+        swapRB = rMask == 0x00ff0000u;
+    } else if (bits == 8 && (pfFlags & 0x20000) != 0) { // luminance
+        img.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+    } else if (bits == 8 && (pfFlags & 2) != 0) {       // alpha only
+        img.format = SDL_GPU_TEXTUREFORMAT_A8_UNORM;
+    } else {
+        return fail("DDS pixel format not handled");
+    }
+    img.cube = (caps2 & 0x200) != 0;
+    img.levelCount = mipCount;
+    const int faces = img.cube ? 6 : 1;
+    for (int f = 0; f < faces; ++f) {
+        std::uint32_t w = img.width, h = img.height;
+        for (std::uint32_t l = 0; l < mipCount; ++l) {
+            const std::uint32_t srcPixel = expandRGB ? 3u : 0u;
+            std::size_t bytes;
+            if (srcPixel != 0) bytes = static_cast<std::size_t>(w) * h * 3;
+            else bytes = levelBytes(img.format, w, h);
+            if (at + bytes > size) return fail("DDS shorter than its levels");
+            std::vector<std::uint8_t> level;
+            if (expandRGB) {
+                level.resize(static_cast<std::size_t>(w) * h * 4);
+                for (std::size_t i = 0; i < static_cast<std::size_t>(w) * h; ++i) {
+                    const std::uint8_t* s = d + at + i * 3;
+                    std::uint8_t* t = &level[i * 4];
+                    t[0] = s[swapRB ? 2 : 0];
+                    t[1] = s[1];
+                    t[2] = s[swapRB ? 0 : 2];
+                    t[3] = 255;
+                }
+            } else {
+                level.assign(d + at, d + at + bytes);
+                if (swapRB) {
+                    for (std::size_t i = 0; i + 3 < level.size(); i += 4) std::swap(level[i], level[i + 2]);
+                }
+                if (img.format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM && bits == 32 && aMask == 0) {
+                    for (std::size_t i = 3; i < level.size(); i += 4) level[i] = 255;
+                }
+            }
+            img.levels.push_back(std::move(level));
+            at += bytes;
+            w = std::max<std::uint32_t>(1, w / 2);
+            h = std::max<std::uint32_t>(1, h / 2);
+        }
+    }
+    return img;
+}
+
+std::optional<Image> decodePng(const std::uint8_t* d, std::size_t size, std::string* error) {
+    SDL_IOStream* io = SDL_IOFromConstMem(d, size);
+    SDL_Surface* s = io != nullptr ? SDL_LoadPNG_IO(io, true) : nullptr;
+    if (s == nullptr) {
+        if (error) *error = SDL_GetError();
+        return std::nullopt;
+    }
+    SDL_Surface* rgba = SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(s);
+    if (rgba == nullptr) {
+        if (error) *error = SDL_GetError();
+        return std::nullopt;
+    }
+    Image img;
+    img.fileFormat = 3;
+    img.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    img.width = static_cast<std::uint32_t>(rgba->w);
+    img.height = static_cast<std::uint32_t>(rgba->h);
+    img.levelCount = 1;
+    img.generateMips = true; // D3DX11's default MipLevels: the whole chain
+    std::vector<std::uint8_t> level(static_cast<std::size_t>(img.width) * img.height * 4);
+    for (std::uint32_t y = 0; y < img.height; ++y) {
+        std::memcpy(&level[static_cast<std::size_t>(y) * img.width * 4], static_cast<const std::uint8_t*>(rgba->pixels) + static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba->pitch),
+                    static_cast<std::size_t>(img.width) * 4);
+    }
+    SDL_DestroySurface(rgba);
+    img.levels.push_back(std::move(level));
+    return img;
+}
+
+} // namespace
+
+std::uint32_t levelBytes(SDL_GPUTextureFormat f, std::uint32_t width, std::uint32_t height) {
+    if (isBC(f)) return std::max<std::uint32_t>(1, (width + 3) / 4) * std::max<std::uint32_t>(1, (height + 3) / 4) * blockBytes(f);
+    return width * height * pixelBytes(f);
+}
+
+std::optional<Image> decodeImage(const std::uint8_t* data, std::size_t size, std::string* error) {
+    if (size >= 4 && std::memcmp(data, "DDS ", 4) == 0) return decodeDds(data, size, error);
+    if (size >= 8 && std::memcmp(data, "\x89PNG", 4) == 0) return decodePng(data, size, error);
+    if (error) *error = size >= 2 && data[0] == 0xff && data[1] == 0xd8 ? "JPG is not decoded yet" : "unknown image format";
+    return std::nullopt;
+}
+
+} // namespace oac::kgl

@@ -98,7 +98,7 @@ None of these is used in `src/` until it has a source. Each row is a first task.
 | ~~the C runtime~~ — **established**: Wine's builtin msvcr120 equals Microsoft's own bit for bit on all 2 700 000 recorded inputs (12.0.21005 x64 from the game's `vcredist_x64.exe`, `WINEDLLOVERRIDES=msvcr120=n` for `crt_probe` only), and `core/crt.h` equals both on all 27 functions: musl (FMA branch off) plus `src/core/src/msvcrt_math.cpp` for `sinf`, `cosf`, `asinf`, `acosf` (03-car-at-rest.md, nineteenth pass) | — |
 | the graphics and static pages' field sources | `SharedMemoryWriter::update`, `writeStatic` |
 | the UDP remote telemetry (port 9996: log.txt prints `RemoteTelemetryUDP :: creating socket on port 9996`) | `RemoteTelemetryUDP` (ctor 0x1401468e0, `listen` 0x140146cc0, `updateRTCarInfo` 0x1401477c0); not `UDPCommandListener`, the remote control on 9666 |
-| what `.fxo` is: bare DXBC or an effect container | the file's header; `KGLShader` |
+| ~~what `.fxo` is~~ — **established**: bare DXBC, Shader Model 4.1 vertex/pixel (144 files); acs.exe embeds 2649 more (SM 4.0, YEBIS); all 2793 read, translate to MSL and compile (`tools/dxbc_msl`, docs/functions/kgl.md) | — |
 | what `_RDATA` (entropy 7.25) holds | not established |
 
 ## How the work goes
@@ -430,7 +430,7 @@ never for control flow.
 | tool | what it gives | status |
 |---|---|---|
 | Ghidra project `ghidra_projects/acs` (`acs.exe` with acs.pdb applied) | names, layouts, vtables, decompilation | **works**. Ghidra 12.1.4, `JAVA_HOME=/opt/homebrew/opt/openjdk@21`. Ghidra does not find the PDB by itself: import with `-preScript SetPdb.java <pdb>` (tools/ghidra_scripts); 360 s |
-| `tools/ghidra_scripts/DecompileByName.java` | functions whose name contains a substring → a file under `ghidra_projects/decomp/` | works: `analyzeHeadless ghidra_projects acs -process acs.exe -noanalysis -readOnly -scriptPath tools/ghidra_scripts -postScript DecompileByName.java <out> <substr>...` |
+| `tools/ghidra_scripts/DecompileByName.java` | functions whose name contains a substring (or, for `@0x<address>`, the function containing that address — Ghidra folds some lambdas under another name) → a file under `ghidra_projects/decomp/` | works: `analyzeHeadless ghidra_projects acs -process acs.exe -noanalysis -readOnly -scriptPath tools/ghidra_scripts -postScript DecompileByName.java <out> <substr>...` |
 | `tools/pe_info.py <pe>` | sections, entropy, entry point, imports, the RSDS record (PDB GUID, age, path) | works (standard library only) |
 | `tools/pdb_info.py <pe> <pdb>` | does the PDB match the exe; type count; the module list (`--modules`, `--libraries`) | works |
 | `tools/pdb_type.py <pdb> <Class>` | one class's layout as a notes table: offset, size, type, name; `--methods`; `--list <substr>` | works |
@@ -443,11 +443,13 @@ never for control flow.
 | `car_probe` (C++) | builds a car's physics objects with our engine and prints what the original prints in log.txt (today `LOCAL INERTIA`); `--all <content/cars>` | works: lotus_elise_sc matches the original bit for bit; 178/178 cars build |
 | `tools/ghidra_scripts/StringRefs.java` | strings containing a substring → every function referencing them | works |
 | `tools/ghidra_scripts/RefsTo.java` | addresses or exact symbol names → every reference with its function | works; summarise its output with grep, it can be long |
+| `tools/ghidra_scripts/FindOperand.java` | every instruction whose text contains a substring (`"+ 0x178]"`, optionally `"MOVSS:+ 0x12c]"`) with its function — who touches a field the decompiler cannot name | works: found ACCameraManager's fade lambda by `fadeTime`'s offset; a whole-binary scan, ~1 min |
 | `llvm-pdbutil` (`brew install llvm`) | dump a type, publics, globals, a module's symbols | not needed so far (the tools above) |
 | REA (`reference/rea`) | one function whole as an evidence record; a dossier goes to a file and is read with `tools/rea_dossier.py`, never pasted | check it takes x64 PE and whether it applies the PDB |
 | `ilspycmd` | the .NET binaries as C# | install |
 | Ghidra's Go support, GoReSym | `acServer`'s functions, types, strings | when the network starts |
-| a DXBC disassembler (`vkd3d-compiler` from vkd3d, or `fxc /dumpbin` under Wine) | the shaders' instructions | to find out what `.fxo` is first |
+| `dxbc_msl <install> [--compile] [--dump <name>|#i]` (C++, `src/kgl`) | every shader of the install (`.fxo` and acs.exe's embedded DXBC) read by `kgl/dxbc.h` and translated by `kgl/msl.h`; `--compile` compiles each with Metal through SDL_GPU; `--dump` prints one translation | **works**: 2793/2793 parse, translate and compile (~8 min with `--compile`) |
+| `kgl_probe <install>` (C++) | kgl end to end: the original's `GL`/`GLTextured` programs draw into an offscreen target through `kgl/kgl.h`, read back and checked pixel by pixel | **works**: 16 384/16 384 channels as expected |
 | `kn5_info`, `acd_list`, `ini_dump`, `lut_dump`, `ksanim_info`, `ai_spline_info` (C++, built with the project) | the formats, each read to its end | to make, one per format, each with a test |
 | `tools/ac_probe/` (Python 3.3 app for the original) | per-frame log of the car-state channels with the step counter | to make |
 | `tools/ac_world_dump` (Windows, `build.sh`) + `tools/ode_oracle/world_diff.py` | the running original's ODE world read from acs.exe's memory (`ReadProcessMemory` only, nothing written, `.bind` untouched — allowed by the maintainer 2026-10-22) as an op-3 case; `world_diff.py` compares it field by field with ours (`rest_probe --world-case <p> --world-step <k>`) | **works**: found the rear steer-link anchors (sixteenth pass) |
@@ -463,7 +465,7 @@ never for control flow.
 | `openasetto` (C++, `src/app`) | the program: wWinMain's order, the splash screen while the session loads (`--splash-screenshot <bmp>`: the last loading frame), then the debug view; stdout into the terminal and `Documents/Assetto Corsa/logs/openasetto_log.txt` (not `log.txt`: the bottle shares Documents) | works; the splash equals the original's but for glyph rasterisation (01-running-the-original.md) |
 | `tools/ac_input/splash_capture.sh <dir> [s]` | the original started and its screen captured every 0.4 s (`screencapture`), the game raised to the front through System Events, its log.txt kept | works from the app's Terminal panel (Screen Recording granted); raising the game needs the Automation permission for System Events; GDI from inside the bottle gives black frames, SetForegroundWindow does not raise it |
 | `tools/ac_input/session_shot.sh <dir> <s>...` | the original's own F8 screenshots (ScreenCapturer) at the given seconds after TIME TO INIT | works; the shot has no GUI (taken before it is drawn) |
-| `tools/frame_diff.py <ours> <capture> [--out d.png]` | a frame of ours against a capture of the original: the capture's ICC profile converted to sRGB, a Retina capture halved, the differing regions listed | works: the splash screen, 0.27 % of pixels (glyph edges) |
+| `tools/frame_diff.py <ours> <capture> [--out d.png] [--region NAME X0 Y0 X1 Y1]...` | a frame of ours against a capture of the original: the capture's ICC profile converted to sRGB, a Retina capture halved, the differing regions listed; `--region` compares one rectangle (the GUI over an unported scene) | works: the splash screen, 0.264 % of pixels (glyph edges); the ESC menu's buttons ≤ 0.033/255 |
 | `tools/ac_key` — `ac_key.exe <vk>` (Windows, `build.sh`) | one key press posted to acs.exe's window in the bottle; `0x77` (F8) is the game's own screenshot (`Sim::onKeyDown` → `ScreenCapturer::takeScreen`) into `Documents/Assetto Corsa/screens` — the frame capture of the original | **works** (docs/research/04-benchmark.md) |
 | `tools/ac_drive` — `ac_drive.exe <fast_lane.ai> <s> [--pit <pit_lane.ai>] [--flip]` (Windows, `build.sh`) | a bot that drives the original along a track's AI line with the keyboard (SendInput), reading the pages; `drive_case.sh` runs it for a `.drive` script | **works**: a lap of magione from the pit box (06-driven-case.md, fourth pass) |
 | `shm_log_merge <a> <b> <out>` (C++) | two ac_shm_log captures of one run merged by packetId (drive_case.sh runs two loggers) | works: packets lost by both only during the physics' catch-up |
@@ -550,8 +552,9 @@ Planned modules, named after the engine's libraries:
 | `model` | kn5, ksanim, knh | `KN5IO`, `Model`, `Node`, `Animation` |
 | `physics` | the step, ODE (vendored, pinned), the car and each component | `PhysicsEngine`, `ksPhysicsCoreODE`, `ksPhysicsAC`, `ksTyreModel` |
 | `track` | surfaces, the AI spline, the timing | `Track`, `AISpline`, `SurfacesManager` |
-| `render` | the D3D11 renderer's behaviour through SDL_GPU | `KunosSim`, `kgl` |
+| `render` | KunosSim's renderer over `kgl`: `CBuffer`, `Shader`, `ShaderManager`, `GraphicsManager`, `GLRenderer` (docs/functions/KunosSim.md); the 2D layer draws through it | `KunosSim` |
 | `ui` | controls, forms, the skin (docs/functions/ksGUI.md) | `ksGUI` |
+| `kgl` | the D3D11 layer's API over SDL_GPU, the DXBC reader, the SM4 → MSL translator (docs/functions/kgl.md) | `kgl` |
 | `audio` | the FMOD banks | `ksAudioFMOD` |
 | `telemetry` | the shared-memory pages, the UDP telemetry | `SharedMemoryWriter`, `UDPCommandListener` |
 | `net` | the client side of multiplayer | `ksNetwork` |

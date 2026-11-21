@@ -24,7 +24,6 @@ EscMenu::EscMenu(ui::GUI* gui, const Inputs& in) : ui::Control("ESCMenu", gui), 
     butDriveFake->textCoordX = 0.0f;
     butDriveFake->textCoordY = 10.0f;
     butDriveFake->ownFont.size = 12.0f; // Font::scale = 12 (0x41400000; 0x1400fcf3e)
-    // The drive button's click (lambda 5d9b635e) — the session start — is not ported.
 
     butSetup = addButton("setup", 225.0f); // 0x43610000
     butSetup->tag = setupScreen;
@@ -34,9 +33,32 @@ EscMenu::EscMenu(ui::GUI* gui, const Inputs& in) : ui::Control("ESCMenu", gui), 
         butSetup->backTexture = gui->textures().get("content/gui/inGameMenu/setup_OFF.png");
     }
 
+    // lambda ac75fad7 (0x1400fd7e0): without FIXED_SETUP,
+    // SetupScreen::switchVisibility (not read: the screen is a placeholder)
+    // and the button selected; with it, the system message "Blocked" /
+    // "Cannot modify setup for this session" (SystemMessage not ported).
+    butSetup->addClickHandler([this](const ui::OnControlClicked& e) {
+        if (!in_.fixedSetup) selectButton(static_cast<ui::ActiveButton*>(e.control));
+    });
+
     butTime = addButton("time", 325.0f);                    // 0x43a28000
     butComparativeTelemetry = addButton("telemetry", 425.0f); // 0x43d48000
-    // ComparativeTelemetry(sim): not ported.
+    // ComparativeTelemetry(sim) (not read): a hidden placeholder at
+    // (rect.right + 10, 0), W − rect.right − 20 wide, drawing nothing.
+    comparativeTelemetry = new ui::Control("ComparativeTelemetry", gui);
+    comparativeTelemetry->drawBorder = false;
+    comparativeTelemetry->drawBackground = false;
+    addControl(comparativeTelemetry);
+    comparativeTelemetry->setVisible(false);
+    comparativeTelemetry->setPosition(rect_.right + 10.0f, 0.0f);
+    comparativeTelemetry->setSize(static_cast<float>(in.screenWidth) - rect_.right - 20.0f, static_cast<float>(in.screenHeight));
+    butComparativeTelemetry->tag = comparativeTelemetry;
+    // lambda 28ffb82c (0x1400fd730): the form toggled, then selectButton's
+    // body inlined.
+    butComparativeTelemetry->addClickHandler([this](const ui::OnControlClicked& e) {
+        comparativeTelemetry->setVisible(!comparativeTelemetry->isVisible());
+        selectButton(static_cast<ui::ActiveButton*>(e.control));
+    });
 
     butRaceControl = addButton("racecontrol", 525.0f); // 0x44034000
     // RaceControlScreen(sim) at (100, 0), W − 100 × H, hidden, no border or
@@ -50,16 +72,44 @@ EscMenu::EscMenu(ui::GUI* gui, const Inputs& in) : ui::Control("ESCMenu", gui), 
     raceControl->drawBorder = false;
     raceControl->drawBackground = false;
     // lambda ca532103 (0x1400fd910): the screen toggled, the button selected.
-    butRaceControl->addClickHandler([this](ui::Control* c) {
+    butRaceControl->addClickHandler([this](const ui::OnControlClicked& e) {
         raceControl->setVisible(!raceControl->isVisible());
-        selectButton(static_cast<ui::ActiveButton*>(c));
+        selectButton(static_cast<ui::ActiveButton*>(e.control));
     });
     if (in.online) butRaceControl->click();
 
     // fades.ini [ESC_MENU_FADE] MS · 0.001f (0x3a83126f), read in the ctor.
     fadeTime = in.escMenuFadeMS * 0.00100000005f;
-    // EscMenuTimeTable(sim): not ported.
+    // EscMenuTimeTable(sim) (not read): a hidden placeholder at (100, 0), W −
+    // 100 × H, no border or background, as the ctor sets it.
+    timeTable = new ui::Control("EscMenuTimeTable", gui);
+    addControl(timeTable);
+    timeTable->setVisible(false);
+    timeTable->setPosition(100.0f, 0.0f);
+    timeTable->setSize(static_cast<float>(in.screenWidth - 100), static_cast<float>(in.screenHeight));
+    timeTable->drawBorder = false;
+    timeTable->drawBackground = false;
+    butTime->tag = timeTable;
+    // lambda cac113e2 (0x1400fd9c0): the table's sessionID = the race
+    // control's shown session (the leaderboard's: not ported), the table
+    // toggled, then selectButton's body inlined.
+    butTime->addClickHandler([this](const ui::OnControlClicked& e) {
+        timeTable->setVisible(!timeTable->isVisible());
+        selectButton(static_cast<ui::ActiveButton*>(e.control));
+    });
+
     butExit = addButton("exit", 625.0f); // 0x441c4000
+    // lambda c19fbd26 (0x1400fdc70): selectButton, then the game's shutdown
+    // (Game::shutdown, vtable +0x8: isClosing).
+    butExit->addClickHandler([this](const ui::OnControlClicked& e) {
+        selectButton(static_cast<ui::ActiveButton*>(e.control));
+        if (in_.shutdown) in_.shutdown();
+    });
+    // The drive button's click (lambda 5d9b635e, 0x1400fdc30): when it is
+    // active (+0x1c6), Sim::startGame.
+    butDrive->addClickHandler([this](const ui::OnControlClicked&) {
+        if (butDrive->isActive && in_.startGame) in_.startGame();
+    });
 }
 
 ui::ActiveButton* EscMenu::addButton(const std::string& name, float y) {

@@ -173,7 +173,9 @@ Compared with ours (`openasetto --screenshot <bmp> --frames 400`):
   column-darkened scene, with the scene starting undarkened at column 100.
   Ours drew it in column 100. `Screen2D::line` now puts a vertical line on
   the edge x into column x − 1. A horizontal line on an edge is not
-  measured;
+  measured. **Since 2026-11-21** the line is the original's — GLRenderer
+  eLines through kgl with the `GL` program — and Metal's rasteriser puts it
+  in column 99 by itself; the shift is gone (docs/functions/KunosSim.md);
 * behind the column the scene differs (the `eStart` camera and the track
   render are not ported), so the 0.7-black column itself is not compared.
 

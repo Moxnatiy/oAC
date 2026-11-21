@@ -111,6 +111,18 @@ int main() {
         if (d.text == "air: 26\xc2\xb0" "C ") air = true;
     }
     CHECK(time && air);
+    // The wind indicator turned by direction · 0.0174529999 (0x3c8ef998),
+    // centred at (155, 15) of its row.
+    st.windDirectionDEG = 90.0f;
+    ui::DrawList info3;
+    screen->sessionInfo->render(0.0f, info3);
+    bool wind = false;
+    for (const auto& d : info3) {
+        if (d.kind == ui::DrawCmd::Kind::Quad && d.angle != 0.0f) {
+            wind = d.angle == 90.0f * 0.0174529999f && (d.x0 + d.x1) * 0.5f == 120.0f + 155.0f;
+        }
+    }
+    CHECK(wind);
     fs::remove_all(root);
     return CHECK_RESULT();
 }

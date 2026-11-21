@@ -33,6 +33,20 @@ void ActiveButton::setMultipleTexture(const std::string& prefix) {
     textureOn = gui_->textures().get("content/gui/icons/default_icon_ON.png");
 }
 
+void ActiveButton::onMouseMove(const MouseEvent& e) {
+    // onMouseMove (0x14024b470): the world rect; left < x < right and top <
+    // y < bottom, the ints compared as floats.
+    Rect w = rect_;
+    getWorldRect(w);
+    const float x = static_cast<float>(e.x), y = static_cast<float>(e.y);
+    status = (highlightOnCursorOver && w.left < x && y < w.bottom && x < w.right && w.top < y) ? ActiveButtonState::RollOver
+                                                                                               : ActiveButtonState::Unselected;
+}
+
+void ActiveButton::onVisibleChanged(bool) {
+    status = ActiveButtonState::Unselected;
+}
+
 void ActiveButton::render(float dt, DrawList& out) {
     // render (0x14024b510).
     Control::render(dt, out);

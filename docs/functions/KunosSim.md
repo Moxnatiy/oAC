@@ -305,3 +305,263 @@ moved by `graphicsOffset` (car.ini `[BASIC] GRAPHICS_OFFSET`, read in
 `CarAvatar::initCommon`) in the car's frame; `GRAPHICS_PITCH_ROTATION` ≠ 0
 adds an X rotation (not ported). `driverEyesPosition` = car.ini `[GRAPHICS]
 DRIVEREYES` (overridable by the user's `view.ini`).
+
+## The renderer over kgl: `CBuffer`, `Shader`, `ShaderManager`, `GraphicsManager`, `GLRenderer`
+
+Read 2026-11-21 (decompilations in `ghidra_projects/decomp/kunossim_render.c`,
+`glrenderer.c`, `gui_render2d.c`; `setviewmatrix.asm`). Ported as
+`src/render`; kgl itself is docs/functions/kgl.md.
+
+### `CBuffer` (0x28 bytes)
+
+| offset | type | field | notes |
+|---|---|---|---|
+| 0x0 | int | `size` | |
+| 0x4 | int | `slot` | |
+| 0x8 | bool | `isSystem` | set by `initCBuffers` for the four system buffers |
+| 0x9 | bool | `isPS` | set false by both ctors; nothing read sets it — purpose not established |
+| 0xa | bool | `isVS` | as `isPS` |
+| 0x10 | void* | `kid` | `kglCreateCBuffer(size)` |
+| 0x18 | uchar* | `data` | `new[size]`, zeroed |
+| 0x20 | bool | `touched` | |
+
+* `CBuffer()` 0x140219900: all zero. `CBuffer(slot, size)` 0x140219890 and
+  `init(slot, size)` 0x140219990: data zeroed, kid created, touched (init
+  also clears `isSystem`).
+* `set(src, offset, n)` 0x140219a50: memcpy in, touched. `get` 0x140219970:
+  memcpy out. `touch` 0x140219a80. `map(src, n)` 0x1402199f0:
+  `kglCBufferMap(kid, src, n)`, untouched.
+* **`commit`** 0x140219920: touched → `kglCBufferMap(kid, data, size)`;
+  then `kglCBufferBind(kid, slot)` — always for a non-system buffer, only
+  when touched for a system one; untouched after.
+* `~CBuffer` 0x140219a10: `kglDestroyCBuffer` when data and kid exist.
+
+### `ShaderVariable` (0x40), `ShaderResource` (0x30), `Shader` (0xc8)
+
+`ShaderVariable`: `name` 0x8, `type` 0x28 (`eVariableType`: eFloat 0, eFloat2,
+eFloat3, eFloat4, eMatrix 4, eTypeUndefined 5), `size` 0x2c, `offset` 0x30,
+`buffer` 0x38. The ctor (0x140209460) types it by size 4/8/12/16/64; any other
+size is undefined and prints `ERROR: Variable type cannot be found` unless the
+name is `bones`. `set(data)` 0x140209600 = `buffer->set(data, offset, size)`.
+`ShaderResource`: `name` 0x8, `slot` 0x28.
+
+`Shader`: `name` 0x8, `vars` 0x28, `resources` 0x40, `cBuffers` 0x58 (its
+own), `options` 0x70 (nothing read fills it), `isAlphaTested` 0x88, `ilType`
+0x8c (`ILType`: Default 0, Skinned 1, Particle 2, GUI2D 3), `guid` 0x90,
+`useNullPS` 0x94, static `guidCount`, `graphics` 0x98, `filename` 0xa0, `kid`
+0xc0.
+
+* ctor 0x140219de0: `kid = kglCreateShader(filename)`, `useNullPS` false,
+  `isAlphaTested = kglShaderGetParam(kid, 0) ≠ 0`, `ilType = param 1`,
+  `initShaderBinary`.
+* `initShaderBinary` 0x14021a490: `name = Path::getFileNameWithoutExtension
+  (filename)`, `guid = ++guidCount`, `reflectVars`.
+* **`reflectVars`** 0x14021a550: (1) each constant buffer the program
+  declares: `GraphicsManager::getCBuffer(name)`; when null, a new
+  `CBuffer(slot, size)` into `cBuffers`. (2) each variable: its buffer by the
+  buffer's name, else the own buffer whose slot is the variable's (else
+  null); a name already in `vars` is skipped; else `new ShaderVariable(name,
+  buffer, offset, size)`. (3) each texture: `ShaderResource(name, slot)`.
+* `apply` 0x14021a3b0: `kglSetShader(kid)`. `getVar(name)` 0x14021a3c0: the
+  first with that name, else null.
+* `~Shader` 0x140219ef0: the own CBuffers deleted, `kglDestroyShader(kid)`.
+
+### `ShaderManager` (0x28: `graphics` 0x8, `shaders` 0x10)
+
+`getShader(name)` 0x140227b40: `std::_Find_if` with a lambda (0x1402277e0)
+comparing `Shader::name`; when absent, and `system/shaders/win/<name>_ps.fxo`
+and `_vs.fxo` both exist (`Path::fileExists`), `new Shader(graphics,
+"system/shaders/win/<name>")` pushed; else `ERROR: Shader %S NOT FOUND,
+RETURNING NULL` and null. `cleanup` 0x140227ae0: each shader's deleting
+destructor.
+
+### `GraphicsManager` (0x4e0) — the part the 2D layer uses
+
+Fields: `videoSettings` 0x10 (`VideoSettings` 0x50: aaSamples 0x0, width 0x4,
+height 0x8, hWnd 0x10, isFullscreen 0x18, vSync 0x19, anisotropic 0x1c,
+aaQuality 0x20, shadowMapSize 0x24, fpsCapMS 0x28, dxgiModeIndex 0x30,
+worldDetail 0x34, ppHDREnabled 0x38, ppHeatShimmer 0x39, ppFXAA 0x3a,
+ppRaysOfGod 0x3b, ppQuality 0x3c, ppGlare 0x40, ppDof 0x44, tripleBuffer
+0x48, refresh 0x4c), `stats` 0x60, `lightingSettings` 0x74, `renderFlags`
+0x128 (`maxFrameLatency` 0x0, `mipLodBias` 0x4),
+`suspendViewportUpdateOnSetRenderTarget` 0x130, `gpuProfiler` 0x138,
+`pvsProcessor` 0x140, `currentCubeMap` 0x148, the resize events 0x150/0x168,
+`resourceStore` 0x180, **`state`** 0x188, `gl` 0x380, `customSunDirection`
+0x388, `errorStrings` 0x398, `glRenderers` 0x3b0, `multiSampleQuality` 0x3c8,
+`samplerStates` 0x3d0, **`sysBuffers`** 0x408, `cBuffersMap` 0x4a8,
+`shaderManager` 0x4b8.
+
+`RenderState` (0x1f8): `textures[32]` 0x0, `cullMode` 0x100, `blendMode`
+0x104, `depthState` 0x108, `material` 0x110, `projectionMatrix` 0x118,
+`viewMatrix` 0x158, `worldMatrix` 0x198, `shader` 0x1d8,
+`currentRenderTarget` 0x1e0, `currentDepth` 0x1e8, `overrideNoMS` 0x1f0.
+Enums: `CullMode` eCullFront 0, eCullBack, eCullNone, eCullBiased,
+eCullWireFrame, eCullFrontNoMS 5; `BlendMode` eOpaque, eAlphaBlend,
+eAlphaToCoverage; `DepthMode` eDepthNormal, eDepthNoWrite, eDepthOff,
+eDepthLessEqual; `SamplerState` eDefaultSampler, eLinearClamped.
+
+* **ctor** 0x140201620 (the part read): `anisotropic = 4`, `LightingSettings`
+  ctor, `mipLodBias = 0`, `initRenderFlags`, kglInit (and the safe mode,
+  docs/functions/acs.md), `initCBuffers`, `initSamplerStates`, then **`gl =
+  new GLRenderer(this, 32 (0x20), true)`**.
+* `initRenderFlags` 0x140202f60: `system/cfg/graphics.ini`, verbose:
+  `[DX11] MAXIMUM_FRAME_LATENCY` (getInt), `MIP_LOD_BIAS` (getFloat) — the
+  two lines in log.txt before the display modes.
+* **`initCBuffers`** 0x140202d20: cbCamera (slot 0, 0xe0), cbPerObject (1,
+  0x40), cbLighting (2, 0xa0), cbShadowMap (3, 0xd0), all `isSystem`.
+  cbLighting's defaults: 0x20 `lightingSettings.lightColor` (12 bytes; the
+  LightingSettings ctor is not read); 0x00 (1, −1, 0)/√2 (x = 1/sqrtf(2), y =
+  x·−1, z = x·0); 0x10 (0x3ecccccd ×3, 1); 0x40 (0x3e909091, 0x3edcdcdd,
+  0x3f34b4b5, 1); 0x30 (0x3f40c0c1, 0x3f48c8c9, 0x3f73f3f4, 1); 0x50 2.0;
+  0x80 0; 0x84 10000 (0x461c4000); 0x88 400 (0x43c80000); 0x8c 500
+  (0x43fa0000); 0x90 1.0. What the shaders call these fields is in their
+  RDEF (not tabulated here).
+* `initSamplerStates` 0x140203180: aniso = kglCreateSampler(0, 0,
+  anisotropic, mipLodBias); shadow (3, 1); point (2, 0); pointClamp (2, 1);
+  linearClamp (1, 1); linearShadow (1, 0); linearSimple (1, 0); then
+  `setSamplerState` 0x140204800: PS slots 0 aniso, 1 shadow, 2 point, 4
+  pointClamp, 3 linearShadow, 5 linearSimple. `overrideSamplerState`
+  0x140204410: slot 5 ← linearSimple (eDefaultSampler) or linearClamp
+  (eLinearClamped).
+* **`beginScene`** 0x140202580: GPU profiler frame; `kglSetDefaultState`;
+  state cull = none, depth = normal (kgl not called: kglSetDefaultState set
+  them); blend → opaque through kgl when not already; screen targets
+  (`kglGetScreenRenderTarget`, `…DepthTarget`) unless aaSamples ≠ 1 with HDR;
+  `setSamplerState`; `setViewport(0, 0, width, height)`; stats zeroed;
+  `updateLightingSetttings`. `endScene` 0x140202850: the `END_FRAME` query,
+  `kglSwapBuffers`, the profiler's end.
+* `setViewport(x, y, w, h)` 0x140204ff0: `kglSetViewport`; cbLighting 0x54 =
+  1/w, 0x58 = 1/h (0x3f800000 over the float); touch.
+  `setScreenRenderTargets` 0x140204880: screen colour, its depth (null when
+  aaSamples ≠ 1 with HDR), the viewport over the video size.
+  `setRenderTarget(rt)` 0x140204760: null → the screen's; else colour and
+  depth (`kglSetRenderTargets`) or the colour alone (`kglSetRenderTarget`);
+  the viewport over the target unless suspended. `clearRenderTarget`
+  0x140202640 = kglClearColor; `clearRenderTargetDepth` 0x140202650 =
+  kglClearDepth.
+* **`getCBuffer(name)`** 0x1402028f0: `cbCamera`, `cbLighting`,
+  `cbShadowMaps` (sic), `cbPerObject` → sysBuffers; else `cBuffersMap`'s; else
+  null. `commitShaderChanges` 0x1402026a0: commit cbCamera, cbLighting,
+  cbPerObject, cbShadowMap. `getShader` 0x140202c60 → the shader manager.
+  `setShader(s)` 0x140204a00: `apply` when ≠ state's.
+* **Matrices.** `setProjectionMatrix(m)` 0x140204660: cbCamera 0x40 = mᵀ;
+  state's. `setViewMatrix(m, camera)` 0x140204d00: state's; cbCamera 0x00 =
+  mᵀ; with a camera: 0xc0 its position (matrix M41..M43), 0xd0 nearPlane,
+  0xd4 farPlane, 0xd8 fov; then **0x80 = (XMMatrixInverse(view ·
+  projection))ᵀ** — `XMMatrixMultiply` with the view in XMM0–3 and the
+  projection through RDX (0x140204ef9), the inverse's rows stored as columns
+  (0x140204f2a..0x140204fce). `setWorldMatrix(m)` 0x1402050a0: state's;
+  cbPerObject 0x00 = mᵀ. The getters 0x140202c30, 0x140202cc0, 0x140202cf0.
+* **`setScreenSpaceMode`** 0x1402048e0: projection M11 = 2/W (0x40000000),
+  M22 = 2/−H, M33 = −0.5 (0xbf000000), M41 = W/−W, M42 = H/H, M43 = 0.5
+  (0x3f000000), M44 = 1, the rest 0; view and world identity. Callers:
+  `Game::onIdle` (before evOnPreGUI, GUI::render, renderHUD, evOnPostGui),
+  `ScreenCapturer::renderHUD`, the virtual mirror, the VR mirror textures.
+* `setTexture(slot, tex)` 0x140204c70: tex's kid null → unbind when the slot
+  holds one; else kglSetTexture when ≠ the slot's; the slot = kid.
+  `clearTextureSlot` 0x140202660.
+* `setBlendMode` 0x1402044e0, `setDepthMode` 0x140204580 (eDepthNormal → 0,
+  NoWrite → 1, Off → 2, LessEqual → 3), `setCullMode` 0x140204510 (front →
+  FrontNoMS under `overrideNoMS`): kgl's state only when it differs.
+  **`resetRenderStates`** 0x140204440: blend 0, cull 0 (front), depth 0 —
+  each through kgl; material, overrideNoMS, shader cleared; the 32 texture
+  slots forgotten (not unbound).
+* `createGLRenderer(n)` 0x140202710: `new GLRenderer(this, n, false)` into
+  `glRenderers`. `getGL` 0x1400244d0.
+
+### `GLRenderer` (0x110)
+
+| offset | type | field |
+|---|---|---|
+| 0x8 | vector<pair<int, void*>> | `buffers` (vertex count, kgl dynamic buffer) |
+| 0x20 | int | `currentIndex` |
+| 0x28 | GraphicsManager* | `graphics` |
+| 0x30 | eGLPrimitiveType | `primitive` (eLines 0, eLinesStrip 1, eTriangles 2, eQuads 3) |
+| 0x34 | vec4f | `color` |
+| 0x44 | bool | `useTexture` |
+| 0x48 | vec2f | `texCoord` |
+| 0x50 | Shader* | `shader` |
+| 0x58 | IndexBuffer* | `fullQuadIB` |
+| 0x60 | VertexBuffer<MeshVertex>* | `fullQuadVB` |
+| 0x68 | Shader* | `glShader` |
+| 0x70 | Shader* | `glShaderTex` |
+| 0x78 | uint | `tempCounter` |
+| 0x7c | MeshVertex[3] | `tempVertices` |
+| 0x100 | MeshVertex* | `tempBuffer` |
+| 0x108 | uint | `maxVertices` |
+
+`MeshVertex` (0x2c): pos 0x0, normal 0xc, texCoord 0x18, tangent 0x20.
+
+* **ctor** (graphics, maxVertices, fullQuad) 0x1401fdfe0: `tempBuffer =
+  new MeshVertex[maxVertices]` (zeroed); buffers of n = 6, then each next =
+  2·min(n, max), while n ≤ max (at least one), each
+  `kglCreateDynamicVertexBuffer(min(n, max)·44, 44, null)`; one more of
+  `max` when the last is smaller; primitive eTriangles; with `fullQuad`,
+  `initFullScreenQuad` (0x1401feb30, not read).
+* `begin(prim, shader)` 0x1401fe800: primitive, shader, currentIndex 0,
+  tempCounter 0, useTexture false. `color3f` 0x1401fe820 (alpha 1),
+  `color4f` 0x1401fe840 / 0x1401fe850, `texCoord2f` 0x1401ffbf0 (sets
+  `useTexture`).
+* **`vertex3f(x, y, z)`** 0x1401ffc20: at `maxVertices` prints `ERROR!
+  GLRenderer::vertex3f currentIndex> %u` and returns. eLines, eLinesStrip,
+  eTriangles: tempBuffer[i] = pos, normal = colour rgb, texCoord, tangent.x =
+  colour alpha (tangent.y, .z untouched). eQuads: the first three go to
+  `tempVertices` (same fields); the fourth writes tempVertices 0, 1, 2, 0, 2
+  (whole) and itself — six vertices — and resets tempCounter.
+* **`end`** 0x1401fe870: the first buffer with count ≥ currentIndex (none:
+  `ERROR: Could not find suitable buffer for %d vertices in %d buffers` and
+  `BUFFER: %d v` per buffer, then on with a null buffer);
+  `kglVertexBufferMap(buffer, tempBuffer, currentIndex·44)`;
+  `kglSetVertexBuffer`; the shader = begin's, else `GL` (untextured) or
+  `GLTextured` (useTexture), fetched once through `getShader`;
+  `setShader`, `commitShaderChanges`; then kgl's primitive eLines → 1,
+  eLinesStrip → 2, eTriangles / eQuads → 0, returning before the draw when
+  currentIndex < 1, 1, 3, 4; `kglDraw(currentIndex, 0)`;
+  `kglSetPrimitiveType(0)`.
+* `quad(x, y, w, h, textured, shader)` 0x1401ff420: eQuads, reset, corners
+  (x, y) (x, y+h) (x+w, y+h) (x+w, y) with texture (0,0) (0,1) (1,1) (1,0)
+  when textured; `end`. `quadCentred` 0x1401ff540: the same about a centre
+  (half sizes · 0x3f000000). `quadCentredRotated` 0x1401ff6b0: world =
+  createFromAxisAngle((0,0,1), angle) · translation(cx, cy) · the current
+  world (the decompiler's order of the two `XMMatrixMultiply`; operands not
+  confirmed in the disassembly), the quad at ±w/2, ±h/2, then the world put
+  back. `fullScreenQuad` 0x1401feaa0: the full-quad VB/IB,
+  `kglDrawIndexed(6, 0, 0)` (not ported).
+
+### Who draws the 2D layer, and with which states
+
+* `ksgui::GUI::render` 0x140254c10 (active, no render target) and
+  `doRender2D` 0x1402539d0: `resetRenderStates`, `setDepthMode(eDepthOff)`,
+  `setBlendMode(eAlphaBlend)`, each visible control's render, the taskbar,
+  the `GUI` profiler query.
+* `ksgui::Control::render` 0x140244b80 (on `controlGLR`): background —
+  begin(eQuads), backColor, (l,t) (l,b) (r,b) (r,t), end; backTexture —
+  `setTexture(0)`, backTextureColor, `quad(…, true)`; border —
+  begin(**eLinesStrip**), borderColor, (l,t) (l,b) (r,b) (r,t) (l,t), end;
+  the text (`Font::blitString`); the children.
+* `SplashScreen::renderHUD` 0x1401a0f90: `setScreenRenderTargets`, depth
+  off, `setTexture(0, …)`, alpha blend, then its quads.
+* **`StartingLights::renderLight`** 0x1401a3420: color3f, `setTexture(0,
+  texture)`, `begin(eQuads)`, `quad(x, y, w, h, true)` — which draws — then
+  **`end()` again**, which draws the same six vertices a second time
+  (currentIndex is still 6, useTexture still set): every light is blended
+  twice.
+
+### The port and what it measured (2026-11-21)
+
+`src/render` holds the five classes; `gfx::Screen2D` replays a frame's 2D
+draws through them on kgl (`GL`, `GLTextured` translated from the install's
+`.fxo`; `kglInit` with the swapchain's format). Strings stay SDL_ttf
+textures drawn as GLTextured quads (FW1FontWrapper is identified, not
+reversed). Not ported: `initFullScreenQuad`, the lighting settings, the GPU
+profiler, cameras in `setViewMatrix`, KunosSim's `RenderTarget`;
+`XMMatrixInverse` is a cofactor inverse (same matrix, not the same last
+bits).
+
+Against `captures/menu_orig/frame_027.png` (`tools/frame_diff.py
+--region`): the ESC menu's opaque buttons mean |d| ≤ 0.033/255; the edge line
+(`ESCMenu::render`, eLines at x = 100) now lands in **column 99 through the
+rasteriser itself** (Metal's line rule matches D3D11's here), so
+`Screen2D::line`'s x − 1 shift is gone; the race control panel's bars,
+icons and texts in place. The splash against `splash_orig/frame_017.png`:
+0.264 % of pixels > 8/255 (glyph edges, as before), the AC logo ≤ 1/255.

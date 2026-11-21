@@ -56,6 +56,12 @@ bool Device::pumpEvents() {
         case SDL_EVENT_MOUSE_MOTION:
             mouseDeltaX_ += event.motion.xrel;
             mouseDeltaY_ += event.motion.yrel;
+            mouseEvents_.push_back({MouseEvent::Kind::Move, event.motion.x, event.motion.y, 0});
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            mouseEvents_.push_back({event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? MouseEvent::Kind::Down : MouseEvent::Kind::Up,
+                                    event.button.x, event.button.y, event.button.button});
             break;
         case SDL_EVENT_KEY_DOWN:
             if (event.key.key == SDLK_ESCAPE) quit_ = true;
@@ -72,6 +78,21 @@ void Device::takeMouseDelta(float& dx, float& dy) {
     dy = mouseDeltaY_;
     mouseDeltaX_ = 0.0f;
     mouseDeltaY_ = 0.0f;
+}
+
+std::vector<Device::MouseEvent> Device::takeMouseEvents() {
+    std::vector<MouseEvent> events;
+    events.swap(mouseEvents_);
+    return events;
+}
+
+bool Device::cursorVisible() const {
+    return SDL_CursorVisible() && (window_ == nullptr || !SDL_GetWindowRelativeMouseMode(window_));
+}
+
+void Device::windowSize(int& width, int& height) const {
+    width = height = 0;
+    if (window_ != nullptr) SDL_GetWindowSize(window_, &width, &height);
 }
 
 bool Device::isKeyDown(SDL_Scancode code) const {

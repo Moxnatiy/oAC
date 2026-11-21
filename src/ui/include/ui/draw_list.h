@@ -30,15 +30,21 @@ struct Font {
 };
 
 struct DrawCmd {
-    enum class Kind { Quad, Line, Text } kind = Kind::Quad;
+    // Quad: GLRenderer::quad or begin(eQuads) and its four corners. Line:
+    // begin(eLines) and two vertices. LineStrip: begin(eLinesStrip) and
+    // `strip`'s vertices. Text: Font::blitString.
+    enum class Kind { Quad, Line, LineStrip, Text } kind = Kind::Quad;
     Color color;
     // Quad: x0, y0 the top-left, x1, y1 the bottom-right; texture −1 =
     // untextured. Line: from (x0, y0) to (x1, y1).
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    // LineStrip: the vertices as x, y pairs.
+    std::vector<float> strip;
     int texture = -1;
-    // Quad: GLRenderer::quadCentredRotated's angle in radians about the
-    // quad's centre (that function's body is not read; the gfx side does
-    // not rotate yet).
+    // Quad: GLRenderer::quadCentredRotated's angle (0x1401ff6b0) in radians
+    // about the quad's centre — a corner (dx, dy) goes to (dx cos − dy sin,
+    // dx sin + dy cos): mat44f::createFromAxisAngle (0x1400571a0) about z,
+    // row vectors.
     float angle = 0.0f;
     // Text at (x0, y0): the string (UTF-8), the font, its pixel size
     // (Font size · scale), the alignment.

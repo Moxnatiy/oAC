@@ -1,14 +1,19 @@
 #pragma once
 
-// Screen-space drawing: coloured and textured quads, and strings, in a
-// virtual screen of the caller's size (the original's video settings width
-// × height) stretched over the swapchain. What the original does with them
-// is GLRenderer::quad / Font::blitString (KunosSim; FW1FontWrapper over
-// DirectWrite for the text) — their shaders and blend state are not read:
-// this modulates the texture by the colour and blends straight alpha
-// (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), which is not measured against a capture.
+// The screen-space layer of a frame, drawn as the original draws it:
+// through KunosSim's GraphicsManager and GLRenderer (src/render) on kgl,
+// with the original's GL / GLTextured programs and its blend, depth and
+// cull states. A frame's draws are recorded, then end() replays them in
+// Game::onIdle's order: beginScene, setScreenSpaceMode, then GUI::render's
+// states (resetRenderStates, depth off, alpha blend) and the draws.
+//
+// Strings: Font::blitString draws through FW1FontWrapper over DirectWrite
+// (identified, not reversed); here each string is rasterised by SDL_ttf
+// into a texture and drawn as a textured GLRenderer quad — the glyphs'
+// rasterisation and FW1's own pipeline are not the original's.
 
 #include "gfx/device.h"
+#include "render/graphics_manager.h"
 
 #include <filesystem>
 #include <map>
@@ -23,41 +28,51 @@ enum class Align { Left, Center, Right };
 class Screen2D {
 public:
     ~Screen2D();
-    // `fontFile`: a TrueType file for the text (face 0); empty = no text
-    // drawn with face 0.
-    bool init(Device& device, const std::filesystem::path& fontFile, std::string* error);
+    // kglInit on the device (the swapchain's format, the video settings'
+    // antialiasing samples), then GraphicsManager over `root` (the install:
+    // system/shaders/win). `fontFile`: a TrueType file for the text (face
+    // 0); empty = no text drawn with face 0.
+    bool init(Device& device, const std::filesystem::path& root, const render::VideoSettings& video,
+              const render::RendererFlags& flags, const std::filesystem::path& fontFile, std::string* error);
     // Another TrueType file; its face index for text(), −1 when empty.
     int addFont(const std::filesystem::path& fontFile);
 
-    // A PNG as a texture (SDL_LoadPNG); -1 when it cannot be read. Its size in pixels.
+    // An image file as a kgl texture (kglCreateTextureFromFile: what
+    // ResourceStore loads a GUI texture with); −1 when it cannot be read.
+    // Its size in pixels.
     int loadPng(const std::filesystem::path& file, int& width, int& height);
 
-    // The frame: draws are recorded, then end() renders them in order over
-    // what the frame already holds (clear = false) or over black.
-    void begin(float screenWidth, float screenHeight);
-    void quad(float x, float y, float w, float h, int texture, float r, float g, float b, float a);
-    // A horizontal or vertical line (GLRenderer eLines) as a 1-pixel quad
-    // from (x0, y0) to (x1, y1). A vertical line on the pixel edge x lands in
-    // the pixel column to its LEFT (x − 1): measured on the original's ESC
-    // menu edge line at x = 100, drawn in column 99
-    // (docs/research/01-running-the-original.md, captures/menu_orig). A
-    // horizontal line takes the row below it — not measured.
+    void begin();
+    // GLRenderer::quad (0x1401ff420) in the colour; a texture through
+    // GraphicsManager::setTexture at slot 0 and the textured quad. `angle`
+    // ≠ 0: GLRenderer::quadCentredRotated (0x1401ff6b0) about the centre.
+    void quad(float x, float y, float w, float h, int texture, float r, float g, float b, float a, float angle = 0.0f);
+    // GLRenderer begin(eLines), two vertices, end.
     void line(float x0, float y0, float x1, float y1, float r, float g, float b, float a);
+    // GLRenderer begin(eLinesStrip), the points (x, y pairs), end.
+    void lineStrip(const std::vector<float>& points, float r, float g, float b, float a);
     // `size` in pixels of the virtual screen (the em size). (x, y) is the
     // top of the line at the alignment point; `face` from init (0) or
     // addFont.
     void text(const std::string& utf8, float x, float y, float size, Align align, float r, float g, float b, float a, int face = 0);
+    // The recorded draws onto the frame's swapchain, over what it holds
+    // (clear = false) or over black.
     void end(const Frame& frame, bool clear);
+
+    render::GraphicsManager* graphics() { return graphics_.get(); }
 
 private:
     struct Texture {
-        SDL_GPUTexture* texture = nullptr;
+        kgl::KGLTexture* texture = nullptr;
         int width = 0, height = 0;
     };
     struct Draw {
-        float x0, y0, x1, y1;
-        float r, g, b, a;
-        SDL_GPUTexture* texture; // nullptr = untextured
+        enum class Kind { Quad, Line, LineStrip } kind = Kind::Quad;
+        float x0 = 0, y0 = 0, x1 = 0, y1 = 0; // Quad: the corners; Line: the ends
+        float r = 0, g = 0, b = 0, a = 0;
+        kgl::KGLTexture* texture = nullptr;   // nullptr = untextured
+        float angle = 0.0f;                   // radians about the centre
+        std::vector<float> points;            // LineStrip
     };
     struct TextKey {
         std::string text;
@@ -73,20 +88,16 @@ private:
         int lastFrame = 0;
     };
 
-    SDL_GPUTexture* upload(const void* rgba, int width, int height);
     void* fontFor(int face, float size);
 
-    SDL_GPUDevice* gpu_ = nullptr;
-    SDL_GPUGraphicsPipeline* pipeline_ = nullptr;
-    SDL_GPUSampler* sampler_ = nullptr;
-    SDL_GPUTexture* white_ = nullptr;
+    std::unique_ptr<render::GraphicsManager> graphics_;
+    bool kglReady_ = false;
     std::vector<Texture> textures_;
     std::vector<std::filesystem::path> fontFiles_; // by face
     std::vector<float> winAscentEm_;               // by face: OS/2 usWinAscent / unitsPerEm
     std::map<std::pair<int, int>, void*> fonts_;   // (face, size · 100) → TTF_Font*
     std::map<TextKey, CachedText> textCache_;
     int frameNumber_ = 0;
-    float screenWidth_ = 1, screenHeight_ = 1;
     std::vector<Draw> draws_;
 };
 
