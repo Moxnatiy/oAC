@@ -184,6 +184,17 @@ private:
     bool setAlphaOutputParameters(std::int32_t mode, float value);
     bool setMultisampleMode(std::int32_t mode);
     void initializeMatrix(std::int32_t i);
+    // UpdateParameters (0x1403b9d70) and its parts (post_effect_update.cpp);
+    // false on a path not ported (`notPorted()`).
+    bool updateParameters();
+    void updateChangeFormat();
+    bool updateDofOptical();
+    void updateDofFactorStore();
+    bool updateBase();
+    bool updateTonemapDestination();
+    // The render buffer's texture at the index in the image's `indexOffset`
+    // (−1 the current one); null past the count.
+    const RenderTexture* renderBufferTexture(std::size_t indexOffset) const;
     // RegisterDeviceTexture (0x1403afd00): the view's IGPUTexture (+0xb0,
     // made through IGPUDevice::CreateTexture vtable +0x1e0 with (w, h, 0,
     // 0, format)) and its CRenderTexture (+0xc0, InitializeDeviceTexture),

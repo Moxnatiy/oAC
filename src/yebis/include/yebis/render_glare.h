@@ -144,6 +144,29 @@ private:
         float f230 = 1.0f, f198 = 1.0f;
         std::uint32_t u240 = 0;
     } state_;
+
+public:
+    // What CPostEffect::UpdateParameters sets on the glare.
+    struct Frame {
+        float fov = 0.0f;        // +0x124: atanf(+0x128)·2
+        float tanHalfFov = 0.0f; // +0x128
+        float offX = 0.0f;       // +0x12c
+        float offY = 0.0f;       // +0x130
+    };
+    // SetPerspectiveByFrustum (0x14041d360): a tangent ≤ 0 becomes
+    // tanf(0.392699093 (0x3ec90fdb)).
+    void setPerspectiveByFrustum(float tanHalfFov, float offX, float offY);
+    // SetLightShaftEnable(false) (0x14041ca60): +0x1b0 = 0. (Enabling
+    // needs +0xf4 and is refused by the caller.)
+    void disableLightShaft() { state_.b1b0 = false; }
+    // +0x150, the vignetting on (CPostEffect::UpdateParameters).
+    void setVignettingOn(bool on) { state_.b150 = on; }
+    const Frame& frame() const { return frame_; }
+    bool vignettingOn() const { return state_.b150; }
+    bool lightShaft() const { return state_.b1b0; }
+
+private:
+    Frame frame_;
 };
 
 // PPFX::GPUFillTexture_RadiusFade (0x1403de070): for the texel centre `p`

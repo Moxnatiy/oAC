@@ -931,8 +931,9 @@ colour/alpha work, glare, depth of field, +0x140..+0x180, feedback, per
 view the luminance then the depth query), `CTextureUtil::
 InitializeDeviceSharedTexturePool` (0x1403e5920 → WithCheck 0x1403e57c0:
 the shared pool's InitializeDevice), +0x21610 = 1; the parameter defaults
-(0x1403bfaa0..0x1403c06a4: render-scene parameters, matrices,
-`UpdateParameters` — no device calls; not ported); then the clears:
+(0x1403bfaa0..0x1403c06a4: render-scene parameters, matrices) and
+`UpdateParameters` (called at 0x1403c06a4) — no device calls, ported (see
+"CPostEffect's bytes and UpdateParameters"); then the clears:
 `CTextureUtil::ClearAllGPUResources` (its pool), the render buffer's
 `CRenderTextureArray::ClearAllGPUResources(null, 1.0 (0x1414196f0), 0)`,
 `CRenderGlare::ClearAllGPUResources`, the depth of field's (with +0x128),
@@ -1076,8 +1077,10 @@ CreateDeviceResources` → `CRenderTexturePool::InitializeDevice` (454×295).
 * The port beyond Initialize (line 2475): the frame — the parameter
   setters, `BeginPostEffectScene`, `EndPostEffectScene` and the passes
   (CTinyEffect, TEXSHADERSET, the constant buffers); inside Initialize, the
-  parameter defaults (0x1403bfaa0..0x1403c06a4) and the luminance history
-  values; `CRenderGlare`'s and `CDepthOfField`'s passes (and
+  luminance history values; in `UpdateParameters`, the refused branches
+  (falloffs, light shaft, motion blur, heat shimmer, vignetting modes,
+  optical vignetting, a tonemap destination); the depth of field's object
+  outside the optical fields is not compared with the original's yet; `CRenderGlare`'s and `CDepthOfField`'s passes (and
   `UpdateApertureFilterLevelParams`); the composite scatter (shape 5); `CTextureUtil::CreateSystemObjects` (the
   16×16 render texture's param is the measured one). Inside the ported
   part, the paths the case does not take are refused, not guessed

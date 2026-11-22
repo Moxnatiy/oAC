@@ -384,5 +384,25 @@ int main() {
         for (const auto& l : r.lines()) staging |= l.find(" 1x1 ") != std::string::npos && l.find("usage=3") != std::string::npos;
         CHECK(staging);
     }
+    // The depth of field's optics: an f-number without a stop unit or a
+    // limit stays as given, the diameter is the focal length over it; no
+    // focus distance is not usable and leaves the factor transform {1, 0,
+    // 1, 0}; the bokeh aberration is clamped to ±2^−23.
+    {
+        DepthOfField dof;
+        dof.setMaximumApertureAdaptive(0.0f, 0.75f, 0.785398185f);
+        dof.setApertureStopUnit(0.0f);
+        CHECK(dof.setDepthOfFieldParameters(1.0f, 1000.0f, 0.5f, 0.0f, 0.0f, 10.0f, 0.036f, 2.8f, 0, 0.0f, 0.0f,
+                                            0.0f, 0.0f, 0.0f) == 0);
+        const Bytes<0x478>& o = dof.params();
+        CHECK(o.u8(0x164) == 1 && o.f32(0x18c) == 2.8f && o.f32(0x184) == o.f32(0x180) / 2.8f);
+        CHECK(o.f32(0x3b0) == 0.0f && o.f32(0x198) == 2.8f);
+        CHECK(dof.setDepthOfFieldParameters(1.0f, 1000.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.036f, 2.8f, 0, 0.0f, 0.0f,
+                                            0.0f, 0.0f, 0.0f) == 1);
+        CHECK(o.u8(0x164) == 0 && o.f32(0x1b4) == 1.0f && o.f32(0x1b8) == 0.0f && o.f32(0x1bc) == 1.0f &&
+              o.f32(0x1c0) == 0.0f);
+        dof.setScatterIndirectBokehAberrationType(4, -1e-9f, 0.5f, 1.0f, 1.0f);
+        CHECK(o.i32(0x284) == 4 && o.f32(0x288) == -1.1920929e-07f && o.f32(0x28c) == 0.5f);
+    }
     return CHECK_RESULT();
 }

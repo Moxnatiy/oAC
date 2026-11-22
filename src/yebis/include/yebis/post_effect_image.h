@@ -28,6 +28,8 @@ public:
     std::uint32_t u32(std::size_t off) const { return get<std::uint32_t>(off); }
     std::int32_t i32(std::size_t off) const { return get<std::int32_t>(off); }
     std::uint8_t u8(std::size_t off) const { return b_[off]; }
+    std::uint16_t u16(std::size_t off) const { return get<std::uint16_t>(off); }
+    std::uint64_t u64(std::size_t off) const { return get<std::uint64_t>(off); }
     void f32(std::size_t off, float v) { set(off, v); }
     void u32(std::size_t off, std::uint32_t v) { set(off, v); }
     void i32(std::size_t off, std::int32_t v) { set(off, v); }

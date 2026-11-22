@@ -7,6 +7,7 @@
 // for every aperture shape but the composite scatter (shape 5).
 
 #include "yebis/gpu_device.h"
+#include "yebis/post_effect_image.h"
 #include "yebis/render_texture.h"
 #include "yebis/texture_pool.h"
 
@@ -88,6 +89,20 @@ public:
     // ClearAllGPUResources (0x14042b930).
     bool clearAllGPUResources(const float* colour);
 
+    // The optical parameters (depth_of_field_optics.cpp), on the object's
+    // bytes (+0x164..+0x3c0; the fields named by offset).
+    void setScatterIndirectBokehAberrationType(std::int32_t type, float a, float b, float c, float d);
+    void setMaximumApertureAdaptive(float a, float b, float c);
+    void setApertureStopUnit(float v) { params_.f32(0x388, v); }
+    std::int32_t setDepthOfFieldParameters(float nearZ, float farZ, float tanHalfFov, float offX, float offY,
+                                           float focal, float diameter, float aperture, std::int32_t apertureParam,
+                                           float a10, float a11, float a12, float a13, float a14);
+    float getAiryDiscDiameterToScreenRatio(float a, float b) const;
+    // SetDepthOfFieldFactorStore with an explicit store (0x14042bd90).
+    void setFactorStore(std::int32_t v) { setDepthOfFieldFactorStore(v); }
+    Bytes<0x478>& params() { return params_; }
+    const Bytes<0x478>& params() const { return params_; }
+
     const DofParam& param() const { return p_; }
     const std::vector<DofLevel>& levels() const { return levels_; }
     std::int32_t reduceLevels() const { return reduceLevels_; }
@@ -125,6 +140,11 @@ private:
     std::uint32_t activeEdge_ = 0;                     // +0x140
     std::vector<std::unique_ptr<RenderTexture>> members_;
     std::string notPorted_;
+    Bytes<0x478> params_; // the optical parameters by offset
+    std::int32_t calculateOpticalParameters(float fov, float focal, float diameter, float aperture,
+                                            std::int32_t apertureParam, float a6, float a7, float a8, float a9,
+                                            float a10);
+    float calculateMaximumAperture(float fov, float focal, float diameter) const;
 };
 
 // The aperture-filter level combinations CreateApertureFilterLevelParams

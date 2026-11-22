@@ -468,11 +468,27 @@ void PostEffect::applyParameterDefaults() {
     m.u32(0x74, 0);
     m.u64(0x78, 2);
     m.u32(0x80, 0);
-    // The depth of field's own (+0x229, +0x280, +0x3b8, +0x3b4,
-    // SetScatterIndirectBokehAberrationType(APOCHROMATIC 4, 1, 0.5, 1, 1),
-    // +0x3c0, SetMaximumApertureAdaptive's, SetApertureStopUnit's) — the
-    // object's bytes: not ported; here only +0x6c9.
+    // The depth of field's own, when there is one (m_pDepthOfField, +0x110).
+    if (d_.dof128) {
+        Bytes<0x478>& o = dof_.params();
+        o.u8(0x229, 1);
+        o.u32(0x280, 1);
+        o.f32(0x3b8, 0.5f);
+        o.f32(0x3b4, 0.0f);
+        dof_.setScatterIndirectBokehAberrationType(4 /* PFXBOKEHABE_APOCHROMATIC */, 1.0f, 0.5f, 1.0f, 1.0f);
+        // SetApertureBokehAnamorphicFocusEnable(false) (0x1403c3430): only
+        // with the composite scatter (the object's +0x129).
+        if (dof_.param().compositeScatter) o.u8(0x3bc, 0);
+        o.f32(0x3c0, 1.0f);
+    }
+    // SetMaximumApertureAdaptive(0, 0.75 (0x3f400000), 0.785398185
+    // (0x3f490fdb)) (0x1403c31f0) and SetApertureStopUnit(0) (0x1403c3160):
+    // each sets +0x6c9.
     m.u8(0x6c9, 1);
+    if (d_.dof128) dof_.setMaximumApertureAdaptive(0.0f, B(0x3f400000), B(0x3f490fdb));
+    m.u8(0x6c9, 1);
+    if (d_.dof128) dof_.setApertureStopUnit(0.0f);
+    m.u64(0xf8, 0);
     setRenderSceneParameters(0.0f, 0.0f, 0.0f, B(0x3c888889), 1.0f);
     setRenderScenePreviousPerspective(0.0f, 0.0f, 0.0f);
     for (std::size_t b : {std::size_t{0x55c}, std::size_t{0x5dc}})

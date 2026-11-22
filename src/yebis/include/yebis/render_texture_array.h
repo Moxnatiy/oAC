@@ -41,6 +41,7 @@ public:
 
     int count() const { return static_cast<int>(textures_.size()); }
     RenderTexture& texture(int i) { return *textures_[static_cast<std::size_t>(i)]; }
+    const RenderTexture& texture(int i) const { return *textures_[static_cast<std::size_t>(i)]; }
     GPUSurface* depthSurface() const { return depthSurface_[0]; }
 
 private:

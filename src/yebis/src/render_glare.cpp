@@ -343,4 +343,13 @@ bool RenderGlare::createDeviceResources(GPUDevice& device) {
     return true;
 }
 
+void RenderGlare::setPerspectiveByFrustum(float tanHalfFov, float offX, float offY) {
+    // tanf(0.392699093 (0x3ec90fdb)) for a tangent ≤ 0 (0x14041d360).
+    if (tanHalfFov <= 0.0f) tanHalfFov = crt::tanf(0.392699093f);
+    frame_.tanHalfFov = tanHalfFov;
+    frame_.offX = offX;
+    frame_.offY = offY;
+    frame_.fov = crt::atanf(tanHalfFov) * kTwo;
+}
+
 } // namespace oac::yebis

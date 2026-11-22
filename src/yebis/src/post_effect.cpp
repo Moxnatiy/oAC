@@ -337,6 +337,9 @@ bool PostEffect::initialize(const PfxInitParam& init, int glareQuality, int dofQ
     device_.setDepthStencilSurface(device_.depthStencil());
     writeInitializeImage();
     applyParameterDefaults();
+    // UpdateParameters (0x1403c06a4, between the defaults and the clears;
+    // no device calls, so its place among ours does not show in the log).
+    if (!updateParameters()) return false;
     initialized_ = true;
     return true;
 }
