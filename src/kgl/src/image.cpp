@@ -71,6 +71,7 @@ std::optional<Image> decodeDds(const std::uint8_t* d, std::size_t size, std::str
     std::size_t at = 128;
     bool swapRB = false;
     bool expandRGB = false;
+    bool masked = false;
     if ((pfFlags & 4) != 0) { // DDPF_FOURCC
         switch (fourCC) {
         case 0x31545844: img.format = SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM; break; // DXT1
@@ -106,54 +107,80 @@ std::optional<Image> decodeDds(const std::uint8_t* d, std::size_t size, std::str
         default:
             return fail("DDS fourCC not handled");
         }
-    } else if (bits == 32) {
-        // A8R8G8B8 (masks 0xff0000 red) or A8B8G8R8 / X variants.
-        img.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-        swapRB = rMask == 0x00ff0000u;
-        if (aMask == 0) expandRGB = false;
-        (void)gMask;
-        (void)bMask;
-    } else if (bits == 24) {
-        img.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-        expandRGB = true;
-        swapRB = rMask == 0x00ff0000u;
-    } else if (bits == 8 && (pfFlags & 0x20000) != 0) { // luminance
-        img.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
-    } else if (bits == 8 && (pfFlags & 2) != 0) {       // alpha only
+    } else if (bits == 8 && (pfFlags & 2) != 0 && (pfFlags & 0x20040) == 0) { // alpha only (none in the install)
         img.format = SDL_GPU_TEXTUREFORMAT_A8_UNORM;
+    } else if ((pfFlags & 0x20060) != 0 && (bits == 8 || bits == 16 || bits == 24 || bits == 32)) {
+        // Every other uncompressed format d3dx11_43 turns into R8G8B8A8_UNORM
+        // (measured: tools/d3dx_probe, docs/functions/kgl.md "Textures as
+        // D3DX makes them"): RGB (0x40) by the masks, luminance (0x20000)
+        // into R, G and B, an 8-bit palette (0x20), alpha by its mask when
+        // DDPF_ALPHAPIXELS (1), else 255.
+        img.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        masked = true;
     } else {
         return fail("DDS pixel format not handled");
     }
+    (void)swapRB;
+    (void)expandRGB;
     img.cube = (caps2 & 0x200) != 0;
     img.levelCount = mipCount;
+    // An 8-bit palette: 256 PALETTEENTRY {r, g, b, flags} after the header.
+    const std::uint8_t* palette = nullptr;
+    if (masked && (pfFlags & 0x20) != 0) {
+        if (at + 1024 > size) return fail("DDS palette missing");
+        palette = d + at;
+        at += 1024;
+    }
+    // A channel of `mask` widened to 8 bits by bit replication.
+    auto channel = [](std::uint32_t px, std::uint32_t mask) -> std::uint8_t {
+        if (mask == 0) return 0;
+        int shift = 0;
+        while (((mask >> shift) & 1u) == 0) ++shift;
+        const std::uint32_t m = mask >> shift;
+        int n = 0;
+        while (((m >> n) & 1u) != 0) ++n;
+        std::uint32_t v = (px >> shift) & m;
+        if (n >= 8) return static_cast<std::uint8_t>(v >> (n - 8));
+        // Through a float: v / max, then · 255 rounded half up.
+        const float f = static_cast<float>(v) / static_cast<float>(m);
+        return static_cast<std::uint8_t>(f * 255.0f + 0.5f);
+    };
+    const std::uint32_t pixelBytes = bits / 8;
     const int faces = img.cube ? 6 : 1;
     for (int f = 0; f < faces; ++f) {
         std::uint32_t w = img.width, h = img.height;
         for (std::uint32_t l = 0; l < mipCount; ++l) {
-            const std::uint32_t srcPixel = expandRGB ? 3u : 0u;
             std::size_t bytes;
-            if (srcPixel != 0) bytes = static_cast<std::size_t>(w) * h * 3;
+            if (masked) bytes = static_cast<std::size_t>(w) * h * pixelBytes;
             else bytes = levelBytes(img.format, w, h);
             if (at + bytes > size) return fail("DDS shorter than its levels");
             std::vector<std::uint8_t> level;
-            if (expandRGB) {
+            if (masked) {
                 level.resize(static_cast<std::size_t>(w) * h * 4);
                 for (std::size_t i = 0; i < static_cast<std::size_t>(w) * h; ++i) {
-                    const std::uint8_t* s = d + at + i * 3;
+                    const std::uint8_t* s = d + at + i * pixelBytes;
+                    std::uint32_t px = 0;
+                    for (std::uint32_t k = 0; k < pixelBytes; ++k) px |= static_cast<std::uint32_t>(s[k]) << (8 * k);
                     std::uint8_t* t = &level[i * 4];
-                    t[0] = s[swapRB ? 2 : 0];
-                    t[1] = s[1];
-                    t[2] = s[swapRB ? 0 : 2];
-                    t[3] = 255;
+                    if (palette != nullptr) {
+                        const std::uint8_t* e = palette + (px & 0xffu) * 4;
+                        t[0] = e[0];
+                        t[1] = e[1];
+                        t[2] = e[2];
+                        t[3] = 255;
+                        continue;
+                    }
+                    if ((pfFlags & 0x20000) != 0) {
+                        t[0] = t[1] = t[2] = channel(px, rMask);
+                    } else {
+                        t[0] = channel(px, rMask);
+                        t[1] = channel(px, gMask);
+                        t[2] = channel(px, bMask);
+                    }
+                    t[3] = (pfFlags & 1) != 0 ? channel(px, aMask) : 255;
                 }
             } else {
                 level.assign(d + at, d + at + bytes);
-                if (swapRB) {
-                    for (std::size_t i = 0; i + 3 < level.size(); i += 4) std::swap(level[i], level[i + 2]);
-                }
-                if (img.format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM && bits == 32 && aMask == 0) {
-                    for (std::size_t i = 3; i < level.size(); i += 4) level[i] = 255;
-                }
             }
             img.levels.push_back(std::move(level));
             at += bytes;
