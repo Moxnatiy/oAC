@@ -1,6 +1,7 @@
 #include "render/graphics_manager.h"
 
 #include "render/gl_renderer.h"
+#include "render/pvs_processor.h"
 
 #include <cmath>
 
@@ -55,6 +56,9 @@ core::mat44f inverse(const core::mat44f& m) {
 
 GraphicsManager::GraphicsManager(const VideoSettings& video, const RendererFlags& flags, std::filesystem::path root)
     : videoSettings(video), renderFlags(flags), shaderManager(this, root) {
+    // pvsProcessor = new PvsProcessor (operator new(0x9f030)), cube map
+    // null — before the event lists, in the ctor (0x140201620).
+    pvsProcessor = std::make_unique<PvsProcessor>();
     initCBuffers();
     initSamplerStates();
     // resourceStore = new ResourceStore(this) (operator new(0x20)), after

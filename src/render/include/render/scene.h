@@ -157,6 +157,7 @@ public:
     // `world`: the world matrix in force (Node::render set it).
     bool isVisible(const Renderable& mesh, const core::mat44f& world) const;
     RenderPassID passID() const { return pass_; }
+    int maxLayer() const { return layer_; } // IMeshRenderFilter::maxLayer (+0xc)
 
 private:
     const CameraLod* camera_;

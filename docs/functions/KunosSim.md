@@ -681,6 +681,70 @@ Node, Mesh, Material, SkinnedMesh, Model, BoundingFrustum, PvsProcessor).
    no-write, `PvsProcessor` around the root's render again, depth normal;
    profiler `TRANS_PASS`.
 
+Read whole 2026-11-23 (`ghidra_projects/decomp/renderpass.c`, `.asm`):
+the filters' layer is `(int)camera->maxLayer` (float +0x1ac, CVTTSS2SI at
+0x14020cf9d); the render target is the camera's (+0x190), set only when
+not null; the sky step runs only with `skyBox` (+0x98) and sets the world
+matrix to the identity (rows 0x1404ae810, 0x1404ae820, 0x1404ae830,
+0x1404af0a0); the PvsProcessor is `graphics->pvsProcessor` (+0x140), the
+cube map `graphics->currentCubeMap` (+0x148); **the transparent pass
+reuses the opaque pass's `MaterialFilter`** (its last material kept);
+`renderAxis(mode == 1)` when `axisRenderingMode` (+0x7c) ≠ 0.
+`clearBuffers` (0x14020ee60): `eColor` → colour, `eDepth` → depth,
+`eColorAndDepth` → both, `eDontClear` → nothing. Ported as
+`render::renderPass` (`render/camera_pass.h`; the sky and the shadow maps
+are the caller's, neither ported); `scene_probe` draws through it — its
+frame byte for byte the one drawn before by hand.
+
+### `PvsProcessor` (acs.pdb 0x9f030) — read 2026-11-23
+
+`rc` 0x0, `renderMode` 0x8 (`Classic` 0, `Default` 1, `Shadows` 2),
+`shadowMaps` 0x10, `cubeMap` 0x18, `meshCount` 0x20, then arrays of 4096:
+`meshPtrs` 0x28, `flags` (u16) 0x8028, `layers` 0xa028, `bounds` 0xe028,
+`lodIns` 0x1e028, `lodOuts` 0x22028, `inPvs` 0x26028, `drawCalls`
+(`DrawCall` 0x78: shader, material, blend, cull, depth, vb, ib,
+indexCount, hasMatrix, worldMatrix) 0x27028, `drawCallCount` 0x9f028.
+Made by `GraphicsManager`'s ctor (`operator new(0x9f030)`). Decompilation
+`ghidra_projects/decomp/pvs.c`.
+
+**Nothing in 1.16.4 feeds it.** `submitMesh` is in the type but has no
+symbol, and no instruction anywhere writes `meshPtrs`, `flags` or `inPvs`
+other than the processor's own stages (FindOperand over the binary for
+`0x8028]`, `0x26028]`, `*0x8 + 0x28]`: only `doExclusion`,
+`doDistanceAndLod`, `doFrustumCulling`, `doRenderClassic`,
+`prepareDrawCallsDefault`). `begin` zeroes `meshCount`, so `end` works on
+nothing: every pass draws through `Node::render` / `Mesh::render` and
+`CameraMeshFilter`. The rest, for completeness:
+
+* `begin(rc, mode, shadowMaps, cubeMap)` 0x14022a8c0; `end` 0x14022b120:
+  `doExclusion`, `doDistanceAndLod`, `doFrustumCulling`; `Default` →
+  `prepareDrawCallsDefault` + `doRenderCalls`; `Classic`, `Shadows` →
+  `doRenderClassic`.
+* `doExclusion` 0x14022aae0: `inPvs` = layer ≤ `meshFilter->maxLayer`
+  (+0xc), Shadowgen only with flag 0x2, flag 0x4 only in passes 1–2, no
+  0x4 not in Transparent, flag 0x8 unless Shadowgen — the flags read as
+  cast shadows / transparent / visible.
+* `doDistanceAndLod` 0x14022a970: flag 0x10 skips it (and the frustum);
+  `f = fov·0.0125` clamped (a NaN → 1, unlike `isVisible`), **no
+  lodMultiplier**; the stored centre; out below lodIN² or above
+  max(lodOUT, radius)².
+* `doFrustumCulling` 0x14022abc0: `inPvs = camera->frustum.intersect(the
+  stored sphere)`.
+* `doRenderClassic` 0x14022afe0: material filter; with a parent, world =
+  parent's `matrixWS`; VB, IB, commit, draw.
+* `prepareDrawCallsDefault` 0x14022b1c0: a call per mesh in; cull = the
+  material's, or 1 when `overrideNoMS` and the material's is 0; the
+  parent's `matrixWS` transposed.
+* `compareDrawCalls` 0x14022a8e0: shader, material, blend, cull, depth,
+  vb, ib, then matrix-less first. `doRenderCalls` 0x14022ac80: sort;
+  cbCamera, cbLighting, cbShadowMap touched and committed; shadow maps at
+  slots 6..; cube map at 10; per call only what changed (shader; the
+  material's textures except over those slots, and its CBuffers; blend,
+  cull, depth; vb, ib); a matrix into cbPerObject; `kglDrawIndexed`.
+
+Ported whole as `render/pvs_processor.h` (`submit` standing in for the
+absent `submitMesh`); `doDistanceAndLod` from the decompilation only.
+
 `CameraShadowMapped::render` (0x14020cec0) is shadow pass, screen targets,
 main pass. `shadowMapPass` (0x14020d6a0): depth and blend modes, a
 `MaterialFilterSM`, the root rendered through `PvsProcessor` into each

@@ -24,6 +24,7 @@
 namespace oac::render {
 
 class GLRenderer;
+class PvsProcessor;
 
 // acs.pdb's enums.
 enum CullMode { eCullFront = 0, eCullBack = 1, eCullNone = 2, eCullBiased = 3, eCullWireFrame = 4, eCullFrontNoMS = 5 };
@@ -172,6 +173,8 @@ public:
     VideoSettings videoSettings;                        // 0x10
     RendererFlags renderFlags;                          // 0x128
     bool suspendViewportUpdateOnSetRenderTarget = false; // 0x130: not used yet
+    std::unique_ptr<PvsProcessor> pvsProcessor;         // 0x140: new PvsProcessor (0x9f030) in the ctor
+    kgl::KGLTexture* currentCubeMap = nullptr;          // 0x148: CubeMap* (cube maps not ported)
     std::unique_ptr<ResourceStore> resourceStore;       // 0x180
     RenderState state;                                  // 0x188
     GLRenderer* gl = nullptr;                           // 0x380

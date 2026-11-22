@@ -1,0 +1,45 @@
+#include "render/camera_pass.h"
+
+namespace oac::render {
+
+void clearBuffers(GraphicsManager& g, const PassCamera& c) {
+    switch (c.clearMode) {
+    case CameraClearMode::Color: g.clearRenderTarget(c.clearColor); return;
+    case CameraClearMode::ColorAndDepth: g.clearRenderTarget(c.clearColor); [[fallthrough]];
+    case CameraClearMode::Depth: g.clearRenderTargetDepth(c.clearDepth); return;
+    case CameraClearMode::DontClear: return;
+    }
+}
+
+void renderPass(GraphicsManager& g, PassCamera& c, Node& root, const std::vector<kgl::KGLRenderTarget*>* shadowRT) {
+    g.setDepthMode(eDepthNormal);
+    c.lod.frustum = &c.frustum;
+    const int layer = static_cast<int>(c.maxLayer); // CVTTSS2SI at 0x14020cf9d
+    CameraMeshFilter opaque(&c.lod, Opaque, layer);
+    MaterialFilter materials;
+    const RenderContext ctx{&g, &materials, &opaque};
+    g.setCullMode(eCullFront);
+    renderCamera(g, c.proj, c.view, c.isMirror, c.frustum);
+    clearBuffers(g, c);
+    PvsProcessor& pvs = *g.pvsProcessor;
+    if (c.skyBox) {
+        g.setWorldMatrix(core::mat44f{}); // the identity (rows at 0x1404ae810..0x1404af0a0)
+        g.setDepthMode(eDepthOff);
+        pvs.begin(&ctx, &c.lod, &opaque, PvsRenderMode::Classic, nullptr, nullptr);
+        c.skyBox(ctx);
+        pvs.end();
+        g.setDepthMode(eDepthNormal);
+    }
+    pvs.begin(&ctx, &c.lod, &opaque, PvsRenderMode::Classic, shadowRT, g.currentCubeMap);
+    root.render(ctx);
+    pvs.end();
+    CameraMeshFilter transparent(&c.lod, Transparent, layer);
+    const RenderContext tctx{&g, &materials, &transparent};
+    g.setDepthMode(eDepthNoWrite);
+    pvs.begin(&tctx, &c.lod, &transparent, PvsRenderMode::Classic, nullptr, nullptr);
+    root.render(tctx);
+    pvs.end();
+    g.setDepthMode(eDepthNormal);
+}
+
+} // namespace oac::render

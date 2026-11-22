@@ -7,6 +7,7 @@
 #include "check.h"
 #include "render/gl_renderer.h"
 #include "render/graphics_manager.h"
+#include "render/pvs_processor.h"
 #include "render/scene.h"
 
 #include <memory>
@@ -222,6 +223,22 @@ int main() {
         m.M22 = 3.0f;
         m.M33 = 0.5f; // scales (2, 3, 0.5): the largest
         CHECK(transformSphere({{0, 0, 0}, 3}, m).radius == 9.0f);
+    }
+
+    // PvsProcessor::compareDrawCalls: shader, material, modes, buffers by
+    // pointer, then a call without a matrix before one with.
+    {
+        PvsProcessor::DrawCall a, b;
+        CHECK(!PvsProcessor::compareDrawCalls(a, b));
+        b.hasMatrix = true;
+        CHECK(PvsProcessor::compareDrawCalls(a, b) && !PvsProcessor::compareDrawCalls(b, a));
+        a.blendMode = eAlphaBlend; // modes before the matrix
+        CHECK(PvsProcessor::compareDrawCalls(b, a));
+        // begin sets meshCount 0: end over nothing (1.16.4 never submits).
+        PvsProcessor p;
+        p.begin(nullptr, nullptr, nullptr, PvsRenderMode::Classic, nullptr, nullptr);
+        p.end();
+        CHECK(p.meshCount() == 0 && p.drawCallCount() == 0);
     }
 
     // Path::getPath / getFileName (0x140231bc0, 0x140230910): the last '/'

@@ -13,6 +13,7 @@
 
 #include "gfx/camera.h"
 #include "model/kn5.h"
+#include "render/camera_pass.h"
 #include "render/graphics_manager.h"
 #include "render/scene.h"
 #include "render/scene_kn5.h"
@@ -156,25 +157,20 @@ int main(int argc, char** argv) {
         const core::vec3f eye{c.x + r * 1.6f, c.y + r * 0.9f, c.z + r * 1.6f};
         // The camera's world matrix is the view's inverse.
         cam.matrix = gfx::inverseRigid(gfx::createLookAt(eye, c, {0, 1, 0}));
-        render::BoundingFrustum frustum;
-        render::CameraLod lod{eye, cam.fov, 1.0f, &frustum};
+        // The probe's camera: every layer, a grey clear (viewing aids).
+        render::PassCamera pass;
+        pass.proj = cam.getPerspectiveMatrix(static_cast<float>(W) / static_cast<float>(H));
+        pass.view = cam.getViewMatrix();
+        pass.lod = {eye, cam.fov, 1.0f, nullptr};
+        pass.clearMode = render::CameraClearMode::ColorAndDepth;
+        pass.clearColor[0] = pass.clearColor[1] = pass.clearColor[2] = 0.25f;
+        pass.clearColor[3] = 1.0f;
+        pass.maxLayer = 1.0e9f;
 
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
         kgl::kglBeginFrame(cmd, target, W, H);
         graphics.beginScene();
-        render::renderCamera(graphics, cam.getPerspectiveMatrix(static_cast<float>(W) / static_cast<float>(H)),
-                             cam.getViewMatrix(), false, frustum);
-        const float grey[4] = {0.25f, 0.25f, 0.25f, 1.0f};
-        graphics.clearRenderTarget(grey);
-        graphics.clearRenderTargetDepth(1.0f);
-        render::MaterialFilter materials;
-        render::CameraMeshFilter opaque(&lod, render::Opaque, 0x7fffffff);
-        graphics.setDepthMode(render::eDepthNormal);
-        scene.root->render({&graphics, &materials, &opaque});
-        render::CameraMeshFilter transparent(&lod, render::Transparent, 0x7fffffff);
-        graphics.setDepthMode(render::eDepthNoWrite);
-        scene.root->render({&graphics, &materials, &transparent});
-        graphics.setDepthMode(render::eDepthNormal);
+        render::renderPass(graphics, pass, *scene.root);
         kgl::kglEndFrame();
 
         SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, W * H * 4, 0};
