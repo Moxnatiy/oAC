@@ -25,6 +25,7 @@
 #include "physics/driving_assists.h"
 #include "physics/engine.h"
 #include "physics/session_setup.h"
+#include "physics/session.h"
 #include "physics/track_surfaces.h"
 #include "telemetry/pages.h"
 #include "telemetry/recorded_controls.h"
@@ -58,19 +59,6 @@ namespace fs = std::filesystem;
 using namespace oac;
 
 namespace {
-
-std::optional<config::Ini> carIni(const vfs::CarData& d, const char* name) {
-    const auto b = d.read(name);
-    if (!b) return std::nullopt;
-    return config::Ini::parse(std::string(b->begin(), b->end()), name);
-}
-
-std::optional<model::Kn5File> kn5(const fs::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
-    auto r = model::parseKn5(bytes);
-    return std::move(r.file);
-}
 
 std::string lcpCasePath;      // --lcp-case
 std::string worldCasePrefix;  // --world-case
@@ -235,28 +223,18 @@ int main(int argc, char** argv) {
     physics::PhysicsCore core;
     physics::PhysicsEngine engine(core);
 
-    // The track: system/data/surfaces.ini and the track's surfaces.ini, then
-    // every kn5 of models.ini.
+    // The track (physics/session.h): system/data/surfaces.ini and the
+    // track's surfaces.ini, then every kn5 of models.ini.
     const fs::path trackDir = root / "content" / "tracks" / track;
-    const auto systemSurfaces = config::Ini::load((root / "system" / "data" / "surfaces.ini").string());
-    const auto surfaces = config::Ini::load((trackDir / "data" / "surfaces.ini").string());
-    const auto models = config::Ini::load((trackDir / "models.ini").string());
-    if (!systemSurfaces || !surfaces || !models) {
-        std::fprintf(stderr, "no system surfaces.ini, or no surfaces.ini / models.ini in %s\n", trackDir.string().c_str());
+    std::string loadError;
+    const auto trackPhysics = physics::loadTrackPhysics(core, root, track, &loadError);
+    if (!trackPhysics) {
+        std::fprintf(stderr, "%s\n", loadError.c_str());
         return 1;
     }
-    physics::TrackSurfaces trackSurfaces(core, *systemSurfaces, *surfaces);
-    std::vector<model::Kn5File> trackModels;
-    for (int n = 0; models->hasSection("MODEL_" + std::to_string(n)); ++n) {
-        auto file = kn5(trackDir / models->getString("MODEL_" + std::to_string(n), "FILE"));
-        if (!file) return 1;
-        trackSurfaces.addModel(*file);
-        trackModels.push_back(std::move(*file));
-    }
-    std::printf("track: %zu physics meshes (%zu without a surface)\n", trackSurfaces.meshCount(), trackSurfaces.unmatched());
+    physics::TrackSurfaces& trackSurfaces = trackPhysics->surfaces;
     // The PIT spawn set (TrackAvatar::initRespawnPositionSet) and its entry 0.
-    std::vector<const model::Kn5File*> modelPtrs;
-    for (const auto& m : trackModels) modelPtrs.push_back(&m);
+    const std::vector<const model::Kn5File*> modelPtrs = trackPhysics->modelPointers();
     const auto pits = physics::spawnPositionSet(trackSurfaces, modelPtrs, "PIT");
     if (pits.empty()) {
         std::fprintf(stderr, "no AC_PIT_0 in %s\n", trackDir.string().c_str());
@@ -264,25 +242,15 @@ int main(int argc, char** argv) {
     }
     const core::mat44f pit = pits[0];
 
-    // The car.
-    const auto keys = vfs::installedDlcKeys(vfs::appManifestFor(root));
-    const auto data = vfs::CarData::open(root / "content" / "cars" / car, keys);
-    const auto ci = carIni(data, "car.ini"), si = carIni(data, "suspensions.ini"), ti = carIni(data, "tyres.ini"),
-               di = carIni(data, "drivetrain.ini"), bi = carIni(data, "brakes.ini"), ei = carIni(data, "engine.ini");
-    const auto setupIni = carIni(data, "setup.ini");
-    const auto aeroIni = carIni(data, "aero.ini");
-    const auto electronicsIni = carIni(data, "electronics.ini");
-    if (!ci || !si || !ti || !di || !bi || !ei) {
-        std::fprintf(stderr, "car data missing\n");
+    // The car's files (physics/session.h).
+    const auto carFiles = physics::loadCarFiles(root, car, &loadError);
+    if (!carFiles) {
+        std::fprintf(stderr, "%s\n", loadError.c_str());
         return 1;
     }
-    // A .lut of the car: Curve::loadEncrypted's text from data.acd, or a plain file.
-    const physics::CurveReader curves = [&data](const std::string& name) -> std::optional<config::Curve> {
-        const auto b = data.read(name);
-        if (!b) return std::nullopt;
-        const std::string text(b->begin(), b->end());
-        return data.fromArchive() ? config::Curve::parseDecrypted(text) : config::Curve::parseFile(text);
-    };
+    const auto& ci = carFiles->car;
+    const auto& ti = carFiles->tyres;
+    const auto& setupIni = carFiles->setup;
     // The session's air temperature: race.ini [TEMPERATURE] AMBIENT=26 of the
     // measured runs (log.txt prints it).
     engine.ambientTemperature = 26.0f;
@@ -320,11 +288,7 @@ int main(int argc, char** argv) {
             }
         };
     }
-    const auto collidersIni = carIni(data, "colliders.ini");
-    physics::Car c(core, engine, trackSurfaces,
-                   {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves,
-                    aeroIni ? &*aeroIni : nullptr, electronicsIni ? &*electronicsIni : nullptr,
-                    collidersIni ? &*collidersIni : nullptr, &mainRandom, nullptr, car});
+    physics::Car c(core, engine, trackSurfaces, carFiles->files(&mainRandom, car));
     // initOffline's DynamicTempData, after the cars (main thread's rand).
     if (!raceIniPath.empty()) physics::makeDynamicTempData(engine, mainRandom);
     c.setupManager().carName = car;
@@ -338,18 +302,8 @@ int main(int argc, char** argv) {
         }
         physics::DrivingAssists::read(&*assistsIni, &*controlsIni).apply(c, engine);
     }
-    // CarAvatar::initPhysics: content/cars/<car>/collider.kn5 when it exists
-    // (`LOADING COLLIDER MESH FILE: %S`), its root->children[0]->children[0]
-    // and makeBodyMatrix(identity) → Car::initColliderMesh.
-    if (const auto col = kn5(root / "content" / "cars" / car / "collider.kn5");
-        col && !col->root.children.empty() && !col->root.children[0].children.empty()) {
-        std::printf("LOADING COLLIDER MESH FILE: content/cars/%s/collider.kn5\n", car.c_str());
-        const core::mat44f m = core::makeBodyMatrix(
-            core::mat44f{}, ci->getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{}),
-            // degrees · 0.017453f (CarAvatar::initCommon 0x1400d5c5e; 0x1414196dc).
-            ci->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f);
-        c.initColliderMesh(col->root.children[0].children[0], m);
-    }
+    // CarAvatar::initPhysics: the collider mesh (physics/session.h).
+    physics::loadColliderMesh(c, root, car, *ci);
     // The inputs, measured on the original at rest in the pits: brake = 1,
     // gas = clutch = steer = 0 on every step of both rest runs (the physics
     // page; docs/research/03-car-at-rest.md). The handbrake is not on the
