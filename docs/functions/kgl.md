@@ -221,8 +221,34 @@ pixel format a scan of the install's headers found).
     rebuilt from the words (as the decoder, in the weighted space), and
     each pixel's index from its projection onto c1 − c0 times (steps −
     1)/|c1 − c0|² (map 0x180009a78 for 3, 0x180009a88 for 4); 3 colours:
-    transparent pixels index 3. The projection's grouping and
-    FUN_18002d368 are the next to read (from the disassembly).
+    transparent pixels index 3.
+* **The BC port** (`kgl/src/d3dx_bc.cpp`, used by `image.cpp`; read
+  2026-11-22/23). The disassembly corrected the decompiler's grouping in
+  three places, each a factor formed once: `FUN_18002d368`'s spread terms
+  `(c − mid) · (inv · d)` and its iteration's `(c − min) · (e · l)`, the
+  core's projection `(c − c0) · (d · step)`; and the palette rebuilt from
+  the words is `(v · k) · weight` for every channel (the decompiler showed
+  r as `weight · v · k`). Edge blocks: the columns and rows past the level
+  copied from {0, 0, 0, 1} (CCodecDXT::Encode).
+* **Measured**: `d3dx_probe.exe bc` runs the DLL's own D3DX11EncodeDXT1/3/5
+  (at their addresses, dither 0) — 24 000 synthetic blocks, 0 differ;
+  `tex_cmp --kn5-blocks <kn5> <texture> <level> emit | wine d3dx_probe.exe
+  bc - - | tex_cmp … cmp` runs it on the blocks of a real level through a
+  pipe (nothing on disk): INTERNAL_glass_REFLECTION.dds level 1, 16 384
+  blocks, 0 differ. `d3dx_probe.exe synth <kind> <size> <seed> <log>` /
+  `tex_cmp --synth …` load a synthetic DDS (synth_dds.h; seed ≥ 1000:
+  structured) in both. The eight files: every level identical in 66/67,
+  16/17, 88/110, 64/71, 17/19, 88/121, 162/190 textures — **every
+  remaining difference is a level 2 pixels wide or high** (2×2, 2×1, 2×N,
+  N×2; then the 1×1 after it): the filtered values differ by ulps there
+  (e.g. synthetic DXT1 64², seed 7, level 5: a green of 27.51/63 rounds the
+  other way). The taps (FUN_180019a84, checked in the disassembly), the
+  accumulation, the decoder and the encoder agree; four hypotheses
+  (filtering from two levels up, from the unencoded floats, block-aligned
+  sizes, the edge pattern) were tried and refuted — the source is still to
+  be found in the binary (BltTriangle2D's handling of a 2-pixel axis).
+  Also open: R32G32B32A32_FLOAT (hangar's Old_Hangar4.dds), cube maps, PNG
+  through WIC.
 
 `kglCreateSampler(filter, address, maxAnisotropy, mipLodBias)`
 (0x140018be0): filter 0 → ANISOTROPIC (0x55) with that max anisotropy; 1 →

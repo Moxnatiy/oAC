@@ -13,6 +13,7 @@
 
 #include "../d3dx_probe/synth_dds.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -188,21 +189,214 @@ static int synthCmp(int kind, std::uint32_t n, std::uint32_t seed, const char* l
                         for (std::uint32_t x = 0; x < 4; ++x)
                             if (bx * 4 + x < nw && by * 4 + y < nh)
                                 std::memcpy(px[y * 4 + x], &f[((by * 4 + y) * static_cast<std::size_t>(nw) + bx * 4 + x) * 4], 16);
+                    // The edge filled as triangleDownsampleBC fills it.
+                    static const std::uint32_t pat[4] = {0, 0, 0, 1};
+                    const std::uint32_t vw = std::min<std::uint32_t>(4, nw - bx * 4), vh = std::min<std::uint32_t>(4, nh - by * 4);
+                    for (std::uint32_t y = 0; y < vh; ++y)
+                        for (std::uint32_t x = vw; x < 4; ++x) std::memcpy(px[y * 4 + x], px[y * 4 + pat[x]], 16);
+                    for (std::uint32_t y = vh; y < 4; ++y)
+                        for (std::uint32_t x = 0; x < 4; ++x) std::memcpy(px[y * 4 + x], px[pat[y] * 4 + x], 16);
                     const std::int32_t k = kind;
                     out.write(reinterpret_cast<const char*>(&k), 4);
                     out.write(reinterpret_cast<const char*>(px), sizeof px);
                 }
         }
+        const std::vector<std::uint8_t> prevAbove = prev;
         prev = oac::kgl::triangleDownsampleBC(kind == 1 ? 1 : kind == 3 ? 2 : 3, prev, w, h, nw, nh);
         w = nw;
         h = nh;
         std::printf(", %u: %s", static_cast<unsigned>(l), fnv(prev) == theirs[l] ? "same" : "DIFFERS");
+        if (fnv(prev) != theirs[l] && l >= 2) {
+            // Experiment: the level from the level two above (one filter
+            // over both halvings), encoded the same way.
+            std::vector<std::uint8_t> twoUp = img->levels[0];
+            std::uint32_t tw = n, th = n;
+            for (std::size_t k = 1; k + 1 < l; ++k) {
+                twoUp = oac::kgl::triangleDownsampleBC(kind == 1 ? 1 : kind == 3 ? 2 : 3, twoUp, tw, th, std::max(1u, tw / 2),
+                                                        std::max(1u, th / 2));
+                tw = std::max(1u, tw / 2);
+                th = std::max(1u, th / 2);
+            }
+            const auto alt = oac::kgl::triangleDownsampleBC(kind == 1 ? 1 : kind == 3 ? 2 : 3, twoUp, tw, th, w, h);
+            std::printf(" [from two up: %s", fnv(alt) == theirs[l] ? "same" : "differs");
+            {
+                // Block-aligned sizes: the level above decoded whole (its
+                // padding pixels too) and filtered between sizes rounded up
+                // to 4.
+                const std::uint32_t pw = std::max(1u, w * 2), ph = std::max(1u, h * 2); // the level above
+                const std::uint32_t apw = (pw + 3) / 4 * 4, aph = (ph + 3) / 4 * 4, aw4 = (w + 3) / 4 * 4, ah4 = (h + 3) / 4 * 4;
+                const auto& above = prevAbove;
+                std::vector<float> fimg(static_cast<std::size_t>(apw) * aph * 4);
+                const std::uint32_t bbytes = kind == 1 ? 8 : 16;
+                for (std::uint32_t by = 0; by < aph / 4; ++by)
+                    for (std::uint32_t bx = 0; bx < apw / 4; ++bx) {
+                        float px[16][4];
+                        const std::uint8_t* blk = above.data() + (static_cast<std::size_t>(by) * (apw / 4) + bx) * bbytes;
+                        if (kind == 1) oac::kgl::decodeDXT1(px, blk);
+                        else if (kind == 3) oac::kgl::decodeDXT3(px, blk);
+                        else oac::kgl::decodeDXT5(px, blk);
+                        for (std::uint32_t y = 0; y < 4; ++y)
+                            for (std::uint32_t x = 0; x < 4; ++x)
+                                std::memcpy(&fimg[((by * 4 + y) * static_cast<std::size_t>(apw) + bx * 4 + x) * 4], px[y * 4 + x], 16);
+                    }
+                const auto f = oac::kgl::triangleFilterRGBA(fimg, apw, aph, aw4, ah4);
+                std::vector<std::uint8_t> enc;
+                for (std::uint32_t by = 0; by < ah4 / 4; ++by)
+                    for (std::uint32_t bx = 0; bx < aw4 / 4; ++bx) {
+                        float px[16][4];
+                        for (std::uint32_t y = 0; y < 4; ++y)
+                            for (std::uint32_t x = 0; x < 4; ++x)
+                                std::memcpy(px[y * 4 + x], &f[((by * 4 + y) * static_cast<std::size_t>(aw4) + bx * 4 + x) * 4], 16);
+                        std::uint8_t blk[16] = {};
+                        if (kind == 1) oac::kgl::encodeDXT1(blk, px);
+                        else if (kind == 3) oac::kgl::encodeDXT3(blk, px);
+                        else oac::kgl::encodeDXT5(blk, px);
+                        enc.insert(enc.end(), blk, blk + bbytes);
+                    }
+                std::printf("; aligned: %s", fnv(enc) == theirs[l] ? "same" : "differs");
+            }
+            // The level above as floats before its encoding: decoded two up,
+            // filtered twice, encoded once.
+            std::vector<float> fimg(static_cast<std::size_t>(tw) * th * 4);
+            const std::uint32_t bw = (tw + 3) / 4, bbytes = kind == 1 ? 8 : 16;
+            for (std::uint32_t by = 0; by < (th + 3) / 4; ++by)
+                for (std::uint32_t bx = 0; bx < bw; ++bx) {
+                    float px[16][4];
+                    const std::uint8_t* blk = twoUp.data() + (static_cast<std::size_t>(by) * bw + bx) * bbytes;
+                    if (kind == 1) oac::kgl::decodeDXT1(px, blk);
+                    else if (kind == 3) oac::kgl::decodeDXT3(px, blk);
+                    else oac::kgl::decodeDXT5(px, blk);
+                    for (std::uint32_t y = 0; y < 4; ++y)
+                        for (std::uint32_t x = 0; x < 4; ++x)
+                            if (bx * 4 + x < tw && by * 4 + y < th)
+                                std::memcpy(&fimg[((by * 4 + y) * static_cast<std::size_t>(tw) + bx * 4 + x) * 4], px[y * 4 + x], 16);
+                }
+            const auto f1 = oac::kgl::triangleFilterRGBA(fimg, tw, th, std::max(1u, tw / 2), std::max(1u, th / 2));
+            const auto f2 = oac::kgl::triangleFilterRGBA(f1, std::max(1u, tw / 2), std::max(1u, th / 2), w, h);
+            float px[16][4] = {};
+            static const std::uint32_t pat[4] = {0, 0, 0, 1};
+            for (std::uint32_t y = 0; y < 4; ++y)
+                for (std::uint32_t x = 0; x < 4; ++x) std::memcpy(px[y * 4 + x], &f2[(pat[y] % h * w + pat[x] % w) * 4], 16);
+            for (std::uint32_t y = 0; y < h && y < 4; ++y)
+                for (std::uint32_t x = 0; x < w && x < 4; ++x) std::memcpy(px[y * 4 + x], &f2[(y * w + x) * 4], 16);
+            std::vector<std::uint8_t> blk(bbytes);
+            if (kind == 1) oac::kgl::encodeDXT1(blk.data(), px);
+            else if (kind == 3) oac::kgl::encodeDXT3(blk.data(), px);
+            else oac::kgl::encodeDXT5(blk.data(), px);
+            std::printf("; from unencoded floats: %s]", w <= 4 && h <= 4 && fnv(blk) == theirs[l] ? "same" : "differs");
+        }
+        if (fnv(prev) != theirs[l]) {
+            std::printf(" (ours");
+            for (std::size_t k = 0; k < 16 && k < prev.size(); ++k) std::printf(" %02x", prev[k]);
+            std::printf(")");
+        }
     }
     std::printf("\n");
     return 0;
 }
 
+// The blocks a BC level is encoded from: the level above decoded, filtered
+// to w × h and filled at the edges, as triangleDownsampleBC does.
+static std::vector<std::array<float, 64>> filteredBlocks(int kind, const std::vector<std::uint8_t>& above, std::uint32_t aw,
+                                                         std::uint32_t ah, std::uint32_t w, std::uint32_t h) {
+    std::vector<float> img(static_cast<std::size_t>(aw) * ah * 4);
+    const std::uint32_t bb = kind == 1 ? 8 : 16, abw = (aw + 3) / 4;
+    for (std::uint32_t by = 0; by < (ah + 3) / 4; ++by)
+        for (std::uint32_t bx = 0; bx < abw; ++bx) {
+            float px[16][4];
+            const std::uint8_t* blk = above.data() + (static_cast<std::size_t>(by) * abw + bx) * bb;
+            if (kind == 1) oac::kgl::decodeDXT1(px, blk);
+            else if (kind == 3) oac::kgl::decodeDXT3(px, blk);
+            else oac::kgl::decodeDXT5(px, blk);
+            for (std::uint32_t y = 0; y < 4; ++y)
+                for (std::uint32_t x = 0; x < 4; ++x)
+                    if (bx * 4 + x < aw && by * 4 + y < ah)
+                        std::memcpy(&img[((by * 4 + y) * static_cast<std::size_t>(aw) + bx * 4 + x) * 4], px[y * 4 + x], 16);
+        }
+    const std::vector<float> f = oac::kgl::triangleFilterRGBA(img, aw, ah, w, h);
+    std::vector<std::array<float, 64>> out;
+    static const std::uint32_t pat[4] = {0, 0, 0, 1};
+    for (std::uint32_t by = 0; by < (h + 3) / 4; ++by)
+        for (std::uint32_t bx = 0; bx < (w + 3) / 4; ++bx) {
+            float px[16][4] = {};
+            const std::uint32_t vw = std::min<std::uint32_t>(4, w - bx * 4), vh = std::min<std::uint32_t>(4, h - by * 4);
+            for (std::uint32_t y = 0; y < vh; ++y)
+                for (std::uint32_t x = 0; x < vw; ++x)
+                    std::memcpy(px[y * 4 + x], &f[((by * 4 + y) * static_cast<std::size_t>(w) + bx * 4 + x) * 4], 16);
+            for (std::uint32_t y = 0; y < vh; ++y)
+                for (std::uint32_t x = vw; x < 4; ++x) std::memcpy(px[y * 4 + x], px[y * 4 + pat[x]], 16);
+            for (std::uint32_t y = vh; y < 4; ++y)
+                for (std::uint32_t x = 0; x < 4; ++x) std::memcpy(px[y * 4 + x], px[pat[y] * 4 + x], 16);
+            std::array<float, 64> a;
+            std::memcpy(a.data(), px, sizeof px);
+            out.push_back(a);
+        }
+    return out;
+}
+
+// `--kn5-blocks <kn5> <texture> <level> emit|cmp`: emit writes the blocks of
+// that generated level (from our level above) to stdout as encoder-oracle
+// cases; cmp reads the oracle's blocks from stdin and compares them with
+// ours — a pipe, nothing on disk.
+static int kn5Blocks(const char* kn5, const std::string& name, std::size_t level, bool emit) {
+    std::ifstream in(kn5, std::ios::binary);
+    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const oac::model::Kn5Result parsed = oac::model::parseKn5(bytes);
+    if (!parsed.file) return 1;
+    for (const auto& t : parsed.file->textures) {
+        if (t.active == 0 || t.name != name) continue;
+        const auto img = oac::kgl::decodeImage(bytes.data() + t.dataOffset, static_cast<std::size_t>(t.size));
+        if (!img || level == 0) return 1;
+        int kind = img->format == SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM ? 1 : img->format == SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM ? 3 : 5;
+        std::vector<std::uint8_t> above = img->levels[std::min(level - 1, img->levels.size() - 1)];
+        std::uint32_t aw = std::max(1u, img->width >> std::min(level - 1, img->levels.size() - 1));
+        std::uint32_t ah = std::max(1u, img->height >> std::min(level - 1, img->levels.size() - 1));
+        for (std::size_t l = img->levels.size(); l < level; ++l) {
+            above = oac::kgl::triangleDownsampleBC(kind == 1 ? 1 : kind == 3 ? 2 : 3, above, aw, ah, std::max(1u, aw / 2), std::max(1u, ah / 2));
+            aw = std::max(1u, aw / 2);
+            ah = std::max(1u, ah / 2);
+        }
+        const auto blocks = filteredBlocks(kind, above, aw, ah, std::max(1u, aw / 2), std::max(1u, ah / 2));
+        if (emit) {
+            for (const auto& b : blocks) {
+                std::fwrite(&kind, 4, 1, stdout);
+                std::fwrite(b.data(), 256, 1, stdout);
+            }
+            return 0;
+        }
+        int bad = 0;
+        for (std::size_t i = 0; i < blocks.size(); ++i) {
+            std::uint8_t theirs[16], ours[16] = {};
+            if (std::fread(theirs, 16, 1, stdin) != 1) break;
+            float px[16][4];
+            std::memcpy(px, blocks[i].data(), 256);
+            if (kind == 1) oac::kgl::encodeDXT1(ours, px);
+            else if (kind == 3) oac::kgl::encodeDXT3(ours, px);
+            else oac::kgl::encodeDXT5(ours, px);
+            if (std::memcmp(ours, theirs, kind == 1 ? 8 : 16) != 0 && bad++ < 2) {
+                std::printf("block %zu\n  ours  ", i);
+                for (int k = 0; k < (kind == 1 ? 8 : 16); ++k) std::printf("%02x", ours[k]);
+                std::printf("\n  theirs");
+                for (int k = 0; k < (kind == 1 ? 8 : 16); ++k) std::printf("%02x", theirs[k]);
+                std::printf("\n  input (hex floats):");
+                for (int k = 0; k < 64; ++k) {
+                    std::uint32_t u;
+                    std::memcpy(&u, &blocks[i][static_cast<std::size_t>(k)], 4);
+                    std::printf("%s%08x", k % 4 == 0 ? "  " : " ", u);
+                }
+                std::printf("\n");
+            }
+        }
+        std::printf("%s level %zu: %d of %zu blocks encode differently from the oracle on the same input\n", name.c_str(), level, bad,
+                    blocks.size());
+        return 0;
+    }
+    return 1;
+}
+
 int main(int argc, char** argv) {
+    if (argc >= 6 && std::strcmp(argv[1], "--kn5-blocks") == 0)
+        return kn5Blocks(argv[2], argv[3], static_cast<std::size_t>(std::atoi(argv[4])), std::strcmp(argv[5], "emit") == 0);
     if (argc >= 6 && std::strcmp(argv[1], "--synth") == 0)
         return synthCmp(std::atoi(argv[2]), static_cast<std::uint32_t>(std::atoi(argv[3])), static_cast<std::uint32_t>(std::atoi(argv[4])),
                         argv[5], argc >= 8 ? static_cast<std::size_t>(std::atoi(argv[6])) : 0, argc >= 8 ? argv[7] : nullptr);

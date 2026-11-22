@@ -16,6 +16,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d11.h>
+#include <fcntl.h>
+#include <io.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -101,17 +103,26 @@ static int bcOracle(const char* casesPath, const char* outPath) {
     EncodeFn enc1 = reinterpret_cast<EncodeFn>(base + 0x2e960);
     EncodeFn enc3 = reinterpret_cast<EncodeFn>(base + 0x2ead8);
     EncodeFn enc5 = reinterpret_cast<EncodeFn>(base + 0x2ec44);
-    std::ifstream in(casesPath, std::ios::binary);
-    std::ofstream out(outPath, std::ios::binary);
+    // "-" reads stdin / writes stdout (a pipe: blocks derived from the
+    // game's textures never touch the disk, rule 5).
+    const bool pipeIn = std::strcmp(casesPath, "-") == 0, pipeOut = std::strcmp(outPath, "-") == 0;
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+    FILE* in = pipeIn ? stdin : std::fopen(casesPath, "rb");
+    FILE* out = pipeOut ? stdout : std::fopen(outPath, "wb");
+    if (in == nullptr || out == nullptr) return 1;
     std::int32_t kind;
     float px[64];
-    while (in.read(reinterpret_cast<char*>(&kind), 4) && in.read(reinterpret_cast<char*>(px), sizeof px)) {
+    while (std::fread(&kind, 4, 1, in) == 1 && std::fread(px, sizeof px, 1, in) == 1) {
         unsigned char block[16] = {};
         if (kind == 1) enc1(block, px, 0);
         else if (kind == 3) enc3(block, px, 0);
         else enc5(block, px, 0);
-        out.write(reinterpret_cast<const char*>(block), 16);
+        std::fwrite(block, 16, 1, out);
     }
+    std::fflush(out);
+    if (!pipeIn) std::fclose(in);
+    if (!pipeOut) std::fclose(out);
     return 0;
 }
 

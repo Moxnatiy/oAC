@@ -78,11 +78,15 @@ void optimizeRGB(float a[3], float b[3], const float col[16][4], unsigned steps)
     const float len = dg * dg + dr * dr + db * db;
     if (B(0x00800000) <= len) {
         const float inv = kOne / len;
+        // The factors inv · d are formed once (the disassembly, 0x18002d4f0..):
+        // (c − mid) · (inv · d), not ((c − mid) · inv) · d.
+        const float fr = inv * dr, fg = inv * dg, fb = inv * db;
+        const float midR = (maxR + minR) * kHalf, midG = (maxG + minG) * kHalf, midB = (maxB + minB) * kHalf;
         float d0 = 0.0f, d1 = 0.0f, d2 = 0.0f, d3 = 0.0f;
         for (int i = 0; i < 16; ++i) {
-            float x = (col[i][0] - (maxR + minR) * kHalf) * inv * dr;
-            const float z = (col[i][2] - (maxB + minB) * kHalf) * inv * db;
-            float y = (col[i][1] - (maxG + minG) * kHalf) * inv * dg;
+            float x = (col[i][0] - midR) * fr;
+            const float z = (col[i][2] - midB) * fb;
+            float y = (col[i][1] - midG) * fg;
             float s = y + x;
             x = x - y;
             y = s + z;
@@ -128,10 +132,12 @@ void optimizeRGB(float a[3], float b[3], const float col[16][4], unsigned steps)
                 float l = eg * eg + er * er + eb * eb;
                 if (l < B(0x39800000)) break;
                 l = fs / l;
+                // Again the factors e · l formed once (0x18002d7a0..).
+                const float kr = er * l, kg = eg * l, kb = eb * l;
                 float a2 = 0.0f, b2 = 0.0f;
                 float ar = 0.0f, ag = 0.0f, ab = 0.0f, br = 0.0f, bg = 0.0f, bb = 0.0f;
                 for (int i = 0; i < 16; ++i) {
-                    const float dot = (col[i][1] - minG) * eg * l + (col[i][0] - minR) * er * l + (col[i][2] - minB) * eb * l;
+                    const float dot = (col[i][1] - minG) * kg + (col[i][0] - minR) * kr + (col[i][2] - minB) * kb;
                     unsigned idx = steps - 1;
                     if (dot < fs) idx = static_cast<unsigned>(static_cast<std::int64_t>(dot + kHalf));
                     // The original reads past its tables for dot < −0.5
@@ -213,7 +219,9 @@ void encodeColour(std::uint8_t* out, const float in[16][4], bool allow3) {
         put16(out + 6, 0);
         return;
     }
-    float ca[3] = {kLum[0] * static_cast<float>(wa >> 11) * k1_31, static_cast<float>((wa >> 5) & 0x3f) * k1_63 * kLum[1],
+    // Each channel (v · 1/31 or 1/63) · weight (the disassembly after the
+    // second FUN_18002d248: the decompiler printed r as weight · v · k).
+    float ca[3] = {static_cast<float>(wa >> 11) * k1_31 * kLum[0], static_cast<float>((wa >> 5) & 0x3f) * k1_63 * kLum[1],
                    static_cast<float>(wa & 0x1f) * k1_31 * kLum[2]};
     float cb[3] = {static_cast<float>(wb >> 11) * k1_31 * kLum[0], static_cast<float>((wb >> 5) & 0x3f) * k1_63 * kLum[1],
                    static_cast<float>(wb & 0x1f) * k1_31 * kLum[2]};
@@ -233,6 +241,9 @@ void encodeColour(std::uint8_t* out, const float in[16][4], bool allow3) {
     static const unsigned map3[3] = {0, 2, 1}, map4[4] = {0, 2, 3, 1};
     const unsigned* map = steps == 3 ? map3 : map4;
     const float step = wa == wb ? 0.0f : static_cast<float>(steps - 1) / (dy * dy + dx * dx + dz * dz);
+    // d · step formed once (0x18002e153..): the projection is
+    // (c − c0) · (d · step).
+    const float sx = dx * step, sy = dy * step, sz = dz * step;
     std::uint32_t bits = 0;
     for (int i = 0; i < 16; ++i) {
         std::uint32_t idx;
@@ -240,7 +251,7 @@ void encodeColour(std::uint8_t* out, const float in[16][4], bool allow3) {
             idx = 3;
         } else {
             const float r = kLum[0] * in[i][0], g = kLum[1] * in[i][1], bl = kLum[2] * in[i][2];
-            const float dot = (g - c0[1]) * dy * step + (r - c0[0]) * dx * step + (bl - c0[2]) * dz * step;
+            const float dot = (g - c0[1]) * sy + (r - c0[0]) * sx + (bl - c0[2]) * sz;
             if (0.0f < dot) idx = dot < static_cast<float>(steps - 1) ? map[static_cast<int>(dot + kHalf)] : 1u;
             else idx = 0;
         }

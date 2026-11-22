@@ -191,17 +191,22 @@ std::optional<Image> decodeDds(const std::uint8_t* d, std::size_t size, std::str
         }
     }
     // D3DX's full chain (MipLevels default): the missing levels of an
-    // R8G8B8A8 texture through its triangle filter, each from the one
-    // before (kgl/d3dx_mips.h). BC and float formats, and cube maps: not
+    // R8G8B8A8 or BC1/2/3 texture through its triangle filter, each from
+    // the one before (kgl/d3dx_mips.h). Float formats and cube maps: not
     // yet — they keep the file's levels.
-    if (img.format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM && !img.cube) {
+    int bc = 0;
+    if (img.format == SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM) bc = 1;
+    if (img.format == SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM) bc = 2;
+    if (img.format == SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM) bc = 3;
+    if ((img.format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM || bc != 0) && !img.cube) {
         std::uint32_t full = 1;
         for (std::uint32_t s = std::max(img.width, img.height); s > 1; s /= 2) ++full;
         std::uint32_t lw = std::max<std::uint32_t>(1, img.width >> (img.levels.size() - 1));
         std::uint32_t lh = std::max<std::uint32_t>(1, img.height >> (img.levels.size() - 1));
         while (img.levels.size() < full) {
             const std::uint32_t nw = std::max<std::uint32_t>(1, lw / 2), nh = std::max<std::uint32_t>(1, lh / 2);
-            img.levels.push_back(triangleDownsampleRGBA8(img.levels.back(), lw, lh, nw, nh));
+            img.levels.push_back(bc != 0 ? triangleDownsampleBC(bc, img.levels.back(), lw, lh, nw, nh)
+                                         : triangleDownsampleRGBA8(img.levels.back(), lw, lh, nw, nh));
             lw = nw;
             lh = nh;
         }
