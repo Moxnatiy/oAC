@@ -231,9 +231,60 @@ acs.md), `kglSaveScreenCapture`, `kglGetVideoModesList`.
   state 1 over the first — and **all 16 384 channels read back as
   expected** (± 1/255). `tests/test_kgl_dxbc.cpp` checks the reader and the
   translator on a program made token by token.
-* Not ported yet: render targets (`kglCreateRenderTarget`, MSAA, resolve,
-  a target as a texture, depth textures sampled), cube maps, the timestamp
-  queries, `kglSaveScreenCapture`, the fonts (Screen2D's SDL_ttf stays),
-  the window functions (SDL's). The callers — `Shader`, `GLRenderer`,
-  `GraphicsManager` (KunosSim) — still draw through `gfx::Screen2D` and the
-  debug view; moving them onto kgl is the next pass.
+* Render targets are in `kgl.cpp` (create, depth, destroy, the screen's
+  two, set, clear, resolve as an empty pass with a resolve texture, a
+  target as a texture; a multisampled one read as a texture is refused —
+  SDL_GPU cannot) but **not checked yet**: `kgl_probe` covers only the
+  screen. Not ported: cube maps, the timestamp queries,
+  `kglSaveScreenCapture`, the fonts (Screen2D's SDL_ttf stays), the window
+  functions (SDL's).
+
+### Render targets as acs.exe makes them (read 2026-11-22, `ghidra_projects/decomp/kgl_rt.c`, `kgl_rt2.c`, `kgl_depth.c`)
+
+`KGLRenderTarget` (acs.pdb, 0x30): `rtTexture` 0x0, `renderTargetView`
+0x8, `shaderResourceView` 0x10, `renderTargetViewDepth` 0x18, `format`
+0x20, `width` 0x24, `height` 0x28, `samples` 0x2c.
+
+* `KGLRenderTarget::KGLRenderTarget(device, format, w, h, depth, samples,
+  mips)` (0x1400232d0). Colour: Texture2D {w, h, MipLevels = mips,
+  ArraySize 1, format, SampleDesc {samples, 0}, DEFAULT, BindFlags 0x28
+  (RENDER_TARGET | SHADER_RESOURCE), MiscFlags GENERATE_MIPS when mips ≠
+  1}, a render target view and a shader resource view with no
+  description. Depth: Texture2D {w, h, 1, 1, R32_TYPELESS (0x27),
+  {samples, 0}, BindFlags 0x48 (DEPTH_STENCIL | SHADER_RESOURCE)}, a
+  depth-stencil view D32_FLOAT (0x28) TEXTURE2D (3) or TEXTURE2DMS (5),
+  a shader view R32_FLOAT (0x29) TEXTURE2D (4) or TEXTURE2DMS (6), mip 0,
+  1 level. `CheckMultisampleQualityLevels` (vtable +0xf0) is called, its
+  answer not used. Errors print "ERROR: CreateTexture2D rtTexture(Depth)
+  failed", "ERROR: CreateRenderTargetView failed", "ERROR:
+  CreateDepthStencilView failed", "CreateShaderResourceView (depth)
+  failed".
+* `kglCreateRenderTarget(w, h, format, samples, mips)` (0x1400196e0):
+  prints "Creating render target %d %d"; format 0 R8G8B8A8_UNORM, 1
+  R16G16B16A16_FLOAT, 2 R32_FLOAT, 3 R16_FLOAT, 4 R32_TYPELESS.
+  `kglCreateRenderTargetDepth(w, h, samples, mips)` (0x1400197a0) prints
+  nothing. `kglDestroyRenderTarget` (0x140019810) releases the RTV, SRV,
+  texture, DSV.
+* KunosSim's `RenderTarget(graphics, format, w, h, colour, depth, mips)`
+  (0x14021c030): eR32F → 2, eR32Typeless → 4, eR16F → 3, eR16G16B16A16 →
+  1, eR8G8B8A8 → 0; the `_MS` formats take `videoSettings.aaSamples`; the
+  depth target, when asked, multisampled with the `_MS` formats (not
+  eR16F).
+* The screen (`kglResizeBuffers` 0x1400193d0, `createDepthBuffer`
+  0x14001acc0): the swapchain R8G8B8A8_UNORM (0x1c) with SampleDesc.Count
+  = aaSamples (createDeviceAndSwapChain 0x14001a1d0; feature level 10_0
+  turns MSAA off), its render target view as `screenRenderTarget`
+  (samples −1, no texture or SRV); the depth R32_TYPELESS with aaSamples
+  samples — 1 when kgl's `videoSettings.hdrPostProcessing` — DSV D32_FLOAT;
+  both bound. In the bottle the safe mode writes aaSamples 1 (acs.md), so
+  the original draws without MSAA there.
+* `kglSetRenderTarget` (0x140018d20) keeps the depth view, null → no
+  colour target; `kglSetRenderTargets(rt, depth)` (0x140018e40);
+  `kglSetRenderTargetNative(view, depth)` (0x140018e10);
+  `kglRenderTargetClear(rt, rgba, depth)` (0x140018d90: ClearRenderTargetView
+  when it has a colour view, ClearDepthStencilView (DEPTH) when it has a
+  depth view); `kglClearDepth(d)` (0x140018fb0) the active depth view;
+  `kglResolveRenderTarget(dst, src, f)` (0x140019650):
+  ResolveSubresource(dst texture, 0, src texture, 0, {0x1c, 10, ?, 0x36,
+  0x29}[f]) — format 2 leaves the stack slot unset (not established what it
+  holds).
