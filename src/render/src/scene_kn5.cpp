@@ -165,7 +165,9 @@ Kn5Scene buildKn5Scene(const model::Kn5File& file, std::span<const std::uint8_t>
                        const std::string& fileName, const std::vector<std::string>& skinFolders) {
     Kn5Scene out;
     ResourceStore& store = *graphics.resourceStore;
+    // KN5IO::load (0x1402151a0) prints both lines before the textures.
     std::printf("LOADING MODEL %s\n", fileName.c_str());
+    std::printf("VERSION=%d\n", file.version);
     // Both loadTexture and the mappings key a texture by
     // Path::getPath(loadingFilename) + "::" + its name: the kn5's folder, so
     // the files of one folder (a car's LODs) share their textures.
@@ -262,12 +264,13 @@ Kn5Scene buildKn5Scene(const model::Kn5File& file, std::span<const std::uint8_t>
 }
 
 void loadModel(Model& model, const model::Kn5File& file, std::span<const std::uint8_t> bytes, GraphicsManager& graphics,
-               const std::string& fileName, std::vector<std::string> skinFolders) {
+               const std::string& fileName, std::vector<std::string>& importerFolders) {
     model.fileName = fileName;
     // importer->addTextureFolder(Path::getPath(file) + L"/texture") before
-    // importer->load(file).
-    skinFolders.push_back(pathGetPath(fileName) + "/texture");
-    Kn5Scene scene = buildKn5Scene(file, bytes, graphics, fileName, skinFolders);
+    // importer->load(file) — into the importer's own list, which the next
+    // Model::load with the same importer keeps.
+    importerFolders.push_back(pathGetPath(fileName) + "/texture");
+    Kn5Scene scene = buildKn5Scene(file, bytes, graphics, fileName, importerFolders);
     if (scene.root) model.addChild(std::move(scene.root));
 }
 

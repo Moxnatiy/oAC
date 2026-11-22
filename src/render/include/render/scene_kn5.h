@@ -46,10 +46,12 @@ Kn5Scene buildKn5Scene(const model::Kn5File& file, std::span<const std::uint8_t>
 // the importer's addTextureFolder(Path::getPath(file) + "/texture") (vtable
 // +0), then its load(file) (vtable +8), whose node, when not null, becomes
 // the model's child. `skinFolders`: those the caller added to the importer
-// before (they come first). The scene's materials are not kept by the
-// model (the original's KN5IO keeps them in its MaterialList, its own).
-// Callers: TrackAvatar::init3D, PitStop::PitStop.
+// before (they come first). `importerFolders`: the importer's
+// skinOverridePath, kept across calls with the same importer (the
+// "<folder>/texture" entries accumulate, as in the original). The scene's
+// materials are not kept by the model (the original's KN5IO keeps them in
+// its MaterialList, its own). Callers: TrackAvatar::init3D, PitStop::PitStop.
 void loadModel(Model& model, const model::Kn5File& file, std::span<const std::uint8_t> bytes, GraphicsManager& graphics,
-               const std::string& fileName, std::vector<std::string> skinFolders = {});
+               const std::string& fileName, std::vector<std::string>& importerFolders);
 
 } // namespace oac::render

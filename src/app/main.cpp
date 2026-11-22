@@ -25,6 +25,7 @@
 #include "gfx/debug_view.h"
 #include "gfx/device.h"
 #include "gfx/screen2d.h"
+#include "render/camera_pass.h"
 #include "race_ini_check.h"
 #include "race_manager.h"
 #include "start_game.h"
@@ -182,7 +183,7 @@ int main(int argc, char** argv) {
 
     // 10. checkRaceINI (the benchmark plays a replay: no race.ini session).
     if (opt.raceIni.empty()) opt.raceIni = documents / "cfg" / "race.ini";
-    std::string track, layout, car;
+    std::string track, layout, car, skin;
     bool fixedSetup = false; // RaceManager::initOffline: [RACE] FIXED_SETUP > 0
     app::RaceControlState raceControl;
     std::vector<app::Session> raceSessions;
@@ -215,6 +216,7 @@ int main(int argc, char** argv) {
         track = race->getString("RACE", "TRACK");
         layout = race->getString("RACE", "CONFIG_TRACK");
         car = race->getString("RACE", "MODEL");
+        skin = race->getString("CAR_0", "SKIN");
         fixedSetup = race->getInt("RACE", "FIXED_SETUP").value_or(0) > 0;
         // What the race control screen reads (docs/functions/acs.md, "The
         // race control screen"): initOffline's sessions (the RaceManager is
@@ -460,7 +462,11 @@ int main(int argc, char** argv) {
         request.track = track;
         request.layout = layout;
         request.car = car;
+        request.skin = skin;
         request.bench = bench ? &*bench : nullptr;
+        // KunosSim's scene for the race session (the benchmark keeps the
+        // debug view: its replay cars are drawn by parts there).
+        if (!bench) request.graphics = screen.graphics();
         request.dlcKeys = dlcKeys;
         request.splashMessage = [&](const std::string& m) {
             splash.setCurrentMessage(m);
@@ -638,8 +644,33 @@ int main(int argc, char** argv) {
                 viewProj = gfx::multiply(gfx::perspectiveLH(1.0f, aspect, 0.1f, 5000.0f),
                                          gfx::lookAtLH(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
             }
-            if (bench) view.draw(*device, *frame, viewProj, items);
-            else view.draw(*device, *frame, viewProj);
+            if (session->scene) {
+                // KunosSim's main pass from the free camera (a viewing aid:
+                // the game's cameras are not ported). Sim::renderScene
+                // traverses the world matrices each frame, then the camera's
+                // renderPass. The fov, near and far planes and the black
+                // clear are the aid's, not the original's.
+                gfx::Camera cam;
+                cam.fov = 57.29578f;
+                cam.nearPlane = 0.1f;
+                cam.farPlane = 5000.0f;
+                cam.matrix = gfx::inverseRigid(gfx::createLookAt(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
+                screen.setScene([&, cam, aspect](render::GraphicsManager& gm) {
+                    render::traverseWorldMatrices(*session->scene);
+                    render::PassCamera pass;
+                    pass.proj = cam.getPerspectiveMatrix(aspect);
+                    pass.view = cam.getViewMatrix();
+                    pass.lod = {eye, cam.fov, 1.0f, nullptr};
+                    pass.clearMode = render::CameraClearMode::ColorAndDepth;
+                    pass.clearColor[3] = 1.0f;
+                    pass.maxLayer = 1.0e9f;
+                    render::renderPass(gm, pass, *session->scene);
+                });
+            } else if (bench) {
+                view.draw(*device, *frame, viewProj, items);
+            } else {
+                view.draw(*device, *frame, viewProj);
+            }
             // The GUI, and the splash over the Sim until its fade-out ends.
             drawSplash(*frame, dt, false);
         } else {

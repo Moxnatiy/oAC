@@ -14,22 +14,28 @@ namespace fs = std::filesystem;
 namespace oac::app {
 namespace {
 
-std::optional<model::Kn5File> loadKn5(const fs::path& root, const std::string& relative, const std::set<std::int32_t>& dlcKeys) {
+// A kn5 parsed, with its bytes (the scene's textures are read from them).
+std::vector<std::uint8_t> lastBytes;
+
+// `print`: KN5IO::load's two lines (LOADING MODEL, VERSION=) — off when
+// the scene is built from it (buildKn5Scene prints them).
+std::optional<model::Kn5File> loadKn5(const fs::path& root, const std::string& relative, const std::set<std::int32_t>& dlcKeys,
+                                      bool print = true) {
     // KN5IO::load prints this line for every model (log.txt), with the path
     // relative to the install as the original opens it.
-    std::printf("LOADING MODEL %s\n", relative.c_str());
+    if (print) std::printf("LOADING MODEL %s\n", relative.c_str());
     std::ifstream in(root / relative, std::ios::binary);
     if (!in) {
         std::printf("ERROR: cannot open %s\n", relative.c_str());
         return std::nullopt;
     }
-    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
-    auto result = model::parseKn5(bytes);
+    lastBytes.assign(std::istreambuf_iterator<char>(in), {});
+    auto result = model::parseKn5(lastBytes);
     if (!result.file) {
         std::printf("ERROR: %s: %s\n", relative.c_str(), result.error.c_str());
         return std::nullopt;
     }
-    std::printf("VERSION=%d\n", result.file->version);
+    if (print) std::printf("VERSION=%d\n", result.file->version);
     // KN5IO::load returns no model for a non-zero key not registered by
     // SteamInit (KN5IO::addDLCKey); registered = installed per the manifest.
     if (result.file->dlcKey && *result.file->dlcKey != 0 && dlcKeys.count(*result.file->dlcKey) == 0) {
@@ -71,13 +77,32 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
         std::printf("ERROR: no models.ini in %s\n", trackDir.c_str());
         return std::nullopt;
     }
+    // TrackAvatar::init3D (0x1401c8740): one KN5IO for every model; its
+    // skin folders from system/cfg/track_skins.ini, [FOLDER_n] NAME for n =
+    // 0.. while the section exists → content/tracks/<track>/skins/<NAME>
+    // ("ADDED TRACK SKIN OVERRIDE: %S"); then Model::load per model into the
+    // track's one Model.
+    std::unique_ptr<render::Model> trackModel;
+    std::vector<std::string> trackFolders;
+    if (r.graphics != nullptr) {
+        trackModel = std::make_unique<render::Model>("TRACK");
+        if (const auto skins = config::Ini::load((r.root / "system" / "cfg" / "track_skins.ini").string())) {
+            for (int n = 0; skins->hasSection("FOLDER_" + std::to_string(n)); ++n) {
+                const std::string name = skins->getString("FOLDER_" + std::to_string(n), "NAME");
+                trackFolders.push_back("content/tracks/" + r.track + "/skins/" + name);
+                std::printf("ADDED TRACK SKIN OVERRIDE: %s\n", name.c_str());
+            }
+        }
+    }
     for (int n = 0; models->hasSection("MODEL_" + std::to_string(n)); ++n) {
         const std::string section = "MODEL_" + std::to_string(n);
         if (!isZero(models->getVector3(section, "POSITION")) || !isZero(models->getVector3(section, "ROTATION"))) {
             std::printf("WARNING: %s has a POSITION/ROTATION; how it is applied is not reversed — ignored\n", section.c_str());
         }
-        const auto file = loadKn5(r.root, trackDir + models->getString(section, "FILE"), r.dlcKeys);
+        const std::string kn5 = trackDir + models->getString(section, "FILE");
+        const auto file = loadKn5(r.root, kn5, r.dlcKeys, r.graphics == nullptr);
         if (!file) return std::nullopt;
+        if (trackModel) render::loadModel(*trackModel, *file, lastBytes, *r.graphics, kn5, trackFolders);
         model::FlattenOptions trackOptions;
         trackOptions.skipAlphaBlended = r.bench != nullptr;
         model::flattenKn5(*file, core::mat44f{}, s.geometry, s.stats, trackOptions);
@@ -132,10 +157,37 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
         message("Loading Car 1: " + carGuiName(r.root, r.car, r.dlcKeys));
         // content/cars/<model>/<model>.kn5 — the path log.txt shows the
         // original loading first for the car.
-        const auto carFile = loadKn5(r.root, "content/cars/" + r.car + "/" + r.car + ".kn5", r.dlcKeys);
+        const std::string carKn5 = "content/cars/" + r.car + "/" + r.car + ".kn5";
+        const auto carFile = loadKn5(r.root, carKn5, r.dlcKeys, r.graphics == nullptr);
         if (!carFile) return std::nullopt;
         model::flattenKn5(*carFile, s.spawn, s.geometry, s.stats);
+        if (r.graphics != nullptr) {
+            // CarLodManager::loadLod (0x1400e4370): a KN5IO with the skin
+            // folder content/cars/<car>/skins/<CarAvatar::getCurrentSkin>.
+            // The skin: [CAR_0] SKIN when its folder exists; else the
+            // original picks one at random ("Skin %S not available,
+            // selecting random skin", RaceManager::initOffline) — the choice
+            // (isSkinAvailable, getModelSkins, ksRand) is not ported, so no
+            // skin folder.
+            std::vector<std::string> carFolders;
+            const std::string skinDir = "content/cars/" + r.car + "/skins/" + r.skin;
+            std::error_code ec;
+            if (!r.skin.empty() && fs::is_directory(r.root / skinDir, ec)) {
+                carFolders.push_back(skinDir);
+            } else {
+                std::printf("Skin %s not available, selecting random skin\n", r.skin.c_str());
+                std::printf("WARNING: the random skin choice is not ported; the car keeps its kn5 textures\n");
+            }
+            render::Kn5Scene carScene = render::buildKn5Scene(*carFile, lastBytes, *r.graphics, carKn5, carFolders);
+            // The debug placement: a node at AC_PIT_0 (the physics' body
+            // matrix is not wired to the renderer yet).
+            auto carNode = std::make_unique<render::Node>("CAR_0");
+            carNode->matrix = s.spawn;
+            if (carScene.root) carNode->addChild(std::move(carScene.root));
+            trackModel->addChild(std::move(carNode));
+        }
     }
+    if (trackModel) s.scene = std::move(trackModel);
 
     std::printf("debug view: %zu meshes drawn, %zu inactive, %zu invisible, %zu skinned skipped; %zu vertices, %zu triangles\n",
                 s.stats.meshesDrawn, s.stats.meshesSkippedInactive, s.stats.meshesSkippedInvisible, s.stats.skinnedSkipped,

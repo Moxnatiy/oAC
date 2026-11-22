@@ -196,7 +196,9 @@ void Screen2D::end(const Frame& frame, bool clear) {
     // Game::onIdle (0x140242730): beginScene, then the screen-space mode
     // (0x1402048e0) for GUI::render, renderHUD and evOnPostGui.
     gm.beginScene();
-    if (clear) {
+    if (scene_) {
+        scene_(gm);
+    } else if (clear) {
         const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
         gm.clearRenderTarget(black);
     }

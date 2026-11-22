@@ -16,6 +16,7 @@
 #include "render/graphics_manager.h"
 
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -61,6 +62,12 @@ public:
 
     render::GraphicsManager* graphics() { return graphics_.get(); }
 
+    // The 3D scene, drawn in end() after GraphicsManager::beginScene and
+    // before the screen-space mode — Game::onIdle's order (the Sim renders,
+    // then the GUI). When set, end()'s own clear is skipped (the scene's
+    // camera clears). Empty: none.
+    void setScene(std::function<void(render::GraphicsManager&)> scene) { scene_ = std::move(scene); }
+
 private:
     struct Texture {
         kgl::KGLTexture* texture = nullptr;
@@ -91,6 +98,7 @@ private:
     void* fontFor(int face, float size);
 
     std::unique_ptr<render::GraphicsManager> graphics_;
+    std::function<void(render::GraphicsManager&)> scene_;
     bool kglReady_ = false;
     std::vector<Texture> textures_;
     std::vector<std::filesystem::path> fontFiles_; // by face

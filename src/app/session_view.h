@@ -10,10 +10,12 @@
 #include "benchmark.h"
 #include "gfx/debug_view.h"
 #include "model/kn5_flatten.h"
+#include "render/scene_kn5.h"
 
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -29,6 +31,11 @@ struct LodGeometry {
 };
 
 struct SessionView {
+    // KunosSim's scene (render/scene_kn5.h), when the request has a
+    // GraphicsManager: the track's Model (TrackAvatar::init3D) and the car
+    // (CarLodManager::loadLod's LOD A) under a node at the spawn (the debug
+    // placement: the physics' isn't wired to the renderer yet).
+    std::unique_ptr<render::Node> scene;
     model::FlatGeometry geometry;
     model::FlattenStats stats;
     std::uint32_t trackIndexCount = 0;
@@ -40,6 +47,8 @@ struct SessionView {
 struct SessionRequest {
     std::filesystem::path root;
     std::string track, layout, car;            // car: the offline session's [RACE] MODEL
+    std::string skin;                          // [CAR_0] SKIN
+    render::GraphicsManager* graphics = nullptr; // set: build KunosSim's scene too
     const BenchmarkView* bench = nullptr;      // set: the replay's cars instead of `car`
     std::set<std::int32_t> dlcKeys;
     std::function<void(const std::string&)> splashMessage;
