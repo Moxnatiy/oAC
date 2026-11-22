@@ -5,6 +5,8 @@
 
 #include "core/math.h"
 
+#include <array>
+
 namespace oac::render {
 
 // plane4f (acs.pdb, 0x10): n · p + d.
@@ -25,6 +27,10 @@ public:
     // intersect(s) (0x140229220): false as soon as a plane's
     // ((cx·nx + cy·ny) + cz·nz) + d exceeds the radius.
     bool intersect(const core::sphere& s) const;
+    // getCorners(out) (0x140228ac0): the NDC corners (−1,−1,0), (1,−1,0),
+    // (1,1,0), (−1,1,0), then the same at z 1, each through invViewProj as
+    // ((M2k·y + M1k·x) + M3k·z) + M4k, times 1/w.
+    std::array<core::vec3f, 8> getCorners() const;
 
     core::mat44f matViewProj;  // 0x8
     plane4f planes[6];         // 0x48

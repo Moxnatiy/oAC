@@ -6,30 +6,7 @@
 
 namespace oac::gfx {
 
-namespace {
-
-core::vec3f normalizeOrKeep(core::vec3f v) {
-    const float l = std::sqrt(v.y * v.y + v.x * v.x + v.z * v.z);
-    if (l != 0.0f) v = {v.x / l, v.y / l, v.z / l};
-    return v;
-}
-
-} // namespace
-
-core::mat44f createLookAt(const core::vec3f& eye, const core::vec3f& target, const core::vec3f& up) {
-    const core::vec3f z = normalizeOrKeep({eye.x - target.x, eye.y - target.y, eye.z - target.z});
-    const core::vec3f x = normalizeOrKeep({up.y * z.z - up.z * z.y, up.z * z.x - up.x * z.z, up.x * z.y - up.y * z.x});
-    const core::vec3f y = normalizeOrKeep({x.z * z.y - z.z * x.y, z.z * x.x - x.z * z.x, z.x * x.y - z.y * x.x});
-    core::mat44f m;
-    m.M11 = x.x; m.M12 = y.x; m.M13 = z.x; m.M14 = 0.0f;
-    m.M21 = x.y; m.M22 = y.y; m.M23 = z.y; m.M24 = 0.0f;
-    m.M31 = x.z; m.M32 = y.z; m.M33 = z.z; m.M34 = 0.0f;
-    m.M41 = -(eye.y * x.y + eye.x * x.x + eye.z * x.z);
-    m.M42 = -(eye.y * y.y + eye.x * y.x + eye.z * y.z);
-    m.M43 = -(eye.y * z.y + eye.x * z.x + eye.z * z.z);
-    m.M44 = 1.0f;
-    return m;
-}
+using core::normalizeOrKeep;
 
 void setFromHeadingUp(core::mat44f& m, const core::vec3f& h, const core::vec3f& u) {
     const core::vec3f r = normalizeOrKeep({u.z * h.y - u.y * h.z, u.x * h.z - h.x * u.z, h.x * u.y - u.x * h.y});

@@ -131,7 +131,8 @@ class Renderable;
 // when it differs from the last one.
 class MaterialFilter {
 public:
-    void apply(Material& m, const RenderContext& ctx);
+    virtual ~MaterialFilter() = default;
+    virtual void apply(Material& m, const RenderContext& ctx);
     // resetMaterialCache (0x140219dd0).
     void resetMaterialCache() { lastMaterial_ = nullptr; }
 

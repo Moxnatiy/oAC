@@ -26,6 +26,7 @@
 #include "gfx/device.h"
 #include "gfx/screen2d.h"
 #include "render/camera_pass.h"
+#include "render/shadow_maps.h"
 #include "race_ini_check.h"
 #include "race_manager.h"
 #include "start_game.h"
@@ -317,6 +318,7 @@ int main(int argc, char** argv) {
     gmVideo.height = video.height;
     gmVideo.anisotropic = video.anisotropic;
     gmVideo.ppHDREnabled = video.ppHDREnabled;
+    gmVideo.shadowMapSize = video.shadowMapSize;
     if (!screen.init(*device, opt.root, gmVideo, renderFlags, fontFile, &error)) {
         std::printf("ERROR: %s\n", error.c_str());
         return 1;
@@ -449,6 +451,7 @@ int main(int argc, char** argv) {
 
     std::optional<app::SessionView> session;
     std::optional<app::SunAnimator> sunAnimator;
+    std::unique_ptr<render::ShadowMaps> shadowMaps; // the scene camera's (CameraForward ← CameraShadowMapped)
     gfx::DebugView view;
     core::vec3f eye{}, lo{}, hi{};
     float yaw = 0.0f, pitch = -0.15f;
@@ -677,7 +680,18 @@ int main(int argc, char** argv) {
                     pass.clearMode = render::CameraClearMode::ColorAndDepth;
                     pass.clearColor[3] = 1.0f;
                     pass.maxLayer = 1.0e9f;
-                    render::renderPass(gm, pass, *session->scene);
+                    // CameraShadowMapped::render (0x14020cec0): the shadow
+                    // maps, the screen's targets back, the main pass. The
+                    // viewport back to the screen is ours (the shadow pass
+                    // leaves the map's; who restores it in the original —
+                    // CameraForward::render — is not read).
+                    if (!shadowMaps) shadowMaps = std::make_unique<render::ShadowMaps>(gm, gm.videoSettings.shadowMapSize);
+                    shadowMaps->shadowMapPass(pass, cam.matrix, cam.nearPlane, *session->scene);
+                    kgl::kglSetRenderTargets(kgl::kglGetScreenRenderTarget(), kgl::kglGetScreenDepthTarget());
+                    gm.setViewport(0, 0, gm.videoSettings.width, gm.videoSettings.height);
+                    std::vector<kgl::KGLRenderTarget*> shadowRT;
+                    for (const auto& rt : shadowMaps->targets()) shadowRT.push_back(rt.kidDepth);
+                    render::renderPass(gm, pass, *session->scene, &shadowRT);
                 });
             } else if (bench) {
                 view.draw(*device, *frame, viewProj, items);

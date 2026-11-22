@@ -38,6 +38,7 @@ struct VideoSettings {
     int width = 0;              // 0x4
     int height = 0;             // 0x8
     int anisotropic = 0;        // 0x1c
+    int shadowMapSize = 2048;   // 0x24 (video.ini [VIDEO] SHADOW_MAP_SIZE, 0 → 2048)
     bool ppHDREnabled = false;  // 0x38
 };
 
@@ -154,6 +155,17 @@ public:
     // 0x60 fogBlend, 0x64 fogColor, 0x70 cloudCover, 0x74 cloudCutoff, 0x78
     // cloudColor, 0x7c cloudOffset, 0x90 saturation, 0x94 gameTime.
     void updateLightingSetttings();
+    // setShadowMapBias(a, b, c) (0x140204a40): shadowMapSize < 2040 → each
+    // ×2 (2.0 at 0x1404a6864); < 1020 → ×2 again; cbShadowMap 0xc0 ← (a,
+    // b, c).
+    void setShadowMapBias(float a, float b, float c);
+    // setShadowMapMatrix(i, m) (0x140204af0): mᵀ into cbShadowMap at 0x00
+    // (i 0), 0x40 (1), else 0x80.
+    void setShadowMapMatrix(int i, const core::mat44f& m);
+    // setShadowMapTexture(i, rt) (0x140204bf0): a target → its depth at
+    // pixel slot 6 + i (kglSetTextureRT) and cbShadowMap 0xcc = 1/width;
+    // none → kglSetTexture(6 + i, null).
+    void setShadowMapTexture(int i, kgl::KGLRenderTarget* depth);
     // setCustomSunDirection(v) (0x140204560): customSunDirection = v (the
     // flag is not touched).
     void setCustomSunDirection(const core::vec3f& v) { customSunDirection = v; }

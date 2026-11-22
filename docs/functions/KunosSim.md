@@ -762,6 +762,92 @@ shadow factor it samples from the shadow maps (`sample_compare` on t0–t2
 through cbShadowMaps); with no shadow pass the factor is 0 — ambient only.
 The shadow pass comes next.
 
+### The shadow maps — `CameraShadowMapped` (acs.pdb 0x2a0), read 2026-11-23 (`ghidra_projects/decomp/shadows.c`, `.asm`)
+
+Fields: `Camera` 0x0; `shadowMapSettings` (vector of `ShadowMapSettings`
+{nearSplit, farSplit, height}) 0x210; `shadowBias` 0x228; `shadowRT`
+(vector of RenderTarget*) 0x230; `shadowMatrices` (vector of mat44f)
+0x248; `stableShadowMatrix` 0x260.
+
+* **ctor** 0x14020bdd0: `Camera(name, graphics)`; shadowBias 2e-6 then
+  **0.003**; `shadowRT` resized to 3 (nulls), `shadowMatrices` to 3,
+  `shadowMapSettings` to 4; each shadow RT = `new RenderTarget(graphics,
+  eR32F, size, size, false, true, 1)` — size = `videoSettings.
+  shadowMapSize` (+0x34 of VideoSettings), with a depth buffer; the
+  settings {0, 1.8 (0x3fe66666)}, {1.8, 20 (0x41a00000)}, {20, 180
+  (0x43340000)}, {180, 500 (0x43fa0000)} (heights 0); `setShadowMapBias(
+  bias·1.8·0.001, bias·19.2 (0x4191999a)·0.001, bias·160 (0x43200000)·
+  0.001)` (0.001 = 0x3a83126f); `system/cfg/lighting.ini` `[LIGHT]` →
+  every setting's `height = [LIGHT] LIGHT_HEIGHT`.
+* `GraphicsManager::setShadowMapBias(a, b, c)` 0x140204a40: shadowMapSize
+  < 2040 → each ×2; < 1020 → ×2 again; cbShadowMap 0xc0 ← (a, b, c).
+* `setShadowMapsSplits(s0, s1, s2, s3)` 0x14020d5f0: the settings {0, s0},
+  {s0, s1}, {s1, s2}, {s2, s3}; `setShadowMapBias(bias·s0·0.001,
+  (s1 − s0)·bias·0.001, (s2 − s1)·bias·0.001)` (who calls it: not read).
+* `render(root, dt)` 0x14020cec0: `shadowMapPass` (vtable +0x28), the
+  screen's targets back, `renderPass` (vtable +0x30).
+* `shadowMapPass(root, dt)` 0x14020d6a0: depth normal, blend opaque; a
+  `MaterialFilterSM`; a `CameraMeshFilter(camera, Shadowgen,
+  (int)maxLayer)`; for i = 0..2: `beginShadowMapPass(i, ctx, <a matrix of
+  the camera's — which, in the disassembly>)`, pvs `Shadows` around
+  `root->render`, targets null, `setShadowMapTexture(i, shadowRT[i])`,
+  `setShadowMapMatrix(i, shadowMatrices[i])`.
+* `beginShadowMapPass(i, ctx, m)` 0x14020c4f0: cull back, depth normal;
+  the light direction (graphics lightingSettings.lightDirection,
+  normalised); `createShadowMapMatrix(m, a + settings[i].nearSplit, a +
+  settings[i].farSplit, dir, settings[i].height, view, proj)` (a: a float
+  of the camera's, to read); setProjectionMatrix(proj), setViewMatrix(view);
+  `shadowMatrices[i] = XMMatrixMultiply(view, proj)`; the camera's frustum
+  ← it; `setShadowMapTexture(i, null)`; `kglSetRenderTargets(null,
+  shadowRT[i]'s depth (+0x20))`; viewport over the RT; clear its depth to 1.
+* `createShadowMapMatrix(m, near, far, dir, height, view, proj)`
+  0x14020c790 (from the disassembly): stableShadowMatrix = m; pos = row 4;
+  a perspective — `aspect = (float)width / (float)height` of the video,
+  `f = 1/tanf((fov·k)·0.5)`, M11 = f/aspect, M22 = f, `dz = 1/(near −
+  far)`, M33 = dz·far, M34 = −1, M43 = (near·far)·dz; the camera's look-at
+  `createLookAt(pos, −row3 + pos, row2)`; `BoundingFrustum(
+  XMMatrixMultiply(lookAt, persp))` and its `getCorners`. The light: `up =
+  row3 − (row3·dir)·dir` (dot `(r.x·d.x + r.y·d.y) + r.z·d.z`), (1, 0, 0)
+  when its squared length is 0 or a NaN, normalised; **view =
+  createLookAt(pos, pos + dir, up)**. Each corner through the view
+  (`((c.x·V1k + c.y·V2k) + c.z·V3k) + V4k`); min x/y start at 9999999
+  (0x4b18967f) / 999999 (0x497423f0), max at their negatives (JNC / JBE;
+  z's min and max are tracked and unused). **proj** zero but M11 = 2 /
+  (maxX − minX), M22 = 2 / (maxY − minY), M33 = −0.001 (0xba83126f), M41 =
+  (maxX + minX)/(minX − maxX), M42 likewise, M43 = 0.5, M44 = 1. **`height`
+  is not used.**
+* `beginShadowMapPass` reads the camera's `matrix` (+0xc, passed by
+  shadowMapPass) and `nearPlane` (+0x70): near/far = nearPlane + the
+  split's. `setShadowMapsSplits`'s callers are the camera modes
+  (CameraModeStart::updateCar, CameraCarManager::update, the drivable,
+  on-board, track cameras): without one the ctor's splits stand.
+* `GraphicsManager::setShadowMapMatrix(i, m)` 0x140204af0: mᵀ into
+  cbShadowMap at 0x00 / 0x40 / 0x80 (i 0, 1, else). `setShadowMapTexture(i,
+  rt)` 0x140204bf0: rt → `kglSetTextureRT(6 + i, rt->kidDepth)` and
+  cbShadowMap 0xcc = 1/(float)width, return; null → `kglSetTexture(6 + i,
+  null)`.
+* `BoundingFrustum::getCorners` 0x140228ac0: the NDC corners (−1,−1,0),
+  (1,−1,0), (1,1,0), (−1,1,0), the same at z 1, through invViewProj as
+  `((M2k·y + M1k·x) + M3k·z) + M4k` (±1 multiplies exact), times 1/w.
+* `Shader::useNullPS` (0x94) is written (Shader's ctor, MaterialFilterSM)
+  and **read nowhere** (FindOperand `byte ptr […+ 0x94]`).
+
+**Ported** (2026-11-23): `render/shadow_maps.h` (ShadowMaps,
+MaterialFilterSM), `getCorners`, the three GraphicsManager setters,
+`createLookAt` moved to `core/transform.h`. The session draws the shadow
+maps before the main pass; the sun now lights the track and the
+buildings' shadows fall across the pit lane. Not checked against acs.exe
+bit for bit (the oracle cannot call createShadowMapMatrix: it uses
+MSVCP120's `_Orphan_all`, not filled by ode_oracle).
+* `MaterialFilterSM(graphics)` 0x140229840: shaders `ksShadowGen`
+  (smNormal, `useNullPS = true`), `ksShadowGenAT` (smAlphaTested),
+  `ksShadowGenSKIN` (smSkinned, `useNullPS`). `apply(material, ctx)`
+  0x140229a00: the material's shader's ilType 1 → smSkinned; blend opaque
+  (0xa0 = 0) → smNormal; else the first resource at slot 0 bound as a
+  texture, smAlphaTested; setShader; blend opaque; an alpha material's
+  CBuffer at slot 4 committed; cull none when `doubleFaceShadow` (0xa8),
+  else back.
+
 ### `PvsProcessor` (acs.pdb 0x9f030) — read 2026-11-23
 
 `rc` 0x0, `renderMode` 0x8 (`Classic` 0, `Default` 1, `Shadows` 2),

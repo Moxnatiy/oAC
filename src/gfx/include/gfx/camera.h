@@ -9,10 +9,8 @@
 
 namespace oac::gfx {
 
-// mat44f::createLookAt (acs.exe 0x140024090): z = normalize(eye − target),
-// x = normalize(up × z), y = z × x (normalised); rows (x.x y.x z.x 0) …,
-// translation −(eye·x, eye·y, eye·z). A zero-length vector is left as is.
-core::mat44f createLookAt(const core::vec3f& eye, const core::vec3f& target, const core::vec3f& up);
+// mat44f::createLookAt (acs.exe 0x140024090): core/transform.h's.
+using core::createLookAt;
 
 // mat44f::setFromHeadingUp (0x1400602f0): row 1 = normalize(up × heading)
 // (as the instructions compute it: (u.z·h.y − u.y·h.z, u.x·h.z − h.x·u.z,

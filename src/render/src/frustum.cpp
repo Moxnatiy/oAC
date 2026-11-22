@@ -64,6 +64,21 @@ bool BoundingFrustum::intersect(const core::sphere& s) const {
     return true;
 }
 
+std::array<core::vec3f, 8> BoundingFrustum::getCorners() const {
+    static constexpr float kCorners[8][3] = {{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0},
+                                             {-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}};
+    const core::mat44f& m = invViewProj;
+    std::array<core::vec3f, 8> out;
+    for (int i = 0; i < 8; ++i) {
+        const float x = kCorners[i][0], y = kCorners[i][1], z = kCorners[i][2];
+        const float w = 1.0f / (m.M24 * y + m.M14 * x + m.M34 * z + m.M44);
+        out[static_cast<std::size_t>(i)] = {w * (m.M21 * y + m.M11 * x + m.M31 * z + m.M41),
+                                            w * (m.M22 * y + m.M12 * x + m.M32 * z + m.M42),
+                                            w * (m.M23 * y + m.M13 * x + m.M33 * z + m.M43)};
+    }
+    return out;
+}
+
 core::vec3f getScale(const core::mat44f& m) {
     return {rowLength(m.M11, m.M12, m.M13), rowLength(m.M21, m.M22, m.M23), rowLength(m.M31, m.M32, m.M33)};
 }

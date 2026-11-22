@@ -271,6 +271,35 @@ void GraphicsManager::updateLightingSetttings() {
     cb.set(&l.gameTime, 0x94, 4);
 }
 
+void GraphicsManager::setShadowMapBias(float a, float b, float c) {
+    float v[3] = {a, b, c};
+    if (videoSettings.shadowMapSize < 0x7f8) {
+        for (float& x : v) x = x * 2.0f;
+    }
+    if (videoSettings.shadowMapSize < 0x3fc) {
+        for (float& x : v) x = x * 2.0f;
+    }
+    sysBuffers.cbShadowMap.set(v, 0xc0, 0xc);
+}
+
+void GraphicsManager::setShadowMapMatrix(int i, const core::mat44f& m) {
+    const float t[16] = {m.M11, m.M21, m.M31, m.M41, m.M12, m.M22, m.M32, m.M42,
+                         m.M13, m.M23, m.M33, m.M43, m.M14, m.M24, m.M34, m.M44};
+    const int offset = i == 0 ? 0 : (i == 1 ? 0x40 : 0x80);
+    sysBuffers.cbShadowMap.set(t, offset, 0x40);
+}
+
+void GraphicsManager::setShadowMapTexture(int i, kgl::KGLRenderTarget* depth) {
+    const unsigned slot = static_cast<unsigned>(i + 6);
+    if (depth == nullptr) {
+        kgl::kglSetTexture(slot, nullptr);
+        return;
+    }
+    kgl::kglSetTextureRT(slot, depth);
+    const float inv = 1.0f / static_cast<float>(kgl::kglRenderTargetGetWidth(depth));
+    sysBuffers.cbShadowMap.set(&inv, 0xcc, 4);
+}
+
 core::vec3f GraphicsManager::getLDRColor(const core::vec3f& c) const {
     if (videoSettings.ppHDREnabled) return c;
     const float yz = c.z < c.y ? c.y : c.z;
