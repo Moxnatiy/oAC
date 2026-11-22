@@ -743,8 +743,12 @@ Fields: `name` 0x0, `shader` 0x20, `doubleFace` 0x28, `wireFrame` 0x29,
 * `WorldMatrixTraverser::traverse` (0x14021abf0; called from
   `Sim::renderScene` 0x14019e5d7): an active node that needs a world matrix
   or has children gets `matrixWS = matrix` (no parent) or
-  XMMatrixMultiply(matrix, parent's matrixWS) (0x140056cf0, not read), then
-  its children. `Node(name)` sets `needsMatrixWS` 1 (0x14020dc41),
+  XMMatrixMultiply(matrix, parent's matrixWS) (CALL 0x140056cf0 at
+  0x14021ac79), then its children. **`XMMatrixMultiply`'s grouping**
+  (0x140056cf0, disassembly): per row the four packed products summed as
+  `(x0·b0 + x2·b2) + (x1·b1 + x3·b3)` — not left to right; `core::mulXM`
+  (`core::mul` sums left to right and stays where its callers were
+  checked). `Node(name)` sets `needsMatrixWS` 1 (0x14020dc41),
   `Mesh(name)` 0 (0x140225c91): a mesh draws under its parent's world
   matrix (kn5 meshes have no matrix of their own).
 * `Mesh::compile` (0x140225f00): warnings for a recompile (which zeroes
@@ -778,20 +782,75 @@ Fields: `name` 0x0, `shader` 0x20, `doubleFace` 0x28, `wireFrame` 0x29,
   52 models loaded). Why is not established; ours prints them and falls
   back to the variable's own buffer, as the code read does.
 
+### `SkinnedMesh` (acs.pdb 0x188) — read 2026-11-22
+
+Layout: `Renderable` (0x108: `castShadows` 0xe0, `isVisible` 0xe1,
+`isTransparent` 0xe2, `noCull` 0xe3, `boundingSphere` 0xe4, `layer` 0xf4,
+`lodIN` 0xf8, `lodOUT` 0xfc, `isStatic` 0x100); `vertices` 0x108
+(`SkinnedMeshVertex` 0x4c: pos, normal, texCoord, tangent, `weights` vec4
+0x2c, `bones` vec4 0x3c); `indices` 0x120; `material` 0x138; `bones` 0x148
+(`SkinnedBone` 0x68: `bone` Node* 0x0, `offsetMatrix` 0x8,
+`connectionName` 0x48); `vb` 0x160; `ib` 0x168; `bonesBuffer` 0x170;
+`bonesStagingBuffer` 0x178 (`mat44f*`); `compiledIndicesCount` 0x180;
+`compiledVerticesCount` 0x184. Decompilation `ghidra_projects/decomp/
+skinnedmesh.c`, `.asm`.
+
+* `SkinnedMesh(name)` 0x14022bda0: `Renderable(name)`; dword 0x101 at
+  0xe0 (`castShadows`, `isVisible` 1; `isTransparent`, `noCull` 0),
+  `layer` 0, `needsMatrixWS` 0 (0x14022be7b..8b).
+* `addBone(Node*, mat44f)` 0x14022c7a0: `{node, matrix, node->name}`
+  pushed.
+* `compile(ctx)` 0x14022c910: "WARNING: Skinned Mesh %S is already
+  compiled"; "WARNING ZERO VERTICES IN SKINNED MESH %S" + `fflush`; **only
+  with indices**: "WARNING: SKINNED MESH %S has NULL material", more than
+  0xfffa vertices "WARNING,SKINNED MESH %S HAS %d vertices"; old buffers
+  freed; `VertexBuffer<SkinnedMeshVertex>`, `IndexBuffer`;
+  `updateBoundingSphere` (always, unlike `Mesh`); `initBonesBuffer(ctx->
+  graphics)`; the counts.
+* `initBonesBuffer` 0x14022cb30: `new CBuffer(13, bones · 0x40)` and
+  `new mat44f[bones]` zeroed.
+* `render(ctx)` 0x14022cdc0: `compiledIndicesCount > 2`; the mesh filter
+  (vtable +8, with `this`); the material filter; `setVB`, `setIB`,
+  `commitShaderChanges`, `updateBonesBuffer`, `drawPrimitive(indices, 0,
+  0, vertices)`, then **`Node::render`** (the world matrix and children).
+* `updateBonesBuffer` 0x14022ce90: for each bone `staging[i] =
+  offsetMatrix · bone->matrixWS` (`XMMatrixMultiply` inlined in the lambda
+  at 0x14022b850 — the same grouping), `CBuffer::map(staging, n · 0x40)`,
+  `commit`.
+* `updateBoundingSphere` 0x14022cf30: from zero, the centroid (sum ·
+  (1/count) — the count through `CVTSI2SS` with the 2⁶⁴ correction for a
+  negative, 0x14022d051), the radius the largest `(dy² + dx²) + dz²` root
+  (0x14022d113..0x14022d13d).
+
+**The bones in KN5IO**: `loadBinaryV2` adds a node to its parent (vtable +8)
+**before** reading its children, so a skinned mesh's bones are looked up
+with `root->findChildByName(name, true)` in the tree read so far; a miss
+is queued (`BoneSolvePair` 0x68: mesh, name, matrix — `bonesToSolve` 0xa8)
+and solved after the file by `load` (lambda 0x140214140: "ERROR LATE
+SOLVING BONE: %S", `loadSuccess = false`), appended to the bones **after**
+the ones found at once. `root` is `load`'s own root (`this->root =`,
+0x1402151a0); its first child is the model.
+
+`Node::findChildByName(name, recursive)` 0x14020de40 (vtable +0x28): for
+each child in order, an equal name returns it; else with `recursive` the
+child's own search — depth first, pre-order.
+
 ### The port (2026-11-22): `render/scene.h`, `render/scene_kn5.h`, `tools/scene_probe`
 
 `Material`, `MaterialVar`, `MaterialFilter`, `CameraMeshFilter`, `Node`,
 `Mesh`, `traverseWorldMatrices`, and the kn5 → scene build (materials,
 nodes, meshes compiled), with `ResourceStore` (`render/resource_store.h`)
-and the skin folders. Not ported: `SkinnedMesh` (skipped and counted),
+and the skin folders, `SkinnedMesh` with its bones. Not ported:
 `BoundingFrustum::intersect` (it only drops what lies outside the view),
 `sphere::transform`'s radius. `scene_probe <install> <kn5> <out.bmp>
 [--skin <folder>]... [--pre <kn5>]...` draws one kn5 (opaque pass, then
 transparent with depth no-write) from a fixed viewing direction; `--pre`
 files go through the same GraphicsManager first (the store's sharing).
 **lotus_elise_sc.kn5 draws whole with its own shaders and textures** — 52
-materials, 67 textures, 2 skinned meshes skipped. The picture is dark: the
-lighting buffer is still zero (stage 4).
+materials, 67 textures, 2 skinned meshes (4 bones);
+`content/driver/driver_no_HANS.kn5`: 2 skinned meshes, 57 bones, all found
+while reading (no late solving), drawn in the bind pose whole. The picture
+is dark: the lighting buffer is still zero (stage 4).
 
 Measured against `captures/scene_pp_off/log.txt` (2026-11-22): the
 `LOADING MODEL` / `SKINNED TEXTURE` / `Assign texture override` / `ERROR

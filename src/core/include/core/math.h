@@ -52,6 +52,26 @@ inline mat44f mul(const mat44f& a, const mat44f& b) {
     return r;
 }
 
+// a * b as DirectX::XMMatrixMultiply computes it (acs.exe 0x140056cf0, the
+// same code inlined in SkinnedMesh::updateBonesBuffer's lambda 0x14022b850):
+// per row, packed products summed (x0·b0 + x2·b2) + (x1·b1 + x3·b3) — not
+// left to right as `mul` does. Sums that differ only by operand order are
+// equal bit for bit.
+inline mat44f mulXM(const mat44f& a, const mat44f& b) {
+    const float* x = &a.M11;
+    const float* y = &b.M11;
+    mat44f r;
+    float* o = &r.M11;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            const float even = x[i * 4 + 0] * y[0 * 4 + j] + x[i * 4 + 2] * y[2 * 4 + j];
+            const float odd = x[i * 4 + 1] * y[1 * 4 + j] + x[i * 4 + 3] * y[3 * 4 + j];
+            o[i * 4 + j] = even + odd;
+        }
+    }
+    return r;
+}
+
 // p * M with w = 1.
 inline vec3f transformPoint(const vec3f& p, const mat44f& m) {
     return {p.x * m.M11 + p.y * m.M21 + p.z * m.M31 + m.M41, p.x * m.M12 + p.y * m.M22 + p.z * m.M32 + m.M42,

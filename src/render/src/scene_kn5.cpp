@@ -45,13 +45,27 @@ Texture textureFromName(const std::vector<Texture>& textures, const std::string&
     return {};
 }
 
+// BoneSolvePair (acs.pdb, 0x68): a bone not in the tree yet when its
+// skinned mesh was read.
+struct BoneSolvePair {
+    SkinnedMesh* skinnedMesh;
+    std::string boneName;
+    core::mat44f matrix;
+};
+
+// loadBinaryV2 (0x140215aa0): a node is made, read, added to its parent
+// (vtable +8, 0x140215ed5) and only then are its children read — so a
+// skinned mesh's bones are looked up (root->findChildByName(name, true))
+// in the tree read so far, in file order.
 struct Builder {
     const model::Kn5File& file;
     GraphicsManager& graphics;
     Kn5Scene& out;
     int version;
+    Node& root;                            // KN5IO::root, load's own root
+    std::vector<BoneSolvePair> bonesToSolve; // KN5IO::bonesToSolve 0xa8
 
-    std::unique_ptr<Node> node(const model::Kn5Node& n) {
+    void node(const model::Kn5Node& n, Node& parent) {
         std::unique_ptr<Node> made;
         switch (n.nodeClass) {
         case model::Kn5NodeClass::eNode:
@@ -88,24 +102,67 @@ struct Builder {
             made = std::move(m);
             break;
         }
-        case model::Kn5NodeClass::eSkinnedMesh:
-            ++out.skinnedSkipped; // SkinnedMesh: not ported
-            return nullptr;
+        case model::Kn5NodeClass::eSkinnedMesh: {
+            auto m = std::make_unique<SkinnedMesh>(n.name);
+            m->castShadows = n.castShadows != 0;
+            m->isVisible = n.isVisible != 0;
+            m->isTransparent = n.isTransparent != 0;
+            for (const model::Kn5Bone& b : n.bones) {
+                if (Node* bone = root.findChildByName(b.name, true))
+                    m->addBone(bone, b.bindMatrix);
+                else
+                    bonesToSolve.push_back({m.get(), b.name, b.bindMatrix});
+            }
+            m->vertices.resize(n.skinnedVertices.size());
+            for (std::size_t i = 0; i < n.skinnedVertices.size(); ++i) {
+                const model::Kn5SkinnedVertex& v = n.skinnedVertices[i];
+                m->vertices[i] = {{v.pos.x, v.pos.y, v.pos.z},
+                                  {v.normal.x, v.normal.y, v.normal.z},
+                                  {v.texCoord.x, v.texCoord.y},
+                                  {v.tangent.x, v.tangent.y, v.tangent.z},
+                                  {v.weights.x, v.weights.y, v.weights.z, v.weights.w},
+                                  {v.bones.x, v.bones.y, v.bones.z, v.bones.w}};
+            }
+            m->indices = n.indices;
+            if (n.materialId >= 0 && static_cast<std::size_t>(n.materialId) < out.materials.size())
+                m->material = out.materials[static_cast<std::size_t>(n.materialId)];
+            else
+                std::printf("ERROR: matid=%d\n", n.materialId);
+            // Older files leave the constructor's values: layer 0; lodIN and
+            // lodOUT are Renderable's (not read — 0).
+            m->layer = n.layer.value_or(0);
+            m->lodIN = n.lodIn.value_or(0.0f);
+            m->lodOUT = n.lodOut.value_or(0.0f);
+            made = std::move(m);
+            break;
+        }
         default:
             std::printf("ERROR newNode IS NULL\n");
-            return nullptr;
+            return;
         }
         made->isActive = n.isActive != 0;
-        for (const model::Kn5Node& c : n.children) {
-            if (auto child = node(c)) made->addChild(std::move(child));
+        Node* self = made.get();
+        parent.addChild(std::move(made));
+        for (const model::Kn5Node& c : n.children) node(c, *self);
+    }
+
+    // load (0x1402151a0), after the file: each queued bone by name from the
+    // root ("ERROR LATE SOLVING BONE: %S" when still missing), appended to
+    // its mesh's bones (the lambda at 0x140214140).
+    void solveBones() {
+        for (const BoneSolvePair& p : bonesToSolve) {
+            if (Node* bone = root.findChildByName(p.boneName, true))
+                p.skinnedMesh->addBone(bone, p.matrix);
+            else
+                std::printf("ERROR LATE SOLVING BONE: %s\n", p.boneName.c_str());
         }
-        return made;
     }
 };
 
-void compileAll(Node& n) {
+void compileAll(Node& n, GraphicsManager& graphics) {
     if (auto* m = dynamic_cast<Mesh*>(&n)) m->compile();
-    for (auto& c : n.nodes) compileAll(*c);
+    if (auto* s = dynamic_cast<SkinnedMesh*>(&n)) s->compile(&graphics);
+    for (auto& c : n.nodes) compileAll(*c, graphics);
 }
 
 } // namespace
@@ -197,13 +254,16 @@ Kn5Scene buildKn5Scene(const model::Kn5File& file, std::span<const std::uint8_t>
         }
         out.materials.push_back(std::move(m));
     }
-    // loadBinaryV2 under a root, whose first child is the model (step 8).
-    Builder b{file, graphics, out, file.version};
-    std::unique_ptr<Node> top = b.node(file.root);
-    out.root = std::move(top);
+    // loadBinaryV2 under load's own root; the bones solved; the root's first
+    // child is the model (removeChild, the root deleted).
+    Node loadRoot("");
+    Builder b{file, graphics, out, file.version, loadRoot, {}};
+    b.node(file.root, loadRoot);
+    b.solveBones();
+    if (!loadRoot.nodes.empty()) out.root = std::move(loadRoot.nodes.front());
     if (out.root) {
-        compileAll(*out.root);
         out.root->parent = nullptr;
+        compileAll(*out.root, graphics);
     }
     return out;
 }

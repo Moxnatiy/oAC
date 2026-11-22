@@ -48,6 +48,14 @@ void bounds(const render::Node& n, core::vec3f& lo, core::vec3f& hi, const core:
     for (const auto& c : n.nodes) bounds(*c, lo, hi, c->needsMatrixWS ? c->matrixWS : world, any);
 }
 
+void countSkinned(const render::Node& n, int& meshes, int& bones) {
+    if (const auto* s = dynamic_cast<const render::SkinnedMesh*>(&n)) {
+        ++meshes;
+        bones += static_cast<int>(s->bones.size());
+    }
+    for (const auto& c : n.nodes) countSkinned(*c, meshes, bones);
+}
+
 bool writeBmp(const char* path, const std::vector<std::uint8_t>& rgba, std::uint32_t w, std::uint32_t h) {
     std::ofstream f(path, std::ios::binary);
     if (!f) return false;
@@ -187,8 +195,10 @@ int main(int argc, char** argv) {
         std::memcpy(pixels.data(), SDL_MapGPUTransferBuffer(dev, tb, false), pixels.size());
         SDL_UnmapGPUTransferBuffer(dev, tb);
         SDL_ReleaseGPUTransferBuffer(dev, tb);
-        std::printf("scene_probe: %zu materials, %zu textures, %d texture errors, %d skinned meshes skipped\n",
-                    scene.materials.size(), scene.textures.size(), scene.textureErrors, scene.skinnedSkipped);
+        int skinned = 0, bones = 0;
+        countSkinned(*scene.root, skinned, bones);
+        std::printf("scene_probe: %zu materials, %zu textures, %d texture errors, %d skinned meshes (%d bones)\n",
+                    scene.materials.size(), scene.textures.size(), scene.textureErrors, skinned, bones);
         if (!writeBmp(pos[2].c_str(), pixels, W, H)) return 1;
     }
     kgl::kglShutdown();

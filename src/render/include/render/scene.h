@@ -86,7 +86,7 @@ private:
     void initShaderVars(bool keep);
 };
 
-class Mesh;
+class Renderable;
 
 // MaterialFilter (vtable +8 apply 0x140219d90): a material applied only
 // when it differs from the last one.
@@ -114,7 +114,7 @@ class CameraMeshFilter {
 public:
     CameraMeshFilter(const CameraLod* camera, RenderPassID pass, int layer) : camera_(camera), pass_(pass), layer_(layer) {}
     // `world`: the world matrix in force (Node::render set it).
-    bool isVisible(const Mesh& mesh, const core::mat44f& world) const;
+    bool isVisible(const Renderable& mesh, const core::mat44f& world) const;
     RenderPassID passID() const { return pass_; }
 
 private:
@@ -139,6 +139,10 @@ public:
     virtual void render(const RenderContext& ctx);
     // addChild (0x14020dd80).
     void addChild(std::unique_ptr<Node> child);
+    // findChildByName(name, recursive) (0x14020de40; vtable +0x28): each
+    // child in order — its name equal → it; else, when `recursive`, the
+    // child's own search — depth first, pre-order. Null when none.
+    Node* findChildByName(const std::string& name, bool recursive);
 
     core::mat44f matrix;                        // 0x8
     core::mat44f matrixWS;                      // 0x48
@@ -151,20 +155,10 @@ public:
     bool isActive = true;                       // 0xd8
 };
 
-// Mesh (acs.pdb, 0x168) with Renderable's fields (0xe0..0x100).
-class Mesh : public Node {
+// Renderable (acs.pdb, 0x108): what CameraMeshFilter reads of a mesh.
+class Renderable : public Node {
 public:
-    // Mesh(name) (0x140225be0): needsMatrixWS = 0 (0x140225c91) — a mesh is
-    // drawn with its parent node's world matrix (Node::render sets it).
-    explicit Mesh(std::string name) : Node(std::move(name)) { needsMatrixWS = false; }
-    ~Mesh() override;
-    // render(ctx) (0x1402261a0).
-    void render(const RenderContext& ctx) override;
-    // compile (0x140225f00): the vertex and index buffers, the bounding
-    // sphere, the compiled counts.
-    void compile();
-
-    // Renderable
+    explicit Renderable(std::string name) : Node(std::move(name)) {}
     bool castShadows = false;      // 0xe0
     bool isVisible = true;         // 0xe1
     bool isTransparent = false;    // 0xe2
@@ -174,7 +168,21 @@ public:
     float lodIN = 0.0f;            // 0xf8
     float lodOUT = 0.0f;           // 0xfc
     bool isStatic = false;         // 0x100
-    // Mesh
+};
+
+// Mesh (acs.pdb, 0x168).
+class Mesh : public Renderable {
+public:
+    // Mesh(name) (0x140225be0): needsMatrixWS = 0 (0x140225c91) — a mesh is
+    // drawn with its parent node's world matrix (Node::render sets it).
+    explicit Mesh(std::string name) : Renderable(std::move(name)) { needsMatrixWS = false; }
+    ~Mesh() override;
+    // render(ctx) (0x1402261a0).
+    void render(const RenderContext& ctx) override;
+    // compile (0x140225f00): the vertex and index buffers, the bounding
+    // sphere, the compiled counts.
+    void compile();
+
     struct Vertex {
         float pos[3], normal[3], uv[2], tangent[3];
     };
@@ -190,6 +198,53 @@ public:
 private:
     // updateBoundingSphere (0x140226280).
     void updateBoundingSphere();
+};
+
+// SkinnedBone (acs.pdb, 0x68).
+struct SkinnedBone {
+    Node* bone = nullptr;          // 0x0
+    core::mat44f offsetMatrix;     // 0x8
+    std::string connectionName;    // 0x48: the bone node's name
+};
+
+// SkinnedMesh (acs.pdb, 0x188): a mesh whose vertices follow up to four
+// bone nodes, the bone matrices in a constant buffer at slot 13.
+class SkinnedMesh : public Renderable {
+public:
+    // SkinnedMesh(name) (0x14022bda0): castShadows and isVisible 1
+    // (dword 0x101 at +0xe0), layer 0, needsMatrixWS 0 (0x14022be7b..8b).
+    explicit SkinnedMesh(std::string name);
+    ~SkinnedMesh() override;
+    // render(ctx) (0x14022cdc0; vtable +0x18).
+    void render(const RenderContext& ctx) override;
+    // compile(ctx) (0x14022c910): the buffers, the bounding sphere, the
+    // bones buffer, the compiled counts — all only when there are indices.
+    void compile(GraphicsManager* graphics);
+    // addBone(node, offset) (0x14022c7a0): {node, offset, node's name}
+    // appended.
+    void addBone(Node* bone, const core::mat44f& offset);
+
+    struct Vertex {
+        float pos[3], normal[3], uv[2], tangent[3], weights[4], bones[4];
+    };
+    std::vector<Vertex> vertices;          // 0x108 (SkinnedMeshVertex, 76 bytes)
+    std::vector<std::uint16_t> indices;    // 0x120
+    std::shared_ptr<Material> material;    // 0x138
+    std::vector<SkinnedBone> bones;        // 0x148
+    kgl::KGLVertexBuffer* vb = nullptr;    // 0x160
+    kgl::KGLIndexBuffer* ib = nullptr;     // 0x168
+    std::unique_ptr<CBuffer> bonesBuffer;  // 0x170
+    std::vector<core::mat44f> bonesStagingBuffer; // 0x178 (new mat44f[n], zeroed)
+    unsigned compiledIndicesCount = 0;     // 0x180
+    unsigned compiledVerticesCount = 0;    // 0x184
+
+private:
+    // updateBoundingSphere (0x14022cf30).
+    void updateBoundingSphere();
+    // initBonesBuffer(graphics) (0x14022cb30).
+    void initBonesBuffer();
+    // updateBonesBuffer(ctx) (0x14022ce90).
+    void updateBonesBuffer();
 };
 
 // WorldMatrixTraverser::traverse (0x14021abf0): for an active node that

@@ -134,7 +134,7 @@ void MaterialFilter::apply(Material& m, const RenderContext& ctx) {
 // lodIN² and max(lodOUT, radius)². The frustum test
 // (BoundingFrustum::intersect) is not ported: it only drops meshes whose
 // sphere lies outside the view.
-bool CameraMeshFilter::isVisible(const Mesh& m, const core::mat44f& world) const {
+bool CameraMeshFilter::isVisible(const Renderable& m, const core::mat44f& world) const {
     if (layer_ < m.layer) return false;
     if (pass_ == Shadowgen && !m.castShadows) return false;
     if (m.isTransparent) {
@@ -177,6 +177,110 @@ void Node::render(const RenderContext& ctx) {
     for (auto& c : nodes) {
         if (c->isActive) c->render(ctx);
     }
+}
+
+Node* Node::findChildByName(const std::string& n, bool recursive) {
+    for (auto& c : nodes) {
+        if (c->name == n) return c.get();
+        if (recursive) {
+            if (Node* f = c->findChildByName(n, true)) return f;
+        }
+    }
+    return nullptr;
+}
+
+SkinnedMesh::SkinnedMesh(std::string n) : Renderable(std::move(n)) {
+    castShadows = true;
+    isVisible = true;
+    needsMatrixWS = false;
+}
+
+SkinnedMesh::~SkinnedMesh() {
+    if (vb != nullptr) kgl::kglDestroyVertexBuffer(vb);
+    if (ib != nullptr) kgl::kglDestroyIndexBuffer(ib);
+}
+
+void SkinnedMesh::addBone(Node* bone, const core::mat44f& offset) { bones.push_back({bone, offset, bone->name}); }
+
+void SkinnedMesh::compile(GraphicsManager* graphics) {
+    // CompileContext::graphics goes to initBonesBuffer, whose CBuffer does
+    // not use it (CBuffer(slot, size) takes none).
+    (void)graphics;
+    if (ib != nullptr || vb != nullptr) std::printf("WARNING: Skinned Mesh %s is already compiled\n", name.c_str());
+    if (vertices.empty()) {
+        std::printf("WARNING ZERO VERTICES IN SKINNED MESH %s\n", name.c_str());
+        std::fflush(nullptr);
+    }
+    if (indices.empty()) return;
+    if (!material) std::printf("WARNING: SKINNED MESH %s has NULL material\n", name.c_str());
+    if (vertices.size() > 0xfffa) std::printf("WARNING,SKINNED MESH %s HAS %zu vertices\n", name.c_str(), vertices.size());
+    if (vb != nullptr) kgl::kglDestroyVertexBuffer(vb);
+    if (ib != nullptr) kgl::kglDestroyIndexBuffer(ib);
+    vb = kgl::kglCreateVertexBuffer(static_cast<unsigned>(vertices.size() * sizeof(Vertex)), sizeof(Vertex), vertices.data());
+    ib = kgl::kglCreateIndexBuffer(static_cast<unsigned>(indices.size() * 2), indices.data());
+    updateBoundingSphere();
+    initBonesBuffer();
+    compiledIndicesCount = static_cast<unsigned>(indices.size());
+    compiledVerticesCount = static_cast<unsigned>(vertices.size());
+}
+
+// CBuffer(13, bones · 0x40) and a zeroed staging array of one matrix per
+// bone.
+void SkinnedMesh::initBonesBuffer() {
+    bonesBuffer = std::make_unique<CBuffer>(13, static_cast<int>(bones.size()) * 0x40);
+    core::mat44f zero;
+    zero.M11 = zero.M22 = zero.M33 = zero.M44 = 0.0f;
+    bonesStagingBuffer.assign(bones.size(), zero);
+}
+
+// Each bone: staging[i] = offsetMatrix · bone's matrixWS (XMMatrixMultiply
+// inlined, 0x14022b850: core::mulXM); then CBuffer::map(staging, n · 0x40)
+// and commit.
+void SkinnedMesh::updateBonesBuffer() {
+    for (std::size_t i = 0; i < bones.size(); ++i)
+        bonesStagingBuffer[i] = core::mulXM(bones[i].offsetMatrix, bones[i].bone->matrixWS);
+    bonesBuffer->map(bonesStagingBuffer.data(), static_cast<int>(bones.size()) * 0x40);
+    bonesBuffer->commit();
+}
+
+// More than 2 indices compiled; the mesh filter; the material; the
+// buffers; commitShaderChanges; the bones; drawPrimitive; then
+// Node::render (the world matrix and the children).
+void SkinnedMesh::render(const RenderContext& ctx) {
+    if (compiledIndicesCount <= 2) return;
+    if (ctx.meshFilter != nullptr && !ctx.meshFilter->isVisible(*this, ctx.graphics->getWorldMatrix())) return;
+    if (material && ctx.materialFilter != nullptr) ctx.materialFilter->apply(*material, ctx);
+    kgl::kglSetVertexBuffer(vb);
+    kgl::kglSetIndexBuffer(ib);
+    ctx.graphics->commitShaderChanges();
+    updateBonesBuffer();
+    kgl::kglDrawIndexed(compiledIndicesCount, 0, 0);
+    Node::render(ctx);
+}
+
+// As Mesh::updateBoundingSphere but always run and from zero: the centroid
+// (sum · (1/count), 0x14022d06b), the radius the largest (dy² + dx²) + dz²
+// root (0x14022d113..0x14022d13d).
+void SkinnedMesh::updateBoundingSphere() {
+    core::vec3f c;
+    for (const Vertex& v : vertices) {
+        c.x = c.x + v.pos[0];
+        c.y = c.y + v.pos[1];
+        c.z = c.z + v.pos[2];
+    }
+    const float inv = 1.0f / static_cast<float>(vertices.size());
+    c.x = inv * c.x;
+    c.y = inv * c.y;
+    c.z = inv * c.z;
+    float r = 0.0f;
+    for (const Vertex& v : vertices) {
+        const float dx = v.pos[0] - c.x, dy = v.pos[1] - c.y, dz = v.pos[2] - c.z;
+        const float s = dy * dy + dx * dx + dz * dz;
+        const float d = s == 0.0f ? 0.0f : std::sqrt(s);
+        if (d > r) r = d;
+    }
+    boundingSphere.center = c;
+    boundingSphere.radius = r;
 }
 
 Mesh::~Mesh() {
@@ -244,9 +348,9 @@ void Mesh::updateBoundingSphere() {
 
 void traverseWorldMatrices(Node& n) {
     if (!n.isActive || (!n.needsMatrixWS && n.nodes.empty())) return;
-    // XMMatrixMultiply(matrix, parent's matrixWS); its grouping is
-    // DirectXMath's, not checked (core::mul).
-    n.matrixWS = n.parent == nullptr ? n.matrix : core::mul(n.matrix, n.parent->matrixWS);
+    // XMMatrixMultiply(matrix, parent's matrixWS) (CALL 0x140056cf0 at
+    // 0x14021ac79): core::mulXM, its grouping read in the disassembly.
+    n.matrixWS = n.parent == nullptr ? n.matrix : core::mulXM(n.matrix, n.parent->matrixWS);
     for (auto& c : n.nodes) traverseWorldMatrices(*c);
 }
 

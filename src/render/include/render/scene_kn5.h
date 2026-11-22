@@ -6,8 +6,9 @@
 // resources), the node tree with its meshes, each mesh compiled. Textures
 // go through GraphicsManager's ResourceStore under "<kn5's folder>::<name>"
 // and skin folders override them (KN5IO::addTextureFolder,
-// getSkinOverridenTexturePath). Not ported yet: skinned meshes (class 3
-// nodes are skipped and counted), the DLC gate (the caller checks `dlcKey`).
+// getSkinOverridenTexturePath); skinned meshes with their bones (looked up
+// as the file is read, the rest after it). Not ported yet: the DLC gate
+// (the caller checks `dlcKey`).
 
 #include "model/kn5.h"
 #include "render/resource_store.h"
@@ -25,7 +26,6 @@ struct Kn5Scene {
     std::unique_ptr<Node> root;
     std::vector<std::shared_ptr<Material>> materials;
     std::vector<Texture> textures; // MaterialList::textures; the store owns them
-    int skinnedSkipped = 0;
     int textureErrors = 0;
     Kn5Scene() = default;
     Kn5Scene(Kn5Scene&&) = default;
