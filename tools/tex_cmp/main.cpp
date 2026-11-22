@@ -406,6 +406,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: tex_cmp <file.kn5> <d3dx_probe.log> | --bc-gen <n> <cases> | --bc-cmp <cases> <results>\n");
         return 2;
     }
+    const bool linear = argc >= 4 && std::strcmp(argv[3], "defaults") == 0;
     std::ifstream in(argv[1], std::ios::binary);
     const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const oac::model::Kn5Result parsed = oac::model::parseKn5(bytes);
@@ -439,12 +440,15 @@ int main(int argc, char** argv) {
         if (it == theirs.end()) continue;
         ++textures;
         std::string error;
-        const auto img = oac::kgl::decodeImage(bytes.data() + t.dataOffset, static_cast<std::size_t>(t.size), &error);
+        auto img = oac::kgl::decodeImage(bytes.data() + t.dataOffset, static_cast<std::size_t>(t.size), &error);
         if (!img) {
             std::printf("%s: ours cannot decode (%s); theirs fmt %d, %u levels\n", t.name.c_str(), error.c_str(), it->second.format,
                         it->second.mips);
             continue;
         }
+        // The chain as kgl's loader makes it: TRIANGLE for a buffer,
+        // LINEAR for the default load info (`defaults`, as from a file).
+        oac::kgl::completeMipChain(*img, linear ? oac::kgl::MipFilter::Linear : oac::kgl::MipFilter::Triangle);
         const int ours = dxgiOf(img->format);
         unsigned same = 0;
         const std::size_t n = std::min(img->levels.size(), it->second.hashes.size());

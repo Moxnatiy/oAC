@@ -1,5 +1,6 @@
 #include "kgl/kgl.h"
 
+#include "kgl/d3dx_mips.h"
 #include "kgl/dxbc.h"
 #include "kgl/image.h"
 #include "kgl/msl.h"
@@ -721,13 +722,17 @@ void kglCBufferBind(KGLCBuffer* cb, unsigned slot) {
 
 // ---- textures and samplers --------------------------------------------
 namespace {
-KGLTexture* textureFrom(const std::uint8_t* data, std::size_t size, const std::string& name) {
+// `filter`: the mip filter D3DX builds the chain with — TRIANGLE for
+// KGLTexture(data, size)'s load info, LINEAR for the default one
+// kglCreateTextureFromFile uses (docs/functions/kgl.md).
+KGLTexture* textureFrom(const std::uint8_t* data, std::size_t size, const std::string& name, MipFilter filter) {
     std::string why;
-    const auto img = decodeImage(data, size, &why);
+    auto img = decodeImage(data, size, &why);
     if (!img) {
         std::printf("ERROR: kgl cannot decode %s: %s\n", name.c_str(), why.c_str());
         return nullptr;
     }
+    completeMipChain(*img, filter);
     auto* t = new KGLTexture;
     t->texture = makeTexture(*img);
     t->width = img->width;
@@ -746,11 +751,11 @@ KGLTexture* kglCreateTextureFromFile(const std::filesystem::path& path) {
         std::printf("ERROR: D3DX11CreateShaderResourceViewFromFileA failed %s\n", path.string().c_str());
         return nullptr;
     }
-    return textureFrom(bytes->data(), bytes->size(), path.string());
+    return textureFrom(bytes->data(), bytes->size(), path.string(), MipFilter::Linear);
 }
 
 KGLTexture* kglCreateTextureFromBuffer(const void* data, unsigned size) {
-    return textureFrom(static_cast<const std::uint8_t*>(data), size, "(memory)");
+    return textureFrom(static_cast<const std::uint8_t*>(data), size, "(memory)", MipFilter::Triangle);
 }
 
 KGLTexture* kglCreateTextureFromBufferWithFormat(const void* data, unsigned format, unsigned width, unsigned height) {

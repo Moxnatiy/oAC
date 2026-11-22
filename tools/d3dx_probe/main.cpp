@@ -115,9 +115,12 @@ static int bcOracle(const char* casesPath, const char* outPath) {
     float px[64];
     while (std::fread(&kind, 4, 1, in) == 1 && std::fread(px, sizeof px, 1, in) == 1) {
         unsigned char block[16] = {};
-        if (kind == 1) enc1(block, px, 0);
-        else if (kind == 3) enc3(block, px, 0);
-        else enc5(block, px, 0);
+        // kind + 10: the same with the dither argument 1.
+        const int dither = kind > 10 ? 1 : 0;
+        const int k = kind > 10 ? kind - 10 : kind;
+        if (k == 1) enc1(block, px, dither);
+        else if (k == 3) enc3(block, px, dither);
+        else enc5(block, px, dither);
         std::fwrite(block, 16, 1, out);
     }
     std::fflush(out);
@@ -201,7 +204,12 @@ int main(int argc, char** argv) {
         li.MipFilter = 4;
         li.pSrcInfo = nullptr;
         ID3D11ShaderResourceView* srv = nullptr;
-        if (FAILED(createSrv(dev, data, static_cast<SIZE_T>(size), &li, nullptr, &srv, nullptr)) || srv == nullptr) {
+        // `<kn5> <log> defaults`: no load info — what kglCreateTextureFromFile
+        // (0x1400190e0 → KGLTexture(path) 0x140023820) passes to
+        // D3DX11CreateShaderResourceViewFromFileW, whose defaults are the
+        // same for memory.
+        ImageLoadInfo* pli = (argc >= 4 && std::strcmp(argv[3], "defaults") == 0) ? nullptr : &li;
+        if (FAILED(createSrv(dev, data, static_cast<SIZE_T>(size), pli, nullptr, &srv, nullptr)) || srv == nullptr) {
             std::fprintf(out, "%s: info %ux%u fmt %d mips %u file %u — create failed\n", name.c_str(), info.Width, info.Height,
                          info.Format, info.MipLevels, info.ImageFileFormat);
             continue;

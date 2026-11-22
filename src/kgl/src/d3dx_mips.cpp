@@ -1,5 +1,9 @@
 #include "kgl/d3dx_mips.h"
 
+#include "kgl/image.h"
+
+#include <algorithm>
+
 #include <cmath>
 #include <cstring>
 
@@ -116,23 +120,87 @@ std::vector<float> triangleFilterRGBA(const std::vector<float>& src, std::uint32
     return out;
 }
 
+std::vector<float> linearFilterRGBA(const std::vector<float>& src, std::uint32_t sw, std::uint32_t sh, std::uint32_t dw,
+                                    std::uint32_t dh) {
+    struct Tap {
+        std::uint32_t i0, i1;
+        float w0, w1;
+    };
+    // 0x180018f10 (wrap: no MIRROR bit in the filter).
+    auto taps = [](std::uint32_t s, std::uint32_t d) {
+        std::vector<Tap> t(d);
+        const float ratio = static_cast<float>(s) / static_cast<float>(d);
+        for (std::uint32_t u = 0; u < d; ++u) {
+            const float x = (static_cast<float>(u) + B(0x3f000000)) * ratio + B(0x3f000000);
+            const auto i = static_cast<std::int32_t>(x);
+            const float w0 = (static_cast<float>(i) + B(0x3f800000)) - x;
+            std::int32_t i0 = i - 1;
+            if (i0 < 0) i0 = static_cast<std::int32_t>(s) - 1;
+            std::uint32_t i1 = static_cast<std::uint32_t>(i);
+            if (i1 >= s) i1 = 0;
+            t[u] = {static_cast<std::uint32_t>(i0), i1, w0, B(0x3f800000) - w0};
+        }
+        return t;
+    };
+    const auto xt = taps(sw, dw), yt = taps(sh, dh);
+    std::vector<float> out(static_cast<std::size_t>(dw) * dh * 4);
+    for (std::uint32_t y = 0; y < dh; ++y) {
+        const float* r0 = src.data() + static_cast<std::size_t>(yt[y].i0) * sw * 4;
+        const float* r1 = src.data() + static_cast<std::size_t>(yt[y].i1) * sw * 4;
+        for (std::uint32_t x = 0; x < dw; ++x) {
+            const Tap& tx = xt[x];
+            float* o = out.data() + (static_cast<std::size_t>(y) * dw + x) * 4;
+            for (int c = 0; c < 4; ++c) {
+                const float a = tx.w0 * r0[tx.i0 * 4 + c] + tx.w1 * r0[tx.i1 * 4 + c];
+                const float b = tx.w0 * r1[tx.i0 * 4 + c] + tx.w1 * r1[tx.i1 * 4 + c];
+                o[c] = a * yt[y].w0 + b * yt[y].w1;
+            }
+        }
+    }
+    return out;
+}
+
 std::vector<std::uint8_t> triangleDownsampleRGBA32F(const std::vector<std::uint8_t>& src, std::uint32_t sw, std::uint32_t sh,
-                                                    std::uint32_t dw, std::uint32_t dh) {
+                                                    std::uint32_t dw, std::uint32_t dh, MipFilter filter) {
     std::vector<float> in(src.size() / 4);
     std::memcpy(in.data(), src.data(), in.size() * 4);
-    const std::vector<float> f = triangleFilterRGBA(in, sw, sh, dw, dh, false);
+    const std::vector<float> f =
+        filter == MipFilter::Linear ? linearFilterRGBA(in, sw, sh, dw, dh) : triangleFilterRGBA(in, sw, sh, dw, dh, false);
     std::vector<std::uint8_t> out(f.size() * 4);
     std::memcpy(out.data(), f.data(), out.size());
     return out;
 }
 
+void completeMipChain(Image& img, MipFilter filter) {
+    int bc = 0;
+    if (img.format == SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM) bc = 1;
+    if (img.format == SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM) bc = 2;
+    if (img.format == SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM) bc = 3;
+    const bool f32 = img.format == SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT;
+    if (!(img.format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM || bc != 0 || f32) || img.cube || img.levels.empty()) return;
+    std::uint32_t full = 1;
+    for (std::uint32_t s = std::max(img.width, img.height); s > 1; s /= 2) ++full;
+    std::uint32_t lw = std::max<std::uint32_t>(1, img.width >> (img.levels.size() - 1));
+    std::uint32_t lh = std::max<std::uint32_t>(1, img.height >> (img.levels.size() - 1));
+    while (img.levels.size() < full) {
+        const std::uint32_t nw = std::max<std::uint32_t>(1, lw / 2), nh = std::max<std::uint32_t>(1, lh / 2);
+        img.levels.push_back(bc != 0 ? triangleDownsampleBC(bc, img.levels.back(), lw, lh, nw, nh, filter)
+                             : f32   ? triangleDownsampleRGBA32F(img.levels.back(), lw, lh, nw, nh, filter)
+                                     : triangleDownsampleRGBA8(img.levels.back(), lw, lh, nw, nh, filter));
+        lw = nw;
+        lh = nh;
+    }
+    img.levelCount = static_cast<std::uint32_t>(img.levels.size());
+}
+
 std::vector<std::uint8_t> triangleDownsampleRGBA8(const std::vector<std::uint8_t>& src, std::uint32_t sw, std::uint32_t sh,
-                                                  std::uint32_t dw, std::uint32_t dh) {
+                                                  std::uint32_t dw, std::uint32_t dh, MipFilter filter) {
     const float inv255 = B(0x3b808081); // Decode: byte · 0.00392156886
     const float k255 = B(0x437f0000);   // Encode: 255
     std::vector<float> in(src.size());
     for (std::size_t i = 0; i < src.size(); ++i) in[i] = static_cast<float>(src[i]) * inv255;
-    const std::vector<float> f = triangleFilterRGBA(in, sw, sh, dw, dh);
+    const std::vector<float> f =
+        filter == MipFilter::Linear ? linearFilterRGBA(in, sw, sh, dw, dh) : triangleFilterRGBA(in, sw, sh, dw, dh);
     std::vector<std::uint8_t> out(f.size());
     for (std::size_t i = 0; i < f.size(); ++i) {
         // Encode: clamped to [0, 255]'s float range, · 255, rounded to

@@ -480,7 +480,7 @@ void encodeDXT5(std::uint8_t* block, const float in[16][4]) {
 }
 
 std::vector<std::uint8_t> triangleDownsampleBC(int bc, const std::vector<std::uint8_t>& src, std::uint32_t sw, std::uint32_t sh,
-                                               std::uint32_t dw, std::uint32_t dh) {
+                                               std::uint32_t dw, std::uint32_t dh, MipFilter filter) {
     const std::size_t blockBytes = bc == 1 ? 8 : 16;
     // Decode the whole level.
     std::vector<float> img(static_cast<std::size_t>(sw) * sh * 4);
@@ -498,7 +498,8 @@ std::vector<std::uint8_t> triangleDownsampleBC(int bc, const std::vector<std::ui
                     if (X < sw && Y < sh) std::memcpy(&img[(static_cast<std::size_t>(Y) * sw + X) * 4], px[y * 4 + x], 16);
                 }
         }
-    const std::vector<float> f = triangleFilterRGBA(img, sw, sh, dw, dh);
+    const std::vector<float> f =
+        filter == MipFilter::Linear ? linearFilterRGBA(img, sw, sh, dw, dh) : triangleFilterRGBA(img, sw, sh, dw, dh);
     // Encode, a partial block filled from columns and rows {0, 0, 0, 1}
     // (CCodecDXT::Encode's table at the block's edge).
     static const std::uint32_t pat[4] = {0, 0, 0, 1};

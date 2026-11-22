@@ -246,9 +246,32 @@ pixel format a scan of the install's headers found).
   accumulation, the decoder and the encoder agree; four hypotheses
   (filtering from two levels up, from the unencoded floats, block-aligned
   sizes, the edge pattern) were tried and refuted — the source is still to
-  be found in the binary (BltTriangle2D's handling of a 2-pixel axis).
-  Also open: R32G32B32A32_FLOAT (hangar's Old_Hangar4.dds), cube maps, PNG
-  through WIC.
+  be found in the binary. Narrowed since: it happens **only for BC
+  formats** (R8G8B8A8 levels of the same sizes agree) and **with both
+  filters** (TRIANGLE and LINEAR), and the encoder with the dither
+  argument 1 does not explain it either — so it lies in CCodecDXT's
+  handling of a partial block or in the image box CImageSlice hands the
+  BLT (the codec copies it from D3DX11_BLT +0x14 to +0xa0..+0xb4 and
+  compares it with the rect +0x30..+0x44 to choose between decoding the
+  existing block and filling the edge) — `CImageSlice::Allocate` and
+  ResampleTexture's BLT set-up are the next to read.
+* **Mip filters by loader** (2026-11-23): `kglCreateTextureFromBuffer`
+  (KGLTexture's load info: MipFilter 4) builds the chain with TRIANGLE;
+  `kglCreateTextureFromFile` passes no load info, and
+  `CAsyncTextureProcessor::Initialize` (0x1800176bc) leaves every field −1,
+  which `Process` (0x180017760) turns into Filter 3 and MipFilter 3 —
+  **LINEAR**, `CBlt::BltLinear2D` (0x180019010): the taps of 0x180018f10
+  (t = ((float)u + 0.5) · (src/dst) + 0.5, i = (int)t, i − 1 weighted
+  ((float)i + 1) − t, i weighted 1 − that, wrapped), (wx0·a + wx1·b)·wy0 +
+  (wx0·c + wx1·d)·wy1, not clamped — checked in the disassembly. Ported
+  (`linearFilterRGBA`, `completeMipChain(img, filter)` called by kgl's
+  loaders; `image.cpp` now returns the file's levels only). Measured with
+  `d3dx_probe.exe <kn5> <log> defaults` / `tex_cmp <kn5> <log> defaults`:
+  lotus 64/67, driver_ocolus 19/20, imola 89/110 fully identical — the
+  rest the same BC 2-pixel levels. R32G32B32A32_FLOAT (no clamp, the codec
+  copies): Old_Hangar4.dds 6000×3000, all 13 levels identical. PNG through
+  WIC: driver_ocolus's PNGs identical, level 0 and every generated level.
+  Still open: cube maps.
 
 `kglCreateSampler(filter, address, maxAnisotropy, mipLodBias)`
 (0x140018be0): filter 0 → ANISOTROPIC (0x55) with that max anisotropy; 1 →

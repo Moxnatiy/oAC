@@ -190,30 +190,8 @@ std::optional<Image> decodeDds(const std::uint8_t* d, std::size_t size, std::str
             h = std::max<std::uint32_t>(1, h / 2);
         }
     }
-    // D3DX's full chain (MipLevels default): the missing levels of an
-    // R8G8B8A8 or BC1/2/3 texture through its triangle filter, each from
-    // the one before (kgl/d3dx_mips.h). Float formats and cube maps: not
-    // yet — they keep the file's levels.
-    int bc = 0;
-    if (img.format == SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM) bc = 1;
-    if (img.format == SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM) bc = 2;
-    if (img.format == SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM) bc = 3;
-    const bool f32 = img.format == SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT;
-    if ((img.format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM || bc != 0 || f32) && !img.cube) {
-        std::uint32_t full = 1;
-        for (std::uint32_t s = std::max(img.width, img.height); s > 1; s /= 2) ++full;
-        std::uint32_t lw = std::max<std::uint32_t>(1, img.width >> (img.levels.size() - 1));
-        std::uint32_t lh = std::max<std::uint32_t>(1, img.height >> (img.levels.size() - 1));
-        while (img.levels.size() < full) {
-            const std::uint32_t nw = std::max<std::uint32_t>(1, lw / 2), nh = std::max<std::uint32_t>(1, lh / 2);
-            img.levels.push_back(bc != 0 ? triangleDownsampleBC(bc, img.levels.back(), lw, lh, nw, nh)
-                                 : f32   ? triangleDownsampleRGBA32F(img.levels.back(), lw, lh, nw, nh)
-                                         : triangleDownsampleRGBA8(img.levels.back(), lw, lh, nw, nh));
-            lw = nw;
-            lh = nh;
-        }
-        img.levelCount = static_cast<std::uint32_t>(img.levels.size());
-    }
+    // The levels the file holds; D3DX's full chain is the loader's
+    // (completeMipChain in kgl/d3dx_mips.h, by the load info's filter).
     return img;
 }
 
@@ -236,7 +214,7 @@ std::optional<Image> decodePng(const std::uint8_t* d, std::size_t size, std::str
     img.width = static_cast<std::uint32_t>(rgba->w);
     img.height = static_cast<std::uint32_t>(rgba->h);
     img.levelCount = 1;
-    img.generateMips = true; // D3DX11's default MipLevels: the whole chain
+    // D3DX11's whole chain: completeMipChain (by the loader).
     std::vector<std::uint8_t> level(static_cast<std::size_t>(img.width) * img.height * 4);
     for (std::uint32_t y = 0; y < img.height; ++y) {
         std::memcpy(&level[static_cast<std::size_t>(y) * img.width * 4], static_cast<const std::uint8_t*>(rgba->pixels) + static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba->pitch),
