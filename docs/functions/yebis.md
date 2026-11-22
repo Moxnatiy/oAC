@@ -1229,6 +1229,47 @@ a₂b₂) + a₃b₃ into a temporary; `GPUMath_ColorMatrixSaturation`
 0x3e990abb, 0x3f162c13, 0x3dea747e), diagonal (1 − w)·s + w, the rest of
 the row (0 − w)·s + w.
 
+## Debt: what YEBIS still needs (parked 2026-11-22)
+
+The maintainer parked YEBIS on 2026-11-22: the scene renderer comes first,
+measured against the original with `video.ini [POST_PROCESS] ENABLED=0`
+(the plain `CameraForward`, ksCameraYebis.md "Post-processing off"). Where
+YEBIS stands: Initialize, `UpdateParameters`, the case's setters and the
+sources match the original (2485/2485 device calls; CPostEffect's bytes 0
+of 758 words differ after Initialize and after the setters). What is left,
+in the order it is needed:
+
+1. **The frame on the CPU** — `ApplyEffects` → `BeginPostEffectScene` →
+   `EndPostEffectScene` → `_Process` / `_PreProcess` / `_InternalProcess`,
+   `ApplyEffects_DepthFactorAlpha`, the glare's, depth of field's and
+   luminance passes; `CTextureUtil`'s draw helpers (`DrawRectGPU_*`),
+   `CTinyEffect` (passes, shaders, the 4096-byte constant buffer),
+   `TEXSHADERSET`. The case reaches 642 functions (316 KB); 402 (~190 KB)
+   are not cited in `src/yebis` (part of them STL and `PPFX::String`, not
+   to port). Measure: the oracle's frame log, `yebis_probe` extended past
+   Initialize (structure first, with the blobs masked, then the bytes).
+2. **The branches the case does not take** (refused today): falloffs,
+   light shaft, motion blur, heat shimmer and its particles, the
+   vignetting modes, optical vignetting, a tonemap destination, aperture
+   shape 5, the Airy disc, the float-format depth factor range — each
+   when a ppfilters preset or an option reaches it.
+3. **A device behind the `d3d.h` seam** — kgl / SDL_GPU: render targets
+   (R16G16B16A16, R11G11B10), MSAA and resolve, depth textures as
+   shader resources, the dynamic vertex ring (WRITE_DISCARD), the 1×1
+   staging read-backs of the auto exposure (their latency in frames is to
+   be measured on the original). The embedded DXBC already translate and
+   compile.
+4. **Kunos's side** (ksCameraYebis.md): `readPPSetOptions` (ppfilters ini
+   → `pp`; the case types the values in by hand), `initRenderTargets`,
+   `initPostProcessing`, `updateYebisParameters` (the camera fields),
+   `renderApplyEffect` with the depth-resolve shader, the FXAA pass,
+   `KGLPostProcessing`, `YebisPP`, `KGLYebisParticle*`.
+5. **The open questions below.**
+
+When the scene renderer matches the original without post-processing,
+YEBIS resumes with item 1; the picture with it on is then measured with
+`ENABLED=1` (the lighting changes too: `HDR_OFF_MULT` is 1 there).
+
 ## Not established
 
 * Which parameter is the uninitialised word at 0x974, and whether any
