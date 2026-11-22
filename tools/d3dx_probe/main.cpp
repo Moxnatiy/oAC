@@ -19,7 +19,10 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+
+#include "synth_dds.h"
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -83,13 +86,67 @@ bool rowLayout(DXGI_FORMAT f, UINT w, UINT h, UINT& rowBytes, UINT& rows) {
 
 } // namespace
 
+// `d3dx_probe.exe bc <cases> <results>`: the DLL's own block encoders on
+// synthetic blocks (tex_cmp --bc-gen makes them): each case is a kind (1
+// DXT1, 3 DXT3, 5 DXT5; int32) and 16 RGBA floats; each result the block
+// (8 or 16 bytes, padded to 16). The functions are called at their
+// addresses in d3dx11_43.dll's public symbols (relative to the image base
+// 0x180000000): D3DX11EncodeDXT1 0x2e960, DXT3 0x2ead8, DXT5 0x2ec44 —
+// (block, colours, dither = 0).
+static int bcOracle(const char* casesPath, const char* outPath) {
+    HMODULE dx = LoadLibraryA("d3dx11_43.dll");
+    if (dx == nullptr) return 1;
+    using EncodeFn = long (*)(unsigned char*, const float*, int);
+    auto base = reinterpret_cast<std::uint8_t*>(dx);
+    EncodeFn enc1 = reinterpret_cast<EncodeFn>(base + 0x2e960);
+    EncodeFn enc3 = reinterpret_cast<EncodeFn>(base + 0x2ead8);
+    EncodeFn enc5 = reinterpret_cast<EncodeFn>(base + 0x2ec44);
+    std::ifstream in(casesPath, std::ios::binary);
+    std::ofstream out(outPath, std::ios::binary);
+    std::int32_t kind;
+    float px[64];
+    while (in.read(reinterpret_cast<char*>(&kind), 4) && in.read(reinterpret_cast<char*>(px), sizeof px)) {
+        unsigned char block[16] = {};
+        if (kind == 1) enc1(block, px, 0);
+        else if (kind == 3) enc3(block, px, 0);
+        else enc5(block, px, 0);
+        out.write(reinterpret_cast<const char*>(block), 16);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc >= 4 && std::strcmp(argv[1], "bc") == 0) return bcOracle(argv[2], argv[3]);
     if (argc < 3) {
-        std::fprintf(stderr, "usage: d3dx_probe.exe <file.kn5> <out.log>\n");
+        std::fprintf(stderr, "usage: d3dx_probe.exe <file.kn5> <out.log> | bc <cases> <results>\n");
         return 2;
     }
-    std::ifstream in(argv[1], std::ios::binary);
-    const std::vector<std::uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    // `synth <kind> <size> <seed> <out.log>`: one synthetic DDS (synth_dds.h)
+    // wrapped as the texture list of a kn5 (magic, version 5, one texture
+    // "synth"), logged as any kn5's.
+    std::vector<std::uint8_t> b;
+    const char* outPath = argv[2];
+    if (std::strcmp(argv[1], "synth") == 0 && argc >= 6) {
+        const std::uint32_t n = static_cast<std::uint32_t>(std::atoi(argv[3]));
+        const std::vector<std::uint8_t> dds =
+            makeSyntheticDds(std::atoi(argv[2]), n, n, static_cast<std::uint32_t>(std::atoi(argv[4])));
+        auto put = [&](std::int32_t v) {
+            const auto* p = reinterpret_cast<const std::uint8_t*>(&v);
+            b.insert(b.end(), p, p + 4);
+        };
+        b.insert(b.end(), {'s', 'c', '6', '9', '6', '9'});
+        put(5);
+        put(1);
+        put(1);
+        put(5);
+        b.insert(b.end(), {'s', 'y', 'n', 't', 'h'});
+        put(static_cast<std::int32_t>(dds.size()));
+        b.insert(b.end(), dds.begin(), dds.end());
+        outPath = argv[5];
+    } else {
+        std::ifstream in(argv[1], std::ios::binary);
+        b.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
     if (b.size() < 14) return 1;
     HMODULE dx = LoadLibraryA("d3dx11_43.dll");
     if (dx == nullptr) return 1;
@@ -102,7 +159,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "no device or no d3dx11\n");
         return 1;
     }
-    FILE* out = std::fopen(argv[2], "w");
+    FILE* out = std::fopen(outPath, "w");
     if (out == nullptr) return 1;
     std::size_t at = 6;
     const std::int32_t version = i32(b, at);

@@ -71,28 +71,23 @@ std::vector<std::vector<TriangleTap>> triangleFilterTaps(std::uint32_t src, std:
     return taps;
 }
 
-std::vector<std::uint8_t> triangleDownsampleRGBA8(const std::vector<std::uint8_t>& src, std::uint32_t sw, std::uint32_t sh,
-                                                  std::uint32_t dw, std::uint32_t dh) {
+std::vector<float> triangleFilterRGBA(const std::vector<float>& src, std::uint32_t sw, std::uint32_t sh, std::uint32_t dw,
+                                      std::uint32_t dh) {
     const auto xt = triangleFilterTaps(sw, dw, true);
     const auto yt = triangleFilterTaps(sh, dh, true);
     // How many source rows feed each destination row (TF_Row's count).
     std::vector<int> remaining(dh, 0);
     for (const auto& row : yt)
         for (const TriangleTap& t : row) ++remaining[t.dst];
-    std::vector<std::vector<float>> acc(dh);
-    std::vector<std::uint8_t> out(static_cast<std::size_t>(dw) * dh * 4, 0);
-    std::vector<float> line(static_cast<std::size_t>(sw) * 4);
-    const float inv255 = B(0x3b808081); // Decode: byte · 0.00392156886
-    const float k255 = B(0x437f0000);   // Encode: 255
+    std::vector<float> out(static_cast<std::size_t>(dw) * dh * 4, 0.0f);
+    std::vector<bool> started(dh, false);
     for (std::uint32_t y = 0; y < sh; ++y) {
-        for (const TriangleTap& t : yt[y])
-            if (acc[t.dst].empty()) acc[t.dst].assign(static_cast<std::size_t>(dw) * 4, 0.0f);
-        const std::uint8_t* s = src.data() + static_cast<std::size_t>(y) * sw * 4;
-        for (std::size_t i = 0; i < line.size(); ++i) line[i] = static_cast<float>(s[i]) * inv255;
+        for (const TriangleTap& t : yt[y]) started[t.dst] = true;
+        const float* line = src.data() + static_cast<std::size_t>(y) * sw * 4;
         for (std::uint32_t x = 0; x < sw; ++x) {
-            const float* p = &line[static_cast<std::size_t>(x) * 4];
+            const float* p = line + static_cast<std::size_t>(x) * 4;
             for (const TriangleTap& ty : yt[y]) {
-                float* a = acc[ty.dst].data();
+                float* a = out.data() + static_cast<std::size_t>(ty.dst) * dw * 4;
                 for (const TriangleTap& tx : xt[x]) {
                     const float w = tx.weight * ty.weight;
                     float* c = a + static_cast<std::size_t>(tx.dst) * 4;
@@ -105,27 +100,41 @@ std::vector<std::uint8_t> triangleDownsampleRGBA8(const std::vector<std::uint8_t
         }
         for (const TriangleTap& ty : yt[y]) {
             if (--remaining[ty.dst] != 0) continue;
-            std::uint8_t* o = out.data() + static_cast<std::size_t>(ty.dst) * dw * 4;
-            const float* a = acc[ty.dst].data();
+            // The row clamped to [0, 1] (the UNORM type, 0x2020202).
+            float* a = out.data() + static_cast<std::size_t>(ty.dst) * dw * 4;
             for (std::size_t i = 0; i < static_cast<std::size_t>(dw) * 4; ++i) {
-                // The row clamped to [0, 1] (the UNORM type, 0x2020202), then
-                // Encode: clamped to [0, 255]'s float range, · 255, rounded
-                // to nearest even (CVTSS2SI under _controlfp's nearest).
                 float v = a[i];
                 if (0.0f <= v) {
                     if (B(0x3f800000) <= v) v = B(0x3f800000);
                 } else {
                     v = 0.0f;
                 }
-                float e = v < k255 ? v : k255;
-                if (e <= 0.0f) v = 0.0f;
-                else if (k255 <= v) v = k255;
-                long r = std::lrint(v * k255);
-                if (r > 255) r = 255;
-                if (r < 0) r = 0;
-                o[i] = static_cast<std::uint8_t>(r);
+                a[i] = v;
             }
         }
+    }
+    return out;
+}
+
+std::vector<std::uint8_t> triangleDownsampleRGBA8(const std::vector<std::uint8_t>& src, std::uint32_t sw, std::uint32_t sh,
+                                                  std::uint32_t dw, std::uint32_t dh) {
+    const float inv255 = B(0x3b808081); // Decode: byte · 0.00392156886
+    const float k255 = B(0x437f0000);   // Encode: 255
+    std::vector<float> in(src.size());
+    for (std::size_t i = 0; i < src.size(); ++i) in[i] = static_cast<float>(src[i]) * inv255;
+    const std::vector<float> f = triangleFilterRGBA(in, sw, sh, dw, dh);
+    std::vector<std::uint8_t> out(f.size());
+    for (std::size_t i = 0; i < f.size(); ++i) {
+        // Encode: clamped to [0, 255]'s float range, · 255, rounded to
+        // nearest even (CVTSS2SI under _controlfp's nearest).
+        float v = f[i];
+        float e = v < k255 ? v : k255;
+        if (e <= 0.0f) v = 0.0f;
+        else if (k255 <= v) v = k255;
+        long r = std::lrint(v * k255);
+        if (r > 255) r = 255;
+        if (r < 0) r = 0;
+        out[i] = static_cast<std::uint8_t>(r);
     }
     return out;
 }
