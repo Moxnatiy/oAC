@@ -255,6 +255,44 @@ static int synthCmp(int kind, std::uint32_t n, std::uint32_t seed, const char* l
                     }
                 std::printf("; aligned: %s", fnv(enc) == theirs[l] ? "same" : "differs");
             }
+            if (w <= 4 && h <= 4) {
+                // Edge-fill variants of the single block: column and row
+                // source tables.
+                const std::uint32_t pw = std::max(1u, w * 2), ph = std::max(1u, h * 2);
+                std::vector<float> img2(static_cast<std::size_t>(pw) * ph * 4);
+                const std::uint32_t bb2 = kind == 1 ? 8 : 16;
+                for (std::uint32_t by = 0; by < (ph + 3) / 4; ++by)
+                    for (std::uint32_t bx = 0; bx < (pw + 3) / 4; ++bx) {
+                        float px[16][4];
+                        const std::uint8_t* blk = prevAbove.data() + (static_cast<std::size_t>(by) * ((pw + 3) / 4) + bx) * bb2;
+                        if (kind == 1) oac::kgl::decodeDXT1(px, blk);
+                        else if (kind == 3) oac::kgl::decodeDXT3(px, blk);
+                        else oac::kgl::decodeDXT5(px, blk);
+                        for (std::uint32_t y = 0; y < 4; ++y)
+                            for (std::uint32_t x = 0; x < 4; ++x)
+                                if (bx * 4 + x < pw && by * 4 + y < ph)
+                                    std::memcpy(&img2[((by * 4 + y) * static_cast<std::size_t>(pw) + bx * 4 + x) * 4], px[y * 4 + x], 16);
+                    }
+                const auto f = oac::kgl::triangleFilterRGBA(img2, pw, ph, w, h);
+                const std::uint32_t tables[4][4] = {{0, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}, {0, 1, 1, 1}};
+                for (int tc = 0; tc < 4; ++tc)
+                    for (int tr = 0; tr < 4; ++tr) {
+                        float px[16][4];
+                        for (std::uint32_t y = 0; y < 4; ++y)
+                            for (std::uint32_t x = 0; x < 4; ++x) {
+                                std::uint32_t sx = x, sy = y;
+                                while (sx >= w) sx = tables[tc][sx];
+                                while (sy >= h) sy = tables[tr][sy];
+                                std::memcpy(px[y * 4 + x], &f[(sy * w + sx) * 4], 16);
+                            }
+                        std::uint8_t blk[16] = {};
+                        if (kind == 1) oac::kgl::encodeDXT1(blk, px);
+                        else if (kind == 3) oac::kgl::encodeDXT3(blk, px);
+                        else oac::kgl::encodeDXT5(blk, px);
+                        std::vector<std::uint8_t> v(blk, blk + bb2);
+                        if (fnv(v) == theirs[l]) std::printf("; fill tables %d/%d match", tc, tr);
+                    }
+            }
             // The level above as floats before its encoding: decoded two up,
             // filtered twice, encoded once.
             std::vector<float> fimg(static_cast<std::size_t>(tw) * th * 4);
