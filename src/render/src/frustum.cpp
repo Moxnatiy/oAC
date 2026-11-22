@@ -107,14 +107,19 @@ core::sphere transformSphere(const core::sphere& s, const core::mat44f& m) {
 }
 
 void renderCamera(GraphicsManager& graphics, core::mat44f proj, const core::mat44f& view, bool isMirror,
-                  BoundingFrustum& frustum) {
+                  BoundingFrustum& frustum, const ViewCameraParams* camera) {
     if (isMirror) {
         core::mat44f flip;
         flip.M11 = -1.0f;
         proj = core::mulXM(flip, proj);
     }
     graphics.setProjectionMatrix(proj);
-    graphics.setViewMatrix(view);
+    if (camera != nullptr) {
+        const GraphicsManager::ViewCamera vc{camera->position, camera->nearPlane, camera->farPlane, camera->fov};
+        graphics.setViewMatrix(view, &vc);
+    } else {
+        graphics.setViewMatrix(view);
+    }
     frustum.setMatrix(core::mulXM(view, proj));
 }
 

@@ -28,6 +28,8 @@ struct PassCamera {
     float clearColor[4] = {0, 0, 0, 0};    // 0x80
     float clearDepth = 1.0f;               // 0x90
     float maxLayer = 0.0f;                 // 0x1ac: the filters' layer, CVTTSS2SI (truncated)
+    float nearPlane = 0.0f;                // 0x70 (cbCamera 0xd0)
+    float farPlane = 0.0f;                 // 0x74 (cbCamera 0xd4)
     bool isMirror = false;                 // 0x1bc
     // SkyBox::render(ctx) (skyBox 0x98): null → no sky (not ported).
     std::function<void(const RenderContext&)> skyBox;

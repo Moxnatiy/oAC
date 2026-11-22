@@ -207,10 +207,14 @@ public:
     // setProjectionMatrix(m) (0x140204660): cbCamera 0x40 = mᵀ; the state's.
     void setProjectionMatrix(const core::mat44f& m);
     // setViewMatrix(m, camera) (0x140204d00): the state's; cbCamera 0x00 =
-    // mᵀ; with a camera its position (0xc0), near, far, fov (0xd0..0xd8) —
-    // cameras are not ported, none is passed; 0x80 = (inverse(view ·
-    // projection))ᵀ.
-    void setViewMatrix(const core::mat44f& m);
+    // mᵀ; with a camera its matrix's translation (M41..M43) at 0xc0, its
+    // nearPlane 0xd0, farPlane 0xd4, fov 0xd8; then 0x80 =
+    // (XMMatrixInverse(XMMatrixMultiply(view, projection)))ᵀ.
+    struct ViewCamera {
+        core::vec3f position;
+        float nearPlane = 0.0f, farPlane = 0.0f, fov = 0.0f;
+    };
+    void setViewMatrix(const core::mat44f& m, const ViewCamera* camera = nullptr);
     // setWorldMatrix(m) (0x1402050a0): the state's; cbPerObject 0x00 = mᵀ.
     void setWorldMatrix(const core::mat44f& m);
     const core::mat44f& getProjectionMatrix() const { return state.projectionMatrix; } // 0x140202c30

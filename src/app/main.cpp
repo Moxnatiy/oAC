@@ -27,6 +27,7 @@
 #include "gfx/screen2d.h"
 #include "render/camera_pass.h"
 #include "render/shadow_maps.h"
+#include "render/sky_box.h"
 #include "race_ini_check.h"
 #include "race_manager.h"
 #include "start_game.h"
@@ -452,6 +453,7 @@ int main(int argc, char** argv) {
     std::optional<app::SessionView> session;
     std::optional<app::SunAnimator> sunAnimator;
     std::unique_ptr<render::ShadowMaps> shadowMaps; // the scene camera's (CameraForward ← CameraShadowMapped)
+    std::unique_ptr<render::SkyBox> skyBox;
     gfx::DebugView view;
     core::vec3f eye{}, lo{}, hi{};
     float yaw = 0.0f, pitch = -0.15f;
@@ -680,12 +682,17 @@ int main(int argc, char** argv) {
                     pass.clearMode = render::CameraClearMode::ColorAndDepth;
                     pass.clearColor[3] = 1.0f;
                     pass.maxLayer = 1.0e9f;
+                    pass.nearPlane = cam.nearPlane;
+                    pass.farPlane = cam.farPlane;
                     // CameraShadowMapped::render (0x14020cec0): the shadow
                     // maps, the screen's targets back, the main pass. The
                     // viewport back to the screen is ours (the shadow pass
                     // leaves the map's; who restores it in the original —
                     // CameraForward::render — is not read).
                     if (!shadowMaps) shadowMaps = std::make_unique<render::ShadowMaps>(gm, gm.videoSettings.shadowMapSize);
+                    // The scene camera's skyBox (Camera +0x98).
+                    if (!skyBox) skyBox = std::make_unique<render::SkyBox>(gm);
+                    pass.skyBox = [&](const render::RenderContext& ctx) { skyBox->render(ctx); };
                     shadowMaps->shadowMapPass(pass, cam.matrix, cam.nearPlane, *session->scene);
                     kgl::kglSetRenderTargets(kgl::kglGetScreenRenderTarget(), kgl::kglGetScreenDepthTarget());
                     gm.setViewport(0, 0, gm.videoSettings.width, gm.videoSettings.height);

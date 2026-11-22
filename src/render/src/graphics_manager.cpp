@@ -6,6 +6,7 @@
 #include "config/ini.h"
 #include "core/crt.h"
 #include "core/transform.h"
+#include "core/xm_inverse.h"
 
 #include <cstdio>
 
@@ -25,38 +26,6 @@ core::mat44f transposed(const core::mat44f& m) {
     return t;
 }
 
-// A general 4×4 inverse (cofactors over the determinant) standing in for
-// DirectX::XMMatrixInverse (0x14006c280): the result is the inverse, its
-// last bits are not XMMatrixInverse's (its SSE operation order is not
-// ported). What XMMatrixInverse gives for a singular matrix is not read;
-// zeros here.
-core::mat44f inverse(const core::mat44f& m) {
-    const float a[16] = {m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24,
-                         m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44};
-    float inv[16];
-    inv[0] = a[5] * a[10] * a[15] - a[5] * a[11] * a[14] - a[9] * a[6] * a[15] + a[9] * a[7] * a[14] + a[13] * a[6] * a[11] - a[13] * a[7] * a[10];
-    inv[4] = -a[4] * a[10] * a[15] + a[4] * a[11] * a[14] + a[8] * a[6] * a[15] - a[8] * a[7] * a[14] - a[12] * a[6] * a[11] + a[12] * a[7] * a[10];
-    inv[8] = a[4] * a[9] * a[15] - a[4] * a[11] * a[13] - a[8] * a[5] * a[15] + a[8] * a[7] * a[13] + a[12] * a[5] * a[11] - a[12] * a[7] * a[9];
-    inv[12] = -a[4] * a[9] * a[14] + a[4] * a[10] * a[13] + a[8] * a[5] * a[14] - a[8] * a[6] * a[13] - a[12] * a[5] * a[10] + a[12] * a[6] * a[9];
-    inv[1] = -a[1] * a[10] * a[15] + a[1] * a[11] * a[14] + a[9] * a[2] * a[15] - a[9] * a[3] * a[14] - a[13] * a[2] * a[11] + a[13] * a[3] * a[10];
-    inv[5] = a[0] * a[10] * a[15] - a[0] * a[11] * a[14] - a[8] * a[2] * a[15] + a[8] * a[3] * a[14] + a[12] * a[2] * a[11] - a[12] * a[3] * a[10];
-    inv[9] = -a[0] * a[9] * a[15] + a[0] * a[11] * a[13] + a[8] * a[1] * a[15] - a[8] * a[3] * a[13] - a[12] * a[1] * a[11] + a[12] * a[3] * a[9];
-    inv[13] = a[0] * a[9] * a[14] - a[0] * a[10] * a[13] - a[8] * a[1] * a[14] + a[8] * a[2] * a[13] + a[12] * a[1] * a[10] - a[12] * a[2] * a[9];
-    inv[2] = a[1] * a[6] * a[15] - a[1] * a[7] * a[14] - a[5] * a[2] * a[15] + a[5] * a[3] * a[14] + a[13] * a[2] * a[7] - a[13] * a[3] * a[6];
-    inv[6] = -a[0] * a[6] * a[15] + a[0] * a[7] * a[14] + a[4] * a[2] * a[15] - a[4] * a[3] * a[14] - a[12] * a[2] * a[7] + a[12] * a[3] * a[6];
-    inv[10] = a[0] * a[5] * a[15] - a[0] * a[7] * a[13] - a[4] * a[1] * a[15] + a[4] * a[3] * a[13] + a[12] * a[1] * a[7] - a[12] * a[3] * a[5];
-    inv[14] = -a[0] * a[5] * a[14] + a[0] * a[6] * a[13] + a[4] * a[1] * a[14] - a[4] * a[2] * a[13] - a[12] * a[1] * a[6] + a[12] * a[2] * a[5];
-    inv[3] = -a[1] * a[6] * a[11] + a[1] * a[7] * a[10] + a[5] * a[2] * a[11] - a[5] * a[3] * a[10] - a[9] * a[2] * a[7] + a[9] * a[3] * a[6];
-    inv[7] = a[0] * a[6] * a[11] - a[0] * a[7] * a[10] - a[4] * a[2] * a[11] + a[4] * a[3] * a[10] + a[8] * a[2] * a[7] - a[8] * a[3] * a[6];
-    inv[11] = -a[0] * a[5] * a[11] + a[0] * a[7] * a[9] + a[4] * a[1] * a[11] - a[4] * a[3] * a[9] - a[8] * a[1] * a[7] + a[8] * a[3] * a[5];
-    inv[15] = a[0] * a[5] * a[10] - a[0] * a[6] * a[9] - a[4] * a[1] * a[10] + a[4] * a[2] * a[9] + a[8] * a[1] * a[6] - a[8] * a[2] * a[5];
-    const float det = a[0] * inv[0] + a[1] * inv[4] + a[2] * inv[8] + a[3] * inv[12];
-    const float r = det != 0.0f ? 1.0f / det : 0.0f;
-    core::mat44f o;
-    float* d = &o.M11;
-    for (int i = 0; i < 16; ++i) d[i] = inv[i] * r;
-    return o;
-}
 
 } // namespace
 
@@ -369,14 +338,20 @@ void GraphicsManager::setProjectionMatrix(const core::mat44f& m) {
     state.projectionMatrix = m;
 }
 
-void GraphicsManager::setViewMatrix(const core::mat44f& m) {
+void GraphicsManager::setViewMatrix(const core::mat44f& m, const ViewCamera* camera) {
     state.viewMatrix = m;
     const core::mat44f t = transposed(m);
     sysBuffers.cbCamera.set(&t, 0, 0x40);
+    if (camera != nullptr) {
+        sysBuffers.cbCamera.set(&camera->position, 0xc0, 0xc);
+        sysBuffers.cbCamera.set(&camera->nearPlane, 0xd0, 4);
+        sysBuffers.cbCamera.set(&camera->farPlane, 0xd4, 4);
+        sysBuffers.cbCamera.set(&camera->fov, 0xd8, 4);
+    }
     // XMMatrixMultiply(view, projection) (0x140204ef9: the view in XMM0–3,
     // the projection through RDX), XMMatrixInverse, stored transposed
     // (0x140204f2a..: each row's x, y, z, w to 0x80 + 4·row + 16·column).
-    const core::mat44f inv = inverse(core::mul(state.viewMatrix, state.projectionMatrix));
+    const core::mat44f inv = core::xmMatrixInverse(core::mulXM(state.viewMatrix, state.projectionMatrix));
     const core::mat44f it = transposed(inv);
     sysBuffers.cbCamera.set(&it, 0x80, 0x40);
 }

@@ -848,6 +848,52 @@ MSVCP120's `_Orphan_all`, not filled by ode_oracle).
   CBuffer at slot 4 committed; cull none when `doubleFaceShadow` (0xa8),
   else back.
 
+### The sky — `SkyBox` (acs.pdb 0x80), `ShapeBuilder`, read 2026-11-23 (`ghidra_projects/decomp/skybox.c`, `hemisphere.c`, `spherepos.asm`)
+
+Fields: `mesh` 0x8, `graphics` 0x10, `commonBoundingSphere` 0x18,
+`cloudsShader` 0x28, `cubemapSkyShader` 0x30, `skyboxGain` 0x38,
+`settings` (CloudSettings: width, height, radius, baseSpeedMult,
+numberOfClouds) 0x3c, `cloudTextures` 0x50, `clouds` 0x68.
+
+* `SkyBox(graphics)` 0x14021c790: gain 1; settings {4, 2, 4, 0.01, 100};
+  `mesh = ShapeBuilder::buildHemiSphere(10, 12, "SkyBox")`; `make_shared<
+  Material>("SKYBOX MATERIAL")`, `setShader("ksSky")`, depth mode 2 (off),
+  blend 0; the mesh's noCull (0xe3) 1; `GraphicsManager::compile(mesh)`
+  (0x1402026e0: the node's compile, vtable +0x10, with a CompileContext);
+  cfg/race.ini `[WEATHER] NAME` → `updateCloudsGeneration` (not read);
+  shaders ksClouds, ksSkyCubemap; system/cfg/graphics.ini `[DX11]
+  SKYBOX_REFLECTION_GAIN` → gain (1.5 in the install).
+* `render(ctx)` 0x14021d0d0: camera not `isCubeMapCamera` → `mesh->render`;
+  a cube-map camera: the lighting's colours (ambient, horizon, lightColor,
+  sky) × gain, the material's shader swapped for ksSkyCubemap,
+  `updateLightingSetttings`, the mesh, everything restored and updated
+  again. Then `renderClouds` (0x14021d4b0, not read).
+* `ShapeBuilder::buildHemiSphere(radius, n, name)` 0x1402267d0: a Mesh
+  "HemiSphere"; `h = (1/n)·360`, `v = (1/n)·180`; for i = −1..n−1, j =
+  −1..n/2−1: four vertices `getSpherePos(i·h, j·v)`, `((i+1)·h, j·v)`,
+  `((i+1)·h, (j+1)·v)`, `(i·h, (j+1)·v)` (position ·radius, normal the
+  point); their uv `(asinf(n.y)·(1/π) + 0.5, (atan2f(n.z, n.x)·(1/π) +
+  1)·0.5)`; a seam fix (a |Δuv.y| above 0.1 between vertices 3–4 or 1–2
+  from the end → uv.y of 2 and 3 minus 1) and a pole fix (uv.x of 1 and 2
+  within 0.001 of 1 → their uv.y = (uv.y[4] + uv.y[3])·0.5);
+  `addQuadIndicesToMesh(4q, 4q+1, 4q+2, 4q+3)` (0x1402264d0: a, c, b, a,
+  d, c).
+* `getSpherePos(a, b)` 0x140226e90: (0, 0, −1) through `createFromAxisAngle(
+  (0,1,0), a·k)` (zeros multiplied), axis = p × (0, −1, 0), through
+  `createFromAxisAngle(axis, −(b·k))`, normalised (`(y² + x²) + z²`, 0 or a
+  NaN skips), each component `floorf(c·1000)·0.001` (the inlined floorf:
+  CVTTSS2SI, the sign-bit correction, the value kept when exact or out of
+  range).
+* The ksSky vertex shader places the dome at `pos + cbCamera[12]` — the
+  camera position **setViewMatrix(view, camera)** writes (0xc0; with near
+  0xd0, far 0xd4, fov 0xd8). Ours did not pass the camera: fixed
+  (renderCamera passes it), and setViewMatrix's inverse is now
+  XMMatrixInverse(XMMatrixMultiply(view, proj)) — the stand-in cofactor
+  inverse is gone. The pixel shader colours by direction from cbLighting.
+
+Ported: `render/shape_builder.h`, `render/sky_box.h`; the session draws the
+sky in renderPass's sky step. Not ported: the clouds, the cube-map branch.
+
 ### `PvsProcessor` (acs.pdb 0x9f030) — read 2026-11-23
 
 `rc` 0x0, `renderMode` 0x8 (`Classic` 0, `Default` 1, `Shadows` 2),

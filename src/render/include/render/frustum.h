@@ -55,7 +55,13 @@ class GraphicsManager;
 // (rows at 0x1404d9690, 0x1404ae820, 0x1404ae830, 0x1404af0a0), proj);
 // setProjectionMatrix, setViewMatrix; frustum.setMatrix(
 // XMMatrixMultiply(view, proj)).
+// `camera`: what setViewMatrix(view, this) writes of it (position, near,
+// far, fov); renderCamera always passes the camera.
+struct ViewCameraParams {
+    core::vec3f position;
+    float nearPlane = 0.0f, farPlane = 0.0f, fov = 0.0f;
+};
 void renderCamera(GraphicsManager& graphics, core::mat44f proj, const core::mat44f& view, bool isMirror,
-                  BoundingFrustum& frustum);
+                  BoundingFrustum& frustum, const ViewCameraParams* camera = nullptr);
 
 } // namespace oac::render

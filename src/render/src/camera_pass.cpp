@@ -19,7 +19,8 @@ void renderPass(GraphicsManager& g, PassCamera& c, Node& root, const std::vector
     MaterialFilter materials;
     const RenderContext ctx{&g, &materials, &opaque};
     g.setCullMode(eCullFront);
-    renderCamera(g, c.proj, c.view, c.isMirror, c.frustum);
+    const ViewCameraParams vc{c.lod.position, c.nearPlane, c.farPlane, c.lod.fov};
+    renderCamera(g, c.proj, c.view, c.isMirror, c.frustum, &vc);
     clearBuffers(g, c);
     PvsProcessor& pvs = *g.pvsProcessor;
     if (c.skyBox) {
