@@ -27,7 +27,12 @@ std::vector<std::vector<TriangleTap>> triangleFilterTaps(std::uint32_t src, std:
 // BltTriangle2D on decoded colours (RGBA floats, sw × sh): the filtered
 // dw × dh image, each row clamped to [0, 1] (the UNORM type).
 std::vector<float> triangleFilterRGBA(const std::vector<float>& src, std::uint32_t sw, std::uint32_t sh, std::uint32_t dw,
-                                      std::uint32_t dh);
+                                      std::uint32_t dh, bool clamp = true);
+
+// R32G32B32A32_FLOAT: the codec copies (0x180026804 / 0x18001d254) and the
+// float type is not clamped.
+std::vector<std::uint8_t> triangleDownsampleRGBA32F(const std::vector<std::uint8_t>& src, std::uint32_t sw, std::uint32_t sh,
+                                                    std::uint32_t dw, std::uint32_t dh);
 
 // R8G8B8A8_UNORM: decode, filter, encode.
 std::vector<std::uint8_t> triangleDownsampleRGBA8(const std::vector<std::uint8_t>& src, std::uint32_t sw, std::uint32_t sh,

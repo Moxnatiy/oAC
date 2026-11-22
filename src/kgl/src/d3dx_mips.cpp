@@ -72,7 +72,7 @@ std::vector<std::vector<TriangleTap>> triangleFilterTaps(std::uint32_t src, std:
 }
 
 std::vector<float> triangleFilterRGBA(const std::vector<float>& src, std::uint32_t sw, std::uint32_t sh, std::uint32_t dw,
-                                      std::uint32_t dh) {
+                                      std::uint32_t dh, bool clamp) {
     const auto xt = triangleFilterTaps(sw, dw, true);
     const auto yt = triangleFilterTaps(sh, dh, true);
     // How many source rows feed each destination row (TF_Row's count).
@@ -99,7 +99,7 @@ std::vector<float> triangleFilterRGBA(const std::vector<float>& src, std::uint32
             }
         }
         for (const TriangleTap& ty : yt[y]) {
-            if (--remaining[ty.dst] != 0) continue;
+            if (--remaining[ty.dst] != 0 || !clamp) continue;
             // The row clamped to [0, 1] (the UNORM type, 0x2020202).
             float* a = out.data() + static_cast<std::size_t>(ty.dst) * dw * 4;
             for (std::size_t i = 0; i < static_cast<std::size_t>(dw) * 4; ++i) {
@@ -113,6 +113,16 @@ std::vector<float> triangleFilterRGBA(const std::vector<float>& src, std::uint32
             }
         }
     }
+    return out;
+}
+
+std::vector<std::uint8_t> triangleDownsampleRGBA32F(const std::vector<std::uint8_t>& src, std::uint32_t sw, std::uint32_t sh,
+                                                    std::uint32_t dw, std::uint32_t dh) {
+    std::vector<float> in(src.size() / 4);
+    std::memcpy(in.data(), src.data(), in.size() * 4);
+    const std::vector<float> f = triangleFilterRGBA(in, sw, sh, dw, dh, false);
+    std::vector<std::uint8_t> out(f.size() * 4);
+    std::memcpy(out.data(), f.data(), out.size());
     return out;
 }
 

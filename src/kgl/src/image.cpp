@@ -198,7 +198,8 @@ std::optional<Image> decodeDds(const std::uint8_t* d, std::size_t size, std::str
     if (img.format == SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM) bc = 1;
     if (img.format == SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM) bc = 2;
     if (img.format == SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM) bc = 3;
-    if ((img.format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM || bc != 0) && !img.cube) {
+    const bool f32 = img.format == SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT;
+    if ((img.format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM || bc != 0 || f32) && !img.cube) {
         std::uint32_t full = 1;
         for (std::uint32_t s = std::max(img.width, img.height); s > 1; s /= 2) ++full;
         std::uint32_t lw = std::max<std::uint32_t>(1, img.width >> (img.levels.size() - 1));
@@ -206,6 +207,7 @@ std::optional<Image> decodeDds(const std::uint8_t* d, std::size_t size, std::str
         while (img.levels.size() < full) {
             const std::uint32_t nw = std::max<std::uint32_t>(1, lw / 2), nh = std::max<std::uint32_t>(1, lh / 2);
             img.levels.push_back(bc != 0 ? triangleDownsampleBC(bc, img.levels.back(), lw, lh, nw, nh)
+                                 : f32   ? triangleDownsampleRGBA32F(img.levels.back(), lw, lh, nw, nh)
                                          : triangleDownsampleRGBA8(img.levels.back(), lw, lh, nw, nh));
             lw = nw;
             lh = nh;
