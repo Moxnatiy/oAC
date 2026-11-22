@@ -620,6 +620,49 @@ renders each child (vtable +0x18); `Node::visit` (0x14020e610);
 `SkinnedMesh::render` alike with the bones; `Material::apply`
 (0x14020a6e0: blend, cull, depth, textures, shader, `CBuffer::commit`).
 
+### `Material` (acs.pdb 0xb0) — read 2026-11-22
+
+Fields: `name` 0x0, `shader` 0x20, `doubleFace` 0x28, `wireFrame` 0x29,
+`graphics` 0x30, `vars` 0x38 (`MaterialVar*`), `resources` 0x50
+(`MaterialResource` 0x50 bytes: `slot` 0x0, `texture` 0x8, `name` 0x30),
+`cBuffers` 0x68 (`CBuffer`, 0x28 each), `shaderVars` 0x80
+(`ShaderVariable*`), `guid` 0x98, `depthMode` 0x9c, `blendMode` 0xa0,
+`cullMode` 0xa4, `doubleFaceShadow` 0xa8; static `guidCount`.
+`MaterialVar` (0x90): `name`, `fValue` 0x20, `fValue2` 0x24, `fValue3`
+0x2c, `fValue4` 0x38, `mValue` 0x48, `var` 0x88.
+
+* Constructor (0x140209970): no shader, depth normal, `eOpaque`,
+  `eCullFront`, `doubleFace` false, `guid = guidCount++`. The copy
+  constructor (0x140209a40) takes the name, blend mode, double face, the
+  shader by name (`GraphicsManager::getShader`), then `createCBuffers`,
+  `initShaderVars(true)`, the resources, each var's values
+  (`MaterialVar::copyValues`), a new guid, depth mode, `doubleFaceShadow`.
+* `setShader(name)` (0x14020b700): the shader by name; when it changed and
+  exists, `createCBuffers` and `initShaderVars`.
+* `createCBuffers` (0x14020a940): one `CBuffer` per shader constant buffer
+  — `CBuffer::init(size, slot)` from the shader's list.
+* `initShaderVars(keep)` (0x14020ac30): for each shader variable, the
+  material's CBuffer with the variable's buffer slot ("ERROR:
+  Material::getBufferFromSlot, Buffer not found! slot:%d" otherwise), a
+  `ShaderVariable(name, buffer, offset, size)` on it (`shaderVars`) and a
+  `MaterialVar` over that (`vars`); with `keep` the old vars' values copied
+  by name.
+* `apply(ctx)` (0x14020a6e0): blend mode, cull mode; **in the opaque pass
+  only** the depth mode; `doubleFace` → cull none; each resource's texture
+  at its slot (`GraphicsManager::setTexture`); the shader; every CBuffer
+  committed.
+
+### `Node::render`, `Mesh::render`
+
+* `Node::render(ctx)` (0x14020e510): `setWorldMatrix(matrixWS)`, then each
+  child whose active byte (+0xd8) is set, through its vtable +0x18.
+  `Node::getWorldMatrix` (0x14020e190): `matrix` times the parent's world
+  matrix (XMMatrixMultiply, the parent's vtable +0x40) — the cached
+  `matrixWS` is what render uses (who refreshes it: not read).
+* `Mesh::render(ctx)` (0x1402261a0): needs an IB, a VB and `isRenderable`;
+  the mesh filter (vtable +8) may skip it; the material filter (vtable +8)
+  applies the material; VB, IB, `commitShaderChanges`, the indexed draw.
+
 ### What is to read and port, by stage
 
 Each stage ends on a measure against `captures/scene_pp_off/` (a fixed
