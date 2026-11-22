@@ -139,6 +139,12 @@ pixel format a scan of the install's headers found).
   19/19, silverstone1967 121/121, barcelona 190/190). Not done: the
   generated levels (D3DX's filter and BC encoder), PNG through WIC (402 in
   the install, not compared yet), A8-only DDS (none in the install).
+* The generated levels are **not** a 2×2 average of the last stored level
+  with any of three roundings ((s+2)/4, s/4, through a float): `tex_cmp`'s
+  experiment matches only uniform textures (flat_nm.dds). D3DX's triangle
+  filter is wider than a box; its weights, its arithmetic and the BC
+  encoder are to be read from d3dx11_43.dll itself — the next step,
+  measured by the same pair of tools.
 
 `kglCreateSampler(filter, address, maxAnisotropy, mipLodBias)`
 (0x140018be0): filter 0 → ANISOTROPIC (0x55) with that max anisotropy; 1 →
