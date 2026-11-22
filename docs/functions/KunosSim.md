@@ -663,6 +663,63 @@ Fields: `name` 0x0, `shader` 0x20, `doubleFace` 0x28, `wireFrame` 0x29,
   the mesh filter (vtable +8) may skip it; the material filter (vtable +8)
   applies the material; VB, IB, `commitShaderChanges`, the indexed draw.
 
+### More of the scene graph (read 2026-11-22)
+
+* `WorldMatrixTraverser::traverse` (0x14021abf0; called from
+  `Sim::renderScene` 0x14019e5d7): an active node that needs a world matrix
+  or has children gets `matrixWS = matrix` (no parent) or
+  XMMatrixMultiply(matrix, parent's matrixWS) (0x140056cf0, not read), then
+  its children. `Node(name)` sets `needsMatrixWS` 1 (0x14020dc41),
+  `Mesh(name)` 0 (0x140225c91): a mesh draws under its parent's world
+  matrix (kn5 meshes have no matrix of their own).
+* `Mesh::compile` (0x140225f00): warnings for a recompile (which zeroes
+  the radius, 0x140225f51), no vertices, a null material, more than
+  0xfffa vertices; `VertexBuffer<MeshVertex>` and `IndexBuffer` from the
+  vectors; a radius of 0 → `updateBoundingSphere` (0x140226280: the
+  centroid, the radius the largest (dy² + dx²) + dz², SQRTSS unless 0);
+  the compiled counts. `Mesh::render` ends with `setVB`, `setIB`
+  (0x140204cf0, 0x140204650: kglSet*Buffer), `commitShaderChanges`,
+  `drawPrimitive(count, 0, 0, vertices)` (0x1402027f0: kglDrawIndexed and
+  the stats).
+* `MaterialFilter::apply` (0x140219d90) applies a material only when it
+  differs from the last; `resetMaterialCache` (0x140219dd0).
+  `CameraMeshFilter::isVisible(renderable, world)` (0x140219af0): the
+  layer, the pass (Shadowgen only casters; transparent meshes only in
+  Transparent and Shadowgen; opaque ones not in Transparent), `isVisible`
+  outside Shadowgen, then unless `noCull` the LOD by distance (fov ·
+  0.0125 (0x3c4ccccd) clamped to [0, 1], times `lodMultiplier`; against
+  lodIN² and max(lodOUT, radius)²; the sphere transformed by the world
+  matrix unless `isStatic`) and `BoundingFrustum::intersect`.
+* `MaterialVar::set` (0x14005d880) writes the value of the variable's
+  type. KN5IO stores each property into the four value fields and calls
+  it; a texture mapping's resource is found by name
+  (`getResourceIndex` 0x14020aa40, −1 when none) and its texture taken
+  from the resource store by name ("ERROR [%S] couldn't set texture %S for
+  mat: %S res:%S" otherwise). `Material::initShaderVars` builds the
+  resources from the shader's (name, slot) list.
+* `Shader::reflectVars` (0x14021a550) keeps only the program's own
+  constant buffers (a system one by name is not pushed: 0x14021a62d) but
+  makes a variable for every one, system buffers included; so
+  `initShaderVars` should print "Buffer not found" for every system
+  variable — **the original's log.txt has none** (captures/scene_pp_off,
+  52 models loaded). Why is not established; ours prints them and falls
+  back to the variable's own buffer, as the code read does.
+
+### The port (2026-11-22): `render/scene.h`, `render/scene_kn5.h`, `tools/scene_probe`
+
+`Material`, `MaterialVar`, `MaterialFilter`, `CameraMeshFilter`, `Node`,
+`Mesh`, `traverseWorldMatrices`, and the kn5 → scene build (textures from
+the file's own bytes, materials, nodes, meshes compiled). Not ported:
+`SkinnedMesh` (skipped and counted), skin overrides, the resource store's
+sharing, `BoundingFrustum::intersect` (it only drops what lies outside the
+view), `sphere::transform`'s radius. `scene_probe <install> <kn5> <out.bmp>`
+draws one kn5 (opaque pass, then transparent with depth no-write) from a
+fixed viewing direction: **lotus_elise_sc.kn5 draws whole with its own
+shaders and textures** — 52 materials, 64 textures, 2 skinned meshes
+skipped, 10 texture mappings unresolved (`leather*.dds`: from the skin
+folder, not ported), 3 DDS files kgl cannot decode yet. The picture is
+dark: the lighting buffer is still zero (stage 4).
+
 ### What is to read and port, by stage
 
 Each stage ends on a measure against `captures/scene_pp_off/` (a fixed
