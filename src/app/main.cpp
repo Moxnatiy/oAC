@@ -484,7 +484,7 @@ int main(int argc, char** argv) {
         }
         session = app::loadSessionView(request);
         if (!session) return false;
-        if (!view.init(*device, session->geometry, &error)) {
+        if (!session->scene && !view.init(*device, session->geometry, &error)) {
             std::printf("ERROR: %s\n", error.c_str());
             return false;
         }
@@ -690,9 +690,11 @@ int main(int argc, char** argv) {
             drawSplash(*frame, dt, true);
         }
 
-        // A screenshot is of the session, the fade-out over (`--frames`
-        // counts the frames after the load).
-        if (!interactive && session && !splash.isActive() && --opt.frames <= 0) {
+        // A screenshot is of the session, the splash's fade-out and the
+        // camera's fade from black (4 s, ACCameraManager's ctor) both over
+        // (`--frames` counts the frames after that).
+        const bool fadesOver = !splash.isActive() && (!cameraFade || cameraFade->finished());
+        if (!interactive && session && fadesOver && --opt.frames <= 0) {
             if (!device->submitAndSave(*frame, opt.screenshot.c_str(), &error)) {
                 std::printf("ERROR: %s\n", error.c_str());
                 exitCode = 1;
@@ -709,8 +711,9 @@ int main(int argc, char** argv) {
             exitCode = 1;
             break;
         }
-        if (!interactive && splash.loadedSim() && splash.isActive()) {
-            // A screenshot does not wait for wall time: the fade runs out.
+        if (!interactive && splash.loadedSim() && (splash.isActive() || (cameraFade && !cameraFade->finished()))) {
+            // A screenshot does not wait for wall time: the fades run out
+            // in 100 ms steps.
             last = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
         }
     }

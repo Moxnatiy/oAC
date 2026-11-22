@@ -1,6 +1,7 @@
 #include "session_view.h"
 
 #include "config/ini.h"
+#include "core/file.h"
 #include "model/kn5.h"
 #include "vfs/car_data.h"
 
@@ -24,12 +25,12 @@ std::optional<model::Kn5File> loadKn5(const fs::path& root, const std::string& r
     // KN5IO::load prints this line for every model (log.txt), with the path
     // relative to the install as the original opens it.
     if (print) std::printf("LOADING MODEL %s\n", relative.c_str());
-    std::ifstream in(root / relative, std::ios::binary);
-    if (!in) {
+    auto read = core::readFile(root / relative);
+    if (!read) {
         std::printf("ERROR: cannot open %s\n", relative.c_str());
         return std::nullopt;
     }
-    lastBytes.assign(std::istreambuf_iterator<char>(in), {});
+    lastBytes = std::move(*read);
     auto result = model::parseKn5(lastBytes);
     if (!result.file) {
         std::printf("ERROR: %s: %s\n", relative.c_str(), result.error.c_str());
@@ -103,9 +104,12 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
         const auto file = loadKn5(r.root, kn5, r.dlcKeys, r.graphics == nullptr);
         if (!file) return std::nullopt;
         if (trackModel) render::loadModel(*trackModel, *file, lastBytes, *r.graphics, kn5, trackFolders);
-        model::FlattenOptions trackOptions;
-        trackOptions.skipAlphaBlended = r.bench != nullptr;
-        model::flattenKn5(*file, core::mat44f{}, s.geometry, s.stats, trackOptions);
+        // The debug view's flat geometry only when there is no scene.
+        if (!trackModel) {
+            model::FlattenOptions trackOptions;
+            trackOptions.skipAlphaBlended = r.bench != nullptr;
+            model::flattenKn5(*file, core::mat44f{}, s.geometry, s.stats, trackOptions);
+        }
         // AC_PIT_0 is where the debug view puts the car — the engine's spawn
         // rule is not reversed (log.txt even says "NO POSITION DATA FOUND").
         if (!s.haveSpawn) s.haveSpawn = model::findNodeWorld(*file, "AC_PIT_0", s.spawn);
@@ -160,7 +164,7 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
         const std::string carKn5 = "content/cars/" + r.car + "/" + r.car + ".kn5";
         const auto carFile = loadKn5(r.root, carKn5, r.dlcKeys, r.graphics == nullptr);
         if (!carFile) return std::nullopt;
-        model::flattenKn5(*carFile, s.spawn, s.geometry, s.stats);
+        if (r.graphics == nullptr) model::flattenKn5(*carFile, s.spawn, s.geometry, s.stats);
         if (r.graphics != nullptr) {
             // CarLodManager::loadLod (0x1400e4370): a KN5IO with the skin
             // folder content/cars/<car>/skins/<CarAvatar::getCurrentSkin>.
@@ -187,7 +191,11 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
             trackModel->addChild(std::move(carNode));
         }
     }
-    if (trackModel) s.scene = std::move(trackModel);
+    if (trackModel) {
+        s.scene = std::move(trackModel);
+        if (!s.haveSpawn) std::printf("WARNING: no AC_PIT_0 node; the car is at the origin\n");
+        return s;
+    }
 
     std::printf("debug view: %zu meshes drawn, %zu inactive, %zu invisible, %zu skinned skipped; %zu vertices, %zu triangles\n",
                 s.stats.meshesDrawn, s.stats.meshesSkippedInactive, s.stats.meshesSkippedInvisible, s.stats.skinnedSkipped,

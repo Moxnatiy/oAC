@@ -39,6 +39,8 @@ public:
     // registerToFadeInEvent (0x140033ce0): pending handlers fired (true) and
     // the current sender's removed, then the handler added for `sender`.
     void registerToFadeInEvent(std::function<void(bool)> handler, const void* sender);
+    // Ours: the fade has run out (t ≥ 2T: the lambda draws nothing more).
+    bool finished() const { return fadeMode.fadeTime >= 2.0f * fadeMode.fadeTotalTime; }
     // onFadeInFinishedListenersCount (0x1400870b0).
     std::size_t onFadeInFinishedListenersCount() const { return evOnFadeInFinished_.size(); }
 

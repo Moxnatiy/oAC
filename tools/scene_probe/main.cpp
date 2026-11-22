@@ -11,6 +11,7 @@
 // <file.kn5> and each <folder> are relative to the install root, as the
 // original passes them (KN5IO::loadingFilename, addTextureFolder).
 
+#include "core/file.h"
 #include "gfx/camera.h"
 #include "model/kn5.h"
 #include "render/camera_pass.h"
@@ -101,8 +102,7 @@ int main(int argc, char** argv) {
     }
     const std::uint32_t W = pos.size() > 4 ? static_cast<std::uint32_t>(std::atoi(pos[3].c_str())) : 1024;
     const std::uint32_t H = pos.size() > 4 ? static_cast<std::uint32_t>(std::atoi(pos[4].c_str())) : 640;
-    std::ifstream in(std::filesystem::path(pos[0]) / pos[1], std::ios::binary);
-    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::vector<std::uint8_t> bytes = core::readFile(std::filesystem::path(pos[0]) / pos[1]).value_or(std::vector<std::uint8_t>{});
     model::Kn5Result parsed = model::parseKn5(bytes);
     if (!parsed.file) {
         std::fprintf(stderr, "kn5: %s\n", parsed.error.c_str());
@@ -133,8 +133,7 @@ int main(int argc, char** argv) {
         // The --pre files go through the same GraphicsManager first (their
         // textures stay in its ResourceStore), then are dropped undrawn.
         for (const std::string& p : pre) {
-            std::ifstream pin(std::filesystem::path(pos[0]) / p, std::ios::binary);
-            const std::vector<std::uint8_t> pb((std::istreambuf_iterator<char>(pin)), std::istreambuf_iterator<char>());
+            const std::vector<std::uint8_t> pb = core::readFile(std::filesystem::path(pos[0]) / p).value_or(std::vector<std::uint8_t>{});
             model::Kn5Result pp = model::parseKn5(pb);
             if (!pp.file) {
                 std::fprintf(stderr, "kn5 %s: %s\n", p.c_str(), pp.error.c_str());

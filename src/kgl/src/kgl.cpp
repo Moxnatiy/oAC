@@ -394,10 +394,17 @@ SDL_GPUTexture* blackOf(SDL_GPUTextureType type, SDL_GPUTextureFormat format, SD
     return makeTexture(img);
 }
 
+// One read of the whole file (core/file.h's way; kgl does not depend on
+// core).
 std::optional<std::vector<std::uint8_t>> readAll(const std::filesystem::path& p) {
-    std::ifstream f(p, std::ios::binary);
+    std::ifstream f(p, std::ios::binary | std::ios::ate);
     if (!f) return std::nullopt;
-    return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(f), {});
+    const std::streamoff size = f.tellg();
+    if (size < 0) return std::nullopt;
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    f.seekg(0);
+    if (size > 0 && !f.read(reinterpret_cast<char*>(bytes.data()), size)) return std::nullopt;
+    return bytes;
 }
 
 // Reads the reflection of one program into the shader's lists, as

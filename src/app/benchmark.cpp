@@ -1,6 +1,7 @@
 #include "benchmark.h"
 
 #include "config/ini.h"
+#include "core/file.h"
 #include "vfs/car_data.h"
 
 #include <cmath>
@@ -33,8 +34,7 @@ core::mat44f replayWorld(const replay::ReplayFrameV15& f) {
 std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root, const std::filesystem::path& acr,
                                                const std::filesystem::path& onboardIni,
                                                const std::set<std::int32_t>& dlcKeys, std::string* error) {
-    std::ifstream file(acr, std::ios::binary);
-    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
+    const std::vector<std::uint8_t> bytes = core::readFile(acr).value_or(std::vector<std::uint8_t>{});
     auto parsed = replay::parseAcr(bytes);
     if (!parsed.replay) {
         *error = acr.string() + ": " + parsed.error;

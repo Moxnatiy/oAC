@@ -1,5 +1,7 @@
 #include "vfs/car_data.h"
 
+#include "core/file.h"
+
 #include <fstream>
 #include <iterator>
 
@@ -7,9 +9,7 @@ namespace oac::vfs {
 namespace {
 
 std::optional<std::vector<std::uint8_t>> readFile(const std::filesystem::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    if (!in) return std::nullopt;
-    return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(in), {});
+    return core::readFile(p);
 }
 
 } // namespace
