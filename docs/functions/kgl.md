@@ -140,11 +140,32 @@ pixel format a scan of the install's headers found).
   generated levels (D3DX's filter and BC encoder), PNG through WIC (402 in
   the install, not compared yet), A8-only DDS (none in the install).
 * The generated levels are **not** a 2×2 average of the last stored level
-  with any of three roundings ((s+2)/4, s/4, through a float): `tex_cmp`'s
-  experiment matches only uniform textures (flat_nm.dds). D3DX's triangle
-  filter is wider than a box; its weights, its arithmetic and the BC
-  encoder are to be read from d3dx11_43.dll itself — the next step,
-  measured by the same pair of tools.
+  (three roundings tried: only uniform textures agree). They are read from
+  d3dx11_43.dll itself (Ghidra project `ghidra_projects/d3dx11`, its
+  public symbols from Microsoft's symbol server — 00-prior-art.md):
+  `CBlt::Blt` (0x180017d88) tries `BltSame`, `BltCopy`, `BltNone`,
+  `BltPoint`, `BltBox2D` (filter 5 only), `BltBox3D`, `BltLinear2D`,
+  `BltLinear3D`, `BltTriangle2D` in turn; filter 4 (TRIANGLE) lands in
+  **`BltTriangle2D`** (0x180019dd8): per axis the taps of 0x180019a84
+  (source size, destination size, wrap = no MIRROR bit (filter bit
+  16/17) — wrap here): for each source pixel a list of (destination,
+  weight), weights below 1e-5 (0x3727c5ac) dropped; each source row
+  decoded to floats (the codec), then for every source pixel, every y tap
+  and every x tap `acc = (wx · wy) · src + acc`; a destination row whose
+  last source row is in is clamped to [0, 1] (UNORM: type 0x2020202;
+  SNORM 0x2030303 to [−1, 1]) and encoded. `CCodec_R8G8B8A8_UNORM`:
+  Decode (0x180027430) byte · 0.00392156886 (0x3b808081); Encode
+  (0x18001f990) clamps to [0, 255] after · 255 (0x437f0000), rounds with
+  CVTSS2SI under `_controlfp(0, 0x300)` (to nearest, ties to even), with
+  an ordered dither table and error diffusion only for the DITHER
+  (0x80000) and DITHER_DIFFUSION (0x100000) filter bits — not set here.
+  Each missing level comes from the one before.
+* **Ported** (`kgl/d3dx_mips.h`, used by `image.cpp` for R8G8B8A8): every
+  generated level of all 123 R8G8B8A8 textures with missing levels in the
+  eight files is **identical** to the original's (`tex_cmp`). Not yet:
+  the BC formats (D3DX's BC decode and `CCodecDXT::Encode` 0x180029094),
+  R32G32B32A32_FLOAT, cube maps; the float grouping of the tap builder is
+  the decompiler's (identical results so far).
 
 `kglCreateSampler(filter, address, maxAnisotropy, mipLodBias)`
 (0x140018be0): filter 0 → ANISOTROPIC (0x55) with that max anisotropy; 1 →

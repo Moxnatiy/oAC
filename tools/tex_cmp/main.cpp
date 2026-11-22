@@ -7,6 +7,7 @@
 //
 //   tex_cmp <file.kn5> <d3dx_probe.log>
 
+#include "kgl/d3dx_mips.h"
 #include "kgl/image.h"
 #include "model/kn5.h"
 
@@ -107,30 +108,23 @@ int main(int argc, char** argv) {
             if (fnv(img->levels[l]) == it->second.hashes[l]) ++same;
             else break;
         }
-        // Experiment: the first missing level of an RGBA8 texture from the
-        // last stored one by 2×2 averages, three roundings.
+        // The missing levels of an RGBA8 texture through D3DX's triangle
+        // filter (kgl/d3dx_mips.h), each from the one before.
         if (img->format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM && !img->cube && same == img->levels.size() &&
             same < it->second.hashes.size()) {
-            const std::uint32_t lw = std::max(1u, img->width >> (same - 1)), lh = std::max(1u, img->height >> (same - 1));
-            const std::uint32_t nw = std::max(1u, lw / 2), nh = std::max(1u, lh / 2);
-            const auto& src = img->levels[same - 1];
-            for (int mode = 0; mode < 3; ++mode) {
-                std::vector<std::uint8_t> dst(static_cast<std::size_t>(nw) * nh * 4);
-                for (std::uint32_t y = 0; y < nh; ++y)
-                    for (std::uint32_t x = 0; x < nw; ++x)
-                        for (int c = 0; c < 4; ++c) {
-                            const std::uint32_t x0 = std::min(lw - 1, x * 2), x1 = std::min(lw - 1, x * 2 + 1);
-                            const std::uint32_t y0 = std::min(lh - 1, y * 2), y1 = std::min(lh - 1, y * 2 + 1);
-                            const unsigned s = src[(y0 * lw + x0) * 4 + c] + src[(y0 * lw + x1) * 4 + c] + src[(y1 * lw + x0) * 4 + c] +
-                                               src[(y1 * lw + x1) * 4 + c];
-                            unsigned v = 0;
-                            if (mode == 0) v = (s + 2) / 4;
-                            else if (mode == 1) v = s / 4;
-                            else v = static_cast<unsigned>((static_cast<float>(s) / 4.0f / 255.0f) * 255.0f + 0.5f);
-                            dst[(y * nw + x) * 4 + c] = static_cast<std::uint8_t>(v);
-                        }
-                if (fnv(dst) == it->second.hashes[same]) std::printf("%s: level %u = 2x2 average, rounding mode %d\n", t.name.c_str(), same, mode);
+            std::vector<std::uint8_t> prev = img->levels[same - 1];
+            std::uint32_t lw = std::max(1u, img->width >> (same - 1)), lh = std::max(1u, img->height >> (same - 1));
+            unsigned generated = 0;
+            for (std::size_t l = same; l < it->second.hashes.size(); ++l) {
+                const std::uint32_t nw = std::max(1u, lw / 2), nh = std::max(1u, lh / 2);
+                prev = oac::kgl::triangleDownsampleRGBA8(prev, lw, lh, nw, nh);
+                lw = nw;
+                lh = nh;
+                if (fnv(prev) != it->second.hashes[l]) break;
+                ++generated;
             }
+            std::printf("%s: generated levels identical %u of %zu\n", t.name.c_str(), generated, it->second.hashes.size() - same);
+            same += generated;
         }
         if (ours == it->second.format) ++formatSame;
         if (same > 0) ++level0Same;
