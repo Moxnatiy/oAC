@@ -187,6 +187,42 @@ pixel format a scan of the install's headers found).
   8 Newton passes while the gradient² ≥ 1/64 (0x3c800000) and the span ≥
   1/256 (0x3b800000), the weights at 0x180009ad0/0x180009ae8 (6) or
   0x180009b00/0x180009b20 (8)).
+* The encoders, as read (2026-11-22; `ghidra_projects/decomp/d3dx_bc.c`,
+  `d3dx_bc_int.c`). The last argument of each is the dither flag — off for
+  generated mips (no DITHER bit in MipFilter 4); the dither paths (error
+  spread 7/16 0x3ee00000, 3/16 0x3e400000, 5/16 0x3ea00000, 1/16
+  0x3d800000) are not needed by acs.exe's loading.
+  * `EncodeDXT1(block, 16 HDRColorA, dither)`: the colour core
+    `FUN_18002dabc(block, colours, allow3Colour = 1, dither)`.
+  * `EncodeDXT3`: alpha 4 bits = (uint)(a · 15 (0x41700000) + 0.5),
+    packed low nibble first; then the core with allow3Colour = 0.
+  * `EncodeDXT5`: each alpha first quantised to (int)(a · 255 + 0.5) ·
+    0x3b808081, its min and max; the core (allow3Colour 0); then: min == 1
+    → bytes ff ff, indices 0; else 6 steps when min == 0 or max == 1, 8
+    otherwise; `FUN_18002fb74` (above) gives the endpoints, each to
+    (int)(e · 255 + 0.5); 8 steps: equal → bytes a, a and indices 0; else
+    byte 0 = max-end, byte 1 = min-end, the palette ((7 − i)·a0 + i·a1)·
+    1/7, indices through {0, 2, 3, 4, 5, 6, 7, 1} (0x180009ab0); 6 steps:
+    byte 0 = min-end, byte 1 = max-end, ((5 − i)·a0 + i·a1)·0.2, a6 0, a7
+    1, map {0, 2, 3, 4, 5, 1} (0x180009a98); index of each alpha: s = (a −
+    p0) · (steps − 1)/(p1 − p0) (0 when p0 == p1); s > 0: s < steps − 1 →
+    map[(int)(s + 0.5)], else 1 (6 steps: 7 when a ≥ (p1 + 1) · 0.5); s ≤
+    0: 0 (6 steps: 6 when a ≤ p0 · 0.5); three bytes per 8 indices.
+  * The colour core `FUN_18002dabc(block, colours, allow3, dither)`: with
+    allow3, alpha < 0.5 counts as transparent; all 16 → block {0, ffff,
+    ffff, ffff}; any → 3 colours, else 4. Each colour quantised to 5:6:5
+    ((int)(c · 31 (0x41f80000) + 0.5) · 1/31, (int)(g · 63 (0x427c0000) +
+    0.5) · 1/63) and scaled by the perceptual weights at 0x180040ed0..d8
+    (.data: values to read from memory); endpoints by `FUN_18002d368(&a,
+    &b, colours, steps)` (D3DX's OptimizeRGB for BC1 — to read), unscaled
+    by 0x180040ee0..e8, packed by `FUN_18002d248` (5:6:5 — to read);
+    4 colours with equal words → {w, w, 0, 0}; the words ordered so that
+    3-colour blocks have c0 ≤ c1 and 4-colour c0 > c1; the palette
+    rebuilt from the words (as the decoder, in the weighted space), and
+    each pixel's index from its projection onto c1 − c0 times (steps −
+    1)/|c1 − c0|² (map 0x180009a78 for 3, 0x180009a88 for 4); 3 colours:
+    transparent pixels index 3. The projection's grouping and
+    FUN_18002d368 are the next to read (from the disassembly).
 
 `kglCreateSampler(filter, address, maxAnisotropy, mipLodBias)`
 (0x140018be0): filter 0 → ANISOTROPIC (0x55) with that max anisotropy; 1 →
