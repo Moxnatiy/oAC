@@ -11,6 +11,7 @@
 #include "yebis/depth_of_field.h"
 #include "yebis/gpu_device.h"
 #include "yebis/gpu_math.h"
+#include "yebis/post_effect_image.h"
 #include "yebis/post_effect_init.h"
 #include "yebis/render_glare.h"
 #include "yebis/render_texture_array.h"
@@ -109,6 +110,7 @@ public:
         float inverseScale = 0.0f, negOffsetOverScale = 0.0f; // +0x418, +0x41c
     };
     const DepthFactor& depthFactor() const { return depthFactor_; }
+    const PostEffectImage& image() const { return img_; }
     RenderTexture* effectSource() const { return effectSource_; }
 
     const InitSwitches& switches() const { return sw_; }
@@ -165,6 +167,7 @@ private:
     bool selectRenderBuffer();
     bool makeGlareParam();
     bool makeDofParam();
+    void writeInitializeImage();
     // RegisterDeviceTexture (0x1403afd00): the view's IGPUTexture (+0xb0,
     // made through IGPUDevice::CreateTexture vtable +0x1e0 with (w, h, 0,
     // 0, format)) and its CRenderTexture (+0xc0, InitializeDeviceTexture),
@@ -200,6 +203,8 @@ private:
     DofParam dofParam_;                        // the DOFPARAM handed to it
     std::string notPorted_;
     bool initialized_ = false;
+    PfxInitParam givenInit_;                 // +0x1e0: the init param as given
+    PostEffectImage img_;                    // the object's bytes (post_effect_params.cpp)
     std::map<d3d::ShaderResourceView*, GPUTexture*> deviceTextures_;                          // +0xb0
     std::map<d3d::ShaderResourceView*, std::unique_ptr<RenderTexture>> deviceRenderTextures_; // +0xc0
     RenderTexture* effectSource_ = nullptr;  // +0x58

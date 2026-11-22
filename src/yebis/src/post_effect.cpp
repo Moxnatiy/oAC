@@ -78,6 +78,7 @@ bool PostEffect::initialize(const PfxInitParam& init, int glareQuality, int dofQ
     // The checks of the first section: glare quality ≥ 0, m_nEffectViews ≥ 1.
     if (glareQuality < 0 || init.effectViews < 1) return false;
     init_ = init;
+    givenInit_ = init;
     flagsArg_ = flags;
     sw_ = normaliseInitFlags(flags, init.alphaOutput, init.auxiliaryRenderSceneBuffers, init.auxiliaryEffectBuffers);
     if (!sw_.valid) return false;
@@ -334,6 +335,7 @@ bool PostEffect::initialize(const PfxInitParam& init, int glareQuality, int dofQ
     // The device's back buffer and depth surface put back (+0x20, +0x28).
     device_.setRenderTarget(0, device_.backBuffer());
     device_.setDepthStencilSurface(device_.depthStencil());
+    writeInitializeImage();
     initialized_ = true;
     return true;
 }

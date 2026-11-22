@@ -83,6 +83,19 @@ int main(int argc, char** argv) {
         if (pfx.notPorted().empty()) std::printf("Initialize failed\n");
         else std::printf("Initialize stops at what is not ported: %s\n", pfx.notPorted().c_str());
     } else {
+        // CPostEffect's bytes after Initialize against the original's
+        // (captures/yebis/pfx_after_init.hex: the oracle's `peek
+        // 0x14155d670 0 3032` after Initialize), pointers skipped.
+        std::ifstream hex("captures/yebis/pfx_after_init.hex");
+        std::string h;
+        if (hex >> h) {
+            std::vector<std::uint8_t> theirs;
+            for (std::size_t i = 0; i + 1 < h.size(); i += 2)
+                theirs.push_back(static_cast<std::uint8_t>(std::stoul(h.substr(i, 2), nullptr, 16)));
+            const auto d = pfx.image().diff(theirs);
+            std::printf("CPostEffect after Initialize: %zu words differ\n", d.size());
+            for (std::size_t i = 0; i < d.size() && i < 400; ++i) std::printf("  %s\n", d[i].c_str());
+        }
         // The frame (setPostProcessing): the sources.
         if (!pfx.setEffectSource(sceneColorSRV, 1512, 982, 10)) std::printf("SetEffectSource failed\n");
         if (!pfx.setDepthFactorSource(0, sceneDepthSRV, 1512, 982, 41, 0, 1.0f, 0.0f))
