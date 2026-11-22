@@ -565,3 +565,87 @@ rasteriser itself** (Metal's line rule matches D3D11's here), so
 `Screen2D::line`'s x − 1 shift is gone; the race control panel's bars,
 icons and texts in place. The splash against `splash_orig/frame_017.png`:
 0.264 % of pixels > 8/255 (glyph edges, as before), the AC logo ≤ 1/255.
+
+## The 3D scene without post-processing (map, 2026-11-22)
+
+The target: `video.ini [POST_PROCESS] ENABLED=0` (set in the bottle on
+2026-11-22), which builds the plain `CameraForward` (log.txt "CREATING
+CAMERA FORWARD"; ksCameraYebis.md "Post-processing off"). The original's
+frames: `captures/scene_pp_off/` (F8 at 4 and 8 s after TIME TO INIT,
+`tools/ac_input/session_shot.sh`; lotus_elise_sc at magione, the start
+camera — it moves, so the two shots differ; the shots are JPEG, so a
+comparison needs a tolerance or a lossless capture).
+
+Decompilation: `ghidra_projects/decomp/scene_core.c` (CameraShadowMapped,
+Node, Mesh, Material, SkinnedMesh, Model, BoundingFrustum, PvsProcessor).
+
+### The camera's vtable (`??_7CameraForward@@6B@` 0x1404ed0a8)
+
+| slot | function |
+|---|---|
+| +0x10 / +0x18 / +0x20 | `Camera::getPerspectiveMatrix` 0x14020ef00, `getViewMatrix` 0x14020eff0, `getFinalWorldMatrix` 0x14020eed0 |
+| +0x28 | `CameraShadowMapped::shadowMapPass` 0x14020d6a0 |
+| +0x30 | `CameraShadowMapped::renderPass` 0x14020cf20 |
+| +0x38 | `CameraForward::render` 0x14021fc40 |
+| +0x40 / +0x48 / +0x50 | `resetHDR` 0x140220150, `onResize` 0x14021f990, `setSolveBlurRenderTarget` 0x140220250 |
+
+### `CameraShadowMapped::renderPass` (0x14020cf20) — the main pass
+
+1. `setDepthMode(eDepthNormal)`; a `CameraMeshFilter(camera, Opaque, …)`
+   and a `MaterialFilter`; a `RenderContext {graphics, materialFilter,
+   meshFilter, camera}`;
+2. with a render target of its own: `setRenderTarget`, cull front;
+3. `Camera::renderCamera` (the camera's constant buffer), `clearBuffers`;
+4. the sky: world = identity, depth off, `PvsProcessor::begin(ctx,
+   Classic, none, none)`, `SkyBox::render(ctx)`, `PvsProcessor::end`;
+5. the opaque pass: depth normal, `PvsProcessor::begin(ctx, Classic,
+   &shadowRT, graphics->currentCubeMap)`, the root node's render (vtable
+   +0x18), `end`; `Camera::renderAxis` when the debug field asks;
+   profiler `MAIN_PASS`;
+6. the transparent pass: a `CameraMeshFilter(…, Transparent, …)`, depth
+   no-write, `PvsProcessor` around the root's render again, depth normal;
+   profiler `TRANS_PASS`.
+
+`CameraShadowMapped::render` (0x14020cec0) is shadow pass, screen targets,
+main pass. `shadowMapPass` (0x14020d6a0): depth and blend modes, a
+`MaterialFilterSM`, the root rendered through `PvsProcessor` into each
+split; `beginShadowMapPass` (0x14020c4f0: cull, depth, projection and view
+from the split's matrix), `createShadowMapMatrix` (0x14020c790: look-at
+from the sun, the split's frustum corners), `setShadowMapsSplits`
+(0x14020d5f0).
+
+The node tree: `Node::render` (0x14020e510) sets the world matrix and
+renders each child (vtable +0x18); `Node::visit` (0x14020e610);
+`Mesh::render` (vtable; VB, IB, `commitShaderChanges`, the draw);
+`SkinnedMesh::render` alike with the bones; `Material::apply`
+(0x14020a6e0: blend, cull, depth, textures, shader, `CBuffer::commit`).
+
+### What is to read and port, by stage
+
+Each stage ends on a measure against `captures/scene_pp_off/` (a fixed
+camera first, so that one frame of ours and one of the original's are the
+same view).
+
+1. **kgl's render targets and depth** (kgl.md "Not ported yet"): screen
+   depth, render targets, a depth target sampled (the shadow maps), cube
+   maps. Measure: `kgl_probe` cases read back.
+2. **The scene graph with materials**: `Node`, `Mesh`, `SkinnedMesh`,
+   `Material` (vars, textures, `initShaderVars`, `createCBuffers`), the
+   kn5 → node tree (`Model::load`, KN5IO is already ported), `Camera::
+   renderCamera` (cbCamera), `GraphicsManager`'s 3D side (`setWorldMatrix`,
+   `setVB/IB`, `commitShaderChanges`, depth/cull/blend modes, sysBuffers).
+   Measure: one kn5 object drawn with its own shaders, unlit parts checked
+   against the original's pixels.
+3. **`PvsProcessor`, `CameraMeshFilter`, `MaterialFilter`**: what is drawn
+   and in which order (opaque / transparent, LOD, PVS).
+4. **The lighting**: `GraphicsManager::loadLightingSettings` (colour
+   curves × `HDR_OFF_MULT`), the sun from the time and the weather
+   (`WeatherManager`), `sysBuffers`, `getLDRColor`/`getLDRScale`.
+5. **The sky** (`SkyBox`, 6 KB) **and the shadows** (`CameraShadowMapped`,
+   5 KB), **the cube map** (`CubeMapRenderer`).
+6. **The cars' and the track's own setup in acs**: `CarAvatar` skins and
+   material variables, LODs, the driver (`DriverModel`), animations
+   (`AnimationPlayer`), the mirror (`VirtualMirrorRenderer`), smoke,
+   skid marks, flames — each when the frame shows it.
+7. **The camera the shots use**: the start camera (`CameraModeStart`) or a
+   fixed one, so the frames compare.
