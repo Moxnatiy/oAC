@@ -168,6 +168,22 @@ private:
     bool makeGlareParam();
     bool makeDofParam();
     void writeInitializeImage();
+    // The parameter defaults (0x1403bfaa0..0x1403c06a4) and the setters
+    // they call (post_effect_params.cpp).
+    void applyParameterDefaults();
+    void setRenderScenePerspective(float nearZ, float farZ, float fov);
+    void setRenderScenePreviousPerspective(float nearZ, float farZ, float fov);
+    bool setRenderSceneParameters(float nearZ, float farZ, float fov, float frameTime, float timeScale);
+    bool setGlareParameters(float a, float b, std::int32_t brightPass, float scale);
+    bool setTonemapParameters(float p1, float p2, std::int32_t tonemap, float p4, float p5);
+    void setCharacteristicCurveParameters(float v);
+    void setTonemapImageSensorSensitivity(const float s[9]);
+    void setVignetteParameters(float a, float b);
+    void setDepthOfFieldByDiameter(float a, float b, float c);
+    bool setTonemapResampleFilter(std::int32_t filter, float scale);
+    bool setAlphaOutputParameters(std::int32_t mode, float value);
+    bool setMultisampleMode(std::int32_t mode);
+    void initializeMatrix(std::int32_t i);
     // RegisterDeviceTexture (0x1403afd00): the view's IGPUTexture (+0xb0,
     // made through IGPUDevice::CreateTexture vtable +0x1e0 with (w, h, 0,
     // 0, format)) and its CRenderTexture (+0xc0, InitializeDeviceTexture),
@@ -205,6 +221,8 @@ private:
     bool initialized_ = false;
     PfxInitParam givenInit_;                 // +0x1e0: the init param as given
     PostEffectImage img_;                    // the object's bytes (post_effect_params.cpp)
+    std::vector<AutoExposureParams> aeParams_; // +0x1c8, per view
+    std::vector<AutoFocusParams> afParams_;    // +0x1d0, per view
     std::map<d3d::ShaderResourceView*, GPUTexture*> deviceTextures_;                          // +0xb0
     std::map<d3d::ShaderResourceView*, std::unique_ptr<RenderTexture>> deviceRenderTextures_; // +0xc0
     RenderTexture* effectSource_ = nullptr;  // +0x58

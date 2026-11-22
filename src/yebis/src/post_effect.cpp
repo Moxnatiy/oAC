@@ -336,6 +336,7 @@ bool PostEffect::initialize(const PfxInitParam& init, int glareQuality, int dofQ
     device_.setRenderTarget(0, device_.backBuffer());
     device_.setDepthStencilSurface(device_.depthStencil());
     writeInitializeImage();
+    applyParameterDefaults();
     initialized_ = true;
     return true;
 }

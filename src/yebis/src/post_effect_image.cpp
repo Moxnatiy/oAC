@@ -28,7 +28,7 @@ std::vector<std::string> PostEffectImage::diff(const std::vector<std::uint8_t>& 
     for (std::size_t off = 0; off + 4 <= kSize && off + 4 <= other.size(); off += 4) {
         if (isPointer(off)) continue;
         std::uint32_t a, b;
-        std::memcpy(&a, b_.data() + off, 4);
+        std::memcpy(&a, bytes().data() + off, 4);
         std::memcpy(&b, other.data() + off, 4);
         if (a != b) {
             char line[64];
