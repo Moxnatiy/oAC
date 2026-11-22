@@ -3,6 +3,12 @@
 #include "render/gl_renderer.h"
 #include "render/pvs_processor.h"
 
+#include "config/ini.h"
+#include "core/crt.h"
+#include "core/transform.h"
+
+#include <cstdio>
+
 #include <cmath>
 
 namespace oac::render {
@@ -65,6 +71,10 @@ GraphicsManager::GraphicsManager(const VideoSettings& video, const RendererFlags
     // setShadowMapBias in the ctor (0x140201620). Paths resolve against the
     // install root.
     resourceStore = std::make_unique<ResourceStore>(std::move(root));
+    // loadLightingSettings() (CALL at 0x140201a42, earlier in the ctor than
+    // the resource store; here after it, which holds the install root the
+    // file is read from — nothing between reads the lighting).
+    loadLightingSettings();
     // gl = GLRenderer(this, 32 (0x20), true): the full-screen quad's
     // initFullScreenQuad (0x1401feb30) is not ported.
     gl = new GLRenderer(this, 32, false);
@@ -164,6 +174,122 @@ void GraphicsManager::beginScene() {
     }
     setSamplerState();
     setViewport(0, 0, videoSettings.width, videoSettings.height);
+    updateLightingSetttings();
+}
+
+void GraphicsManager::loadLightingSettings() { loadLightingSettings("system/cfg/colorCurves.ini"); }
+
+void GraphicsManager::loadLightingSettings(const std::string& path) {
+    const auto ini = config::Ini::load((resourceStore->root() / path).string());
+    if (!ini) return;
+    const int version = ini->getInt("HEADER", "VERSION").value_or(0);
+    float mult = 1.0f;
+    if (!videoSettings.ppHDREnabled) mult = ini->getFloat("HEADER", "HDR_OFF_MULT").value_or(0.0f);
+    constexpr float k255 = 0.00392156886f; // 0x3b808081 (0x1404abae4)
+    LightingSettings& l = lightingSettings;
+    struct Entry {
+        const char* section;
+        const char* key;
+        core::vec3f* out;
+    };
+    // The order the binary reads them in.
+    const Entry entries[] = {{"HORIZON", "HIGH", &l.horizonHigh}, {"HORIZON", "LOW", &l.horizonLow},
+                             {"SKY", "LOW", &l.skyLow},           {"SKY", "HIGH", &l.skyHigh},
+                             {"SUN", "LOW", &l.sunLow},           {"SUN", "HIGH", &l.sunHigh},
+                             {"AMBIENT", "LOW", &l.ambientLow},   {"AMBIENT", "HIGH", &l.ambientHigh}};
+    for (const Entry& e : entries) {
+        if (version >= 2) {
+            const std::array<float, 4> v = ini->getFloat4(e.section, e.key).value_or(std::array<float, 4>{});
+            const float w = v[3];
+            *e.out = {w * v[0] * k255 * mult, w * v[1] * k255 * mult, w * v[2] * k255 * mult};
+        } else {
+            const core::vec3f v = ini->getVector3(e.section, e.key).value_or(core::vec3f{});
+            const bool raw = e.out == &l.ambientHigh; // 0x1402041ef: copied unscaled
+            *e.out = raw ? v : core::vec3f{v.x * k255, v.y * k255, v.z * k255};
+        }
+    }
+    l.sunAngleGamma = ini->getFloat("HEADER", "ANGLE_GAMMA").value_or(0.0f);
+    updateLightingSetttings();
+}
+
+void GraphicsManager::updateLightingSetttings() {
+    LightingSettings& l = lightingSettings;
+    // UCOMISS + JZ: equal, or a NaN.
+    auto ucomZero = [](float v) { return !(v < 0.0f) && !(v > 0.0f); };
+    if (useCustomSunDirection) {
+        l.lightDirection = customSunDirection;
+    } else {
+        constexpr float k = 0.0174529999f; // 0x3c8ef998 (0x1414196dc)
+        const core::mat44f m1 = core::createFromAxisAngle({1.0f, 0.0f, 0.0f}, l.pitchAngle * k);
+        // The Z and Y axes go through a normalisation by √1 that leaves
+        // them as they are (0x140205261..0x14020528b).
+        const core::mat44f m2 = core::createFromAxisAngle({0.0f, 0.0f, 1.0f}, l.angle * k);
+        const core::mat44f m3 = core::createFromAxisAngle({0.0f, 1.0f, 0.0f}, l.headingAngle * k);
+        const core::mat44f r = core::mulXM(core::mulXM(m1, m2), m3);
+        // (0, −1, 0) through r (−1.0f at 0x1404abb9c; the zeros multiplied
+        // as the binary does, 0x14020539a..0x14020544b).
+        const float zero = 0.0f;
+        core::vec3f d{r.M21 * -1.0f + r.M11 * zero + r.M31 * zero + r.M41,
+                      r.M22 * -1.0f + r.M12 * zero + r.M32 * zero + r.M42,
+                      r.M23 * -1.0f + r.M13 * zero + r.M33 * zero + r.M43};
+        const float len = std::sqrt(d.y * d.y + d.x * d.x + d.z * d.z);
+        if (!ucomZero(len)) {
+            const float inv = 1.0f / len;
+            d = {d.x * inv, d.y * inv, d.z * inv};
+        }
+        l.lightDirection = d;
+    }
+    CBuffer& cb = sysBuffers.cbLighting;
+    const float dir4[4] = {l.lightDirection.x, l.lightDirection.y, l.lightDirection.z, 0.0f};
+    cb.set(dir4, 0x0, 0x10);
+    // t = −dir.y clamped: above 1 → 1; below 0 or a NaN → 0 (COMISS/JC).
+    const float ny = -l.lightDirection.y;
+    float t = 0.0f;
+    if (ny > 1.0f) t = 1.0f;
+    else if (ny >= 0.0f) t = ny;
+    const float g = crt::powf(1.0f - t, l.sunAngleGamma); // powf: MSVCR120's (CALL at 0x140205542)
+    auto lerp = [g](const core::vec3f& lo, const core::vec3f& hi) {
+        return core::vec3f{(lo.x - hi.x) * g + hi.x, (lo.y - hi.y) * g + hi.y, (lo.z - hi.z) * g + hi.z};
+    };
+    const core::vec3f ambient = lerp(l.ambientLow, l.ambientHigh);
+    const core::vec3f sun = lerp(l.sunLow, l.sunHigh);
+    const core::vec3f horizon = lerp(l.horizonLow, l.horizonHigh);
+    const core::vec3f sky = lerp(l.skyLow, l.skyHigh);
+    cb.set(&ambient, 0x10, 0xc);
+    const float sun4[4] = {sun.x, sun.y, sun.z, 0.0f};
+    cb.set(sun4, 0x20, 0x10);
+    cb.set(&horizon, 0x30, 0xc);
+    cb.set(&sky, 0x40, 0xc);
+    cb.set(&l.fogLinear, 0x5c, 4);
+    cb.set(&l.fogBlend, 0x60, 4);
+    cb.set(&l.fogColor, 0x64, 0xc);
+    cb.set(&l.cloudCover, 0x70, 4);
+    cb.set(&l.cloudCutoff, 0x74, 4);
+    cb.set(&l.cloudColor, 0x78, 4);
+    cb.set(&l.cloudOffset, 0x7c, 4);
+    cb.set(&l.saturation, 0x90, 4);
+    cb.set(&l.gameTime, 0x94, 4);
+}
+
+core::vec3f GraphicsManager::getLDRColor(const core::vec3f& c) const {
+    if (videoSettings.ppHDREnabled) return c;
+    const float yz = c.z < c.y ? c.y : c.z;
+    const float m = c.x <= yz ? yz : c.x;
+    if (m <= 1.0f) return c;
+    const float inv = 1.0f / m;
+    const core::vec3f r{inv * c.x, inv * c.y, inv * c.z};
+    std::printf("Converting color: %f %f %f to ldr %f %f %f\n", static_cast<double>(c.x), static_cast<double>(c.y),
+                static_cast<double>(c.z), static_cast<double>(r.x), static_cast<double>(r.y), static_cast<double>(r.z));
+    return r;
+}
+
+float GraphicsManager::getLDRScale(const core::vec3f& c) const {
+    if (videoSettings.ppHDREnabled) return 1.0f;
+    const float yz = c.z < c.y ? c.y : c.z;
+    const float m = c.x <= yz ? yz : c.x;
+    if (!(1.0f <= m)) return 1.0f;
+    if (yz < c.x) return c.x;
+    return yz;
 }
 
 void GraphicsManager::setViewport(int x, int y, int width, int height) {

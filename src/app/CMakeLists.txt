@@ -2,7 +2,7 @@
 add_library(oac_app STATIC benchmark.cpp documents.cpp debug_log.cpp video_settings.cpp race_ini_check.cpp
                            car_hints.cpp splash_screen.cpp session_view.cpp esc_menu.cpp race_session.cpp
                            race_control_screen.cpp race_control_session_info.cpp race_control_sp_session.cpp
-                           camera_fade.cpp race_manager.cpp window_mouse.cpp start_game.cpp starting_lights.cpp)
+                           camera_fade.cpp race_manager.cpp window_mouse.cpp start_game.cpp starting_lights.cpp sun_animator.cpp)
 target_include_directories(oac_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oac_app PUBLIC oac_gfx oac_ui oac_config oac_model oac_vfs oac_replay oac_os oac_flags)
 

@@ -32,6 +32,7 @@
 #include "starting_lights.h"
 #include "session_view.h"
 #include "splash_screen.h"
+#include "sun_animator.h"
 #include "esc_menu.h"
 #include "ui/gui.h"
 #include "video_settings.h"
@@ -184,6 +185,7 @@ int main(int argc, char** argv) {
     // 10. checkRaceINI (the benchmark plays a replay: no race.ini session).
     if (opt.raceIni.empty()) opt.raceIni = documents / "cfg" / "race.ini";
     std::string track, layout, car, skin;
+    std::optional<config::Ini> raceIniData; // for initLighting, inside the Sim's load
     bool fixedSetup = false; // RaceManager::initOffline: [RACE] FIXED_SETUP > 0
     app::RaceControlState raceControl;
     std::vector<app::Session> raceSessions;
@@ -217,6 +219,7 @@ int main(int argc, char** argv) {
         layout = race->getString("RACE", "CONFIG_TRACK");
         car = race->getString("RACE", "MODEL");
         skin = race->getString("CAR_0", "SKIN");
+        raceIniData = race;
         fixedSetup = race->getInt("RACE", "FIXED_SETUP").value_or(0) > 0;
         // What the race control screen reads (docs/functions/acs.md, "The
         // race control screen"): initOffline's sessions (the RaceManager is
@@ -445,6 +448,7 @@ int main(int argc, char** argv) {
     };
 
     std::optional<app::SessionView> session;
+    std::optional<app::SunAnimator> sunAnimator;
     gfx::DebugView view;
     core::vec3f eye{}, lo{}, hi{};
     float yaw = 0.0f, pitch = -0.15f;
@@ -472,6 +476,12 @@ int main(int argc, char** argv) {
             splash.setCurrentMessage(m);
             presentSplash(1.0f);
         };
+        // RaceManager::initOffline: initLighting first, then Sim::loadTrack
+        // (TrackAvatar's data/lighting.ini), then the cars.
+        if (!bench && raceIniData) {
+            sunAnimator = app::initLighting(*raceIniData, *screen.graphics());
+            app::loadTrackLighting("content/tracks/" + track, *screen.graphics());
+        }
         session = app::loadSessionView(request);
         if (!session) return false;
         if (!view.init(*device, session->geometry, &error)) {
@@ -550,6 +560,9 @@ int main(int argc, char** argv) {
         // hidden; with it shown the cursor is the GUI's.
         const bool menuOpen = escMenu != nullptr && escMenu->isVisible();
         if (session) device->setRelativeMouse(interactive && !bench && !menuOpen);
+        // The Sim's game objects' update: the SunAnimator (paused while the
+        // pause menu shows).
+        if (sunAnimator) sunAnimator->update(*screen.graphics(), dt, menuOpen);
         {
             int ww = 0, wh = 0;
             device->windowSize(ww, wh);

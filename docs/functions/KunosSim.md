@@ -696,6 +696,72 @@ reuses the opaque pass's `MaterialFilter`** (its last material kept);
 are the caller's, neither ported); `scene_probe` draws through it — its
 frame byte for byte the one drawn before by hand.
 
+### The lighting — read 2026-11-23 (`ghidra_projects/decomp/lighting.c`, `.asm`, `sunanimator.c`, `initlighting.c`)
+
+`GraphicsManager::lightingSettings` (`LightingSettings` 0xb4 at +0x74),
+`useCustomSunDirection` +0x8, `customSunDirection` +0x388.
+
+* `LightingSettings()` 0x140201da0: direction (0, −1, 0); lightColor (1,
+  0.97 0x3f7851ec, 0.92 0x3f6b851f); every horizon/sky/sun/ambient colour
+  1; angle, headingAngle 0; pitchAngle 45; fogColor (0.1, 0.7, 0.9),
+  fogLinear 2000, fogBlend 0.5; cloud cover 0.6, cutoff 0.7, colour 0.2,
+  offset 0; saturation 1; gameTime 0; sunAngleGamma 1.
+* `loadLightingSettings()` 0x1402042b0 = `(L"system/cfg/colorCurves.ini")`,
+  called by the GraphicsManager ctor (0x140201a42) and
+  `WeatherManager::applyCustomWeather` (with the weather's file).
+  `loadLightingSettings(path)` 0x140203250: `[HEADER] VERSION`; mult 1, or
+  `[HEADER] HDR_OFF_MULT` when `ppHDREnabled` is off; **VERSION ≥ 2**:
+  HORIZON HIGH, HORIZON LOW, SKY LOW, SKY HIGH, SUN LOW, SUN HIGH, AMBIENT
+  LOW, AMBIENT HIGH, each `getFloat4` (r, g, b, w) → `((w·c)·(1/255))·mult`
+  (1/255 = 0x3b808081 at 0x1404abae4); **VERSION < 2**: `getFloat3 ·
+  (1/255)`, no mult, and AMBIENT HIGH copied raw (0x1402041ef); then
+  `[HEADER] ANGLE_GAMMA` → sunAngleGamma; `updateLightingSetttings`.
+  The install's colorCurves.ini is VERSION 3, HDR_OFF_MULT 0.28.
+* `updateLightingSetttings` (sic) 0x140205190 — also the last call of
+  **`beginScene`** (0x140202580), so every frame:
+  direction = customSunDirection when `useCustomSunDirection`; else
+  `R = XMMatrixMultiply(XMMatrixMultiply(createFromAxisAngle((1,0,0),
+  pitch·k), createFromAxisAngle((0,0,1), angle·k)),
+  createFromAxisAngle((0,1,0), heading·k))` (k 0x3c8ef998), (0, −1, 0)
+  through R as `((R2j·(−1) + R1j·0) + R3j·0) + R4j` (the zeros multiplied),
+  normalised by `1/√((y² + x²) + z²)` unless the root is 0 or a NaN.
+  `g = powf(1 − t, sunAngleGamma)`, `t = −dir.y` clamped (above 1 → 1,
+  below 0 or a NaN → 0); each colour `(low − high)·g + high`. cbLighting:
+  0x00 dir (w 0), 0x10 ambient, 0x20 sun (w 0), 0x30 horizon, 0x40 sky,
+  0x5c fogLinear, 0x60 fogBlend, 0x64 fogColor, 0x70 cloudCover, 0x74
+  cloudCutoff, 0x78 cloudColor, 0x7c cloudOffset, 0x90 saturation, 0x94
+  gameTime. (0x54 is setViewport's.)
+* `setCustomSunDirection` 0x140204560: the vector only (the flag is
+  `SunAnimator::enableCustomSunDirection`'s). `getLDRColor` 0x140202a70,
+  `getLDRScale` 0x140202bb0: HDR on → as is / 1; else by the largest
+  channel m: m > 1 → c·(1/m) ("Converting color: …") / m, else c / 1.
+* `RaceManager::initLighting` 0x14013a3d0 (first in `initOffline`): with
+  race.ini `[LIGHTING]`: SUN_ANGLE, TIME_MULT (≥ 1, else 1), CLOUD_SPEED →
+  `new SunAnimator(sim, SUN_ANGLE, timeMult, CLOUD_SPEED)` as a game
+  object; `lightingSettings.angle = SUN_ANGLE`; update.
+* `TrackAvatar::TrackAvatar` (0x1401c5250): `getDataFolder() +
+  "/data/lighting.ini"` when it opens: `[LIGHTING] SUN_PITCH_ANGLE` →
+  pitchAngle, `SUN_HEADING_ANGLE` → headingAngle; update. (Magione: 35,
+  240.)
+* `SunAnimator` (0x88: baseAngle 0x58, cloudSpeed 0x5c, timeMult 0x60 = 1,
+  timePassed 0x64, velocityMultiplier 0x68 = TIME_MULT, startTime 0x70,
+  skybox 0x78, sim 0x80) — `update(dt)` 0x1401adc10, nothing while the
+  pause menu shows; outside a replay: `timePassed = dt + timePassed`;
+  `cloudOffset = ((timePassed·0.0044)·vel)·cloudSpeed` (0x3b902de0);
+  `angle = clamp(((timePassed·0.0044)·vel) + baseAngle)`: above 80 → 80,
+  below −80 or a NaN → −80; `gameTime = (dt·timeMult)·1000 + gameTime`;
+  `SkyBox::updateCloudsAnimation` (not ported); update. The ctor's
+  gameTime from two of the game's clocks — which, not read.
+  `getSunDirection(a, b, c)` 0x1401adad0 (for `setSunDirection`, the
+  custom direction): not ported.
+
+Ported: `GraphicsManager` (render), `app/sun_animator.h`; the session
+calls `initLighting`, the track's lighting.ini, and the animator each
+frame. **What the frame shows**: ksPerPixel multiplies the sun by a
+shadow factor it samples from the shadow maps (`sample_compare` on t0–t2
+through cbShadowMaps); with no shadow pass the factor is 0 — ambient only.
+The shadow pass comes next.
+
 ### `PvsProcessor` (acs.pdb 0x9f030) — read 2026-11-23
 
 `rc` 0x0, `renderMode` 0x8 (`Classic` 0, `Default` 1, `Shadows` 2),
