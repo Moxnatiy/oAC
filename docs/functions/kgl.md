@@ -166,6 +166,27 @@ pixel format a scan of the install's headers found).
   the BC formats (D3DX's BC decode and `CCodecDXT::Encode` 0x180029094),
   R32G32B32A32_FLOAT, cube maps; the float grouping of the tap builder is
   the decompiler's (identical results so far).
+* The BC path (being read): `CCodecDXT` (ctor 0x180028cd0 picks the
+  block functions by format: +0x90 decode, +0x98 encode; `Encode`
+  0x180029094, `Decode` 0x1800295b0 work on 4-row strips).
+  `D3DX11DecodeDXT1` (0x18002e4d0): c0, c1 from the 5:6:5 words, each
+  channel `(float)v · 1/31 (0x3d042108)` or `· 1/63 (0x3c820821)`, alpha
+  1; c0 > c1 (as words): entries 2 and 3 = (c1 − c0) · 1/3 (0x3eaaaaab) +
+  c0 and · 2/3 (0x3f2aaaab) + c0 (alpha t · 0 + 1); else entry 2 =
+  (c1 − c0) · 0.5 + c0 and entry 3 = 0 (transparent black); entry 1 is c1
+  (the disassembly: the decompilation shows the difference there).
+  `D3DX11DecodeDXT3` (0x18002e72c): DXT1 on the colour half, alpha 4 bits
+  · 1/15 (0x3d888889). `D3DX11DecodeDXT5` (0x18002e7b8): a0, a1 = byte ·
+  0x3b808081; a1 < a0: a_i = ((7 − i) · a0 + i · a1) · 1/7 (0x3e124925),
+  i = 1..6; else ((5 − i) · a0 + i · a1) · 0.2 (0x3e4ccccd), i = 1..4,
+  a6 = 0, a7 = 1; 3-bit indices from bytes 2..4 and 5..7.
+  `D3DX11EncodeDXT1/3/5` (0x18002e960, 0x18002ead8, 0x18002ec44) over the
+  colour core `FUN_18002dabc` with `OptimizeRGB` (0x1800301d8) /
+  `OptimizeRGBA` (0x1800309b0); the DXT5 alpha endpoints from
+  `FUN_18002fb74` (steps 6 or 8: min/max (excluding 0 and 1 for 6), up to
+  8 Newton passes while the gradient² ≥ 1/64 (0x3c800000) and the span ≥
+  1/256 (0x3b800000), the weights at 0x180009ad0/0x180009ae8 (6) or
+  0x180009b00/0x180009b20 (8)).
 
 `kglCreateSampler(filter, address, maxAnisotropy, mipLodBias)`
 (0x140018be0): filter 0 → ANISOTROPIC (0x55) with that max anisotropy; 1 →
