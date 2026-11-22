@@ -7,6 +7,9 @@
 #include "check.h"
 #include "render/gl_renderer.h"
 #include "render/graphics_manager.h"
+#include "render/scene.h"
+
+#include <memory>
 
 #include <cmath>
 #include <cstring>
@@ -154,6 +157,52 @@ int main() {
 
     // ShaderManager: no program files → null, with the original's print.
     CHECK(gm.getShader("GL") == nullptr);
+
+    // The scene graph's CPU side (render/scene.h): CameraMeshFilter's pass
+    // rules and LOD range, the world-matrix traversal (a mesh keeps its
+    // parent's), a material's resource lookup.
+    {
+        Mesh opaqueMesh("o"), transparentMesh("t");
+        transparentMesh.isTransparent = true;
+        core::mat44f id;
+        CameraMeshFilter op(nullptr, Opaque, 0), tr(nullptr, Transparent, 0), sh(nullptr, Shadowgen, 0);
+        CHECK(op.isVisible(opaqueMesh, id) && !op.isVisible(transparentMesh, id));
+        CHECK(!tr.isVisible(opaqueMesh, id) && tr.isVisible(transparentMesh, id));
+        CHECK(!sh.isVisible(opaqueMesh, id)); // not a shadow caster
+        opaqueMesh.castShadows = true;
+        CHECK(sh.isVisible(opaqueMesh, id));
+        opaqueMesh.layer = 1;
+        CHECK(!op.isVisible(opaqueMesh, id));
+        opaqueMesh.layer = 0;
+        // LOD: the camera 10 m away, fov 80 → factor 1; lodIN 5, lodOUT 20.
+        CameraLod cam{{0, 0, 10}, 80.0f, 1.0f};
+        CameraMeshFilter lod(&cam, Opaque, 0);
+        opaqueMesh.lodIN = 5.0f;
+        opaqueMesh.lodOUT = 20.0f;
+        CHECK(lod.isVisible(opaqueMesh, id));
+        opaqueMesh.lodOUT = 8.0f;
+        CHECK(!lod.isVisible(opaqueMesh, id));
+        opaqueMesh.lodIN = 11.0f;
+        opaqueMesh.lodOUT = 20.0f;
+        CHECK(!lod.isVisible(opaqueMesh, id));
+
+        auto root = std::make_unique<Node>("root");
+        root->matrix.M41 = 2.0f;
+        auto child = std::make_unique<Node>("child");
+        child->matrix.M42 = 3.0f;
+        auto mesh = std::make_unique<Mesh>("mesh");
+        Mesh* meshPtr = mesh.get();
+        child->addChild(std::move(mesh));
+        Node* childPtr = child.get();
+        root->addChild(std::move(child));
+        traverseWorldMatrices(*root);
+        CHECK(childPtr->matrixWS.M41 == 2.0f && childPtr->matrixWS.M42 == 3.0f);
+        CHECK(meshPtr->matrixWS.M41 == 0.0f && meshPtr->matrixWS.M42 == 0.0f); // untouched: needsMatrixWS 0, no children
+
+        Material m("m", &gm);
+        m.resources.push_back({5, nullptr, "txDiffuse"});
+        CHECK(m.getResourceIndex("txDiffuse") == 0 && m.getResourceIndex("txNormal") == -1);
+    }
 
     return CHECK_RESULT();
 }
