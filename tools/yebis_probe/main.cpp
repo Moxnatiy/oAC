@@ -40,6 +40,13 @@ int main(int argc, char** argv) {
     fxaa.sampleDesc.count = 1;
     fxaa.bindFlags = d3d::kBindShaderResource | d3d::kBindRenderTarget;
     d3d::Texture2D* fxaaTemp = rec.appTexture2D("fxaaTemp", fxaa);
+    // The resolved scene colour (R16G16B16A16_FLOAT) and depth (R32_FLOAT)
+    // with their views, as the case makes them.
+    d3d::Texture2DDesc scene = fxaa;
+    scene.format = 10;
+    d3d::ShaderResourceView* sceneColorSRV = rec.appShaderResourceView("sceneColorSRV", rec.appTexture2D("sceneColor", scene), 10);
+    scene.format = 41;
+    d3d::ShaderResourceView* sceneDepthSRV = rec.appShaderResourceView("sceneDepthSRV", rec.appTexture2D("sceneDepth", scene), 41);
     d3d::RenderTargetView* fxaaRtv = rec.appRenderTargetView("fxaaTempRTV", fxaaTemp);
     rec.appViewport({0, 0, 1512, 982, 0, 1});
 
@@ -75,6 +82,11 @@ int main(int argc, char** argv) {
     if (!pfx.initialize(init, 3, 3, 0x10060210)) {
         if (pfx.notPorted().empty()) std::printf("Initialize failed\n");
         else std::printf("Initialize stops at what is not ported: %s\n", pfx.notPorted().c_str());
+    } else {
+        // The frame (setPostProcessing): the sources.
+        if (!pfx.setEffectSource(sceneColorSRV, 1512, 982, 10)) std::printf("SetEffectSource failed\n");
+        if (!pfx.setDepthFactorSource(0, sceneDepthSRV, 1512, 982, 41, 0, 1.0f, 0.0f))
+            std::printf("SetDepthFactorSource failed\n");
     }
     std::printf("shared pool:");
     for (const RenderTexture* t : pfx.textureUtil().pool->textures())

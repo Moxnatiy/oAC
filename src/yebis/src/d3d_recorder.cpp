@@ -212,6 +212,18 @@ RenderTargetView* Recorder::appRenderTargetView(const std::string& name, Texture
     return v;
 }
 
+ShaderResourceView* Recorder::appShaderResourceView(const std::string& name, Texture2D* t, Format format) {
+    objects_.push_back(std::make_unique<ShaderResourceView>());
+    auto* v = static_cast<ShaderResourceView*>(objects_.back().get());
+    v->resource = t;
+    v->desc.format = format;
+    v->desc.viewDimension = 4; // D3D11_SRV_DIMENSION_TEXTURE2D
+    v->desc.u[0] = 0;
+    v->desc.u[1] = 1;
+    names_[v] = name;
+    return v;
+}
+
 void Recorder::appViewport(const Viewport& v) {
     viewports_[0] = v;
     viewportCount_ = 1;

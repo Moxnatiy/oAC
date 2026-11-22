@@ -24,6 +24,10 @@ public:
     static GPUTexture* create(GPUDevice& device, std::uint32_t width, std::uint32_t height, std::uint32_t levels,
                               d3d::Format format, std::uint32_t multisample, std::uint32_t quality,
                               std::uint32_t usage, std::uint32_t flags);
+    // IGPUTexture::CreateTexture_D3DTexture (0x140436f50): an application's
+    // view wrapped — RegisterD3DTexture(view, srgb) (vtable +0x48; the bool
+    // is not read in its decompilation); null on failure.
+    static GPUTexture* createFromView(GPUDevice& device, d3d::ShaderResourceView* srv, bool srgb);
 
     // IGPUTexture::SetImage2D (0x140436bd0): the level's surface takes the
     // pixels (UpdateSubresource).
@@ -41,6 +45,7 @@ public:
     const ResourceDesc& resourceDesc() const { return resource_; }
     const PixelContainerDesc& pixelDesc() const { return pixel_; }
     std::uint32_t samplerStateMode() const { return samplerMode_; }
+    std::uint32_t usageFlags() const { return usageFlags_; } // +0x24: 1 render target, 2 depth-stencil
     d3d::ShaderResourceView* srv() const { return srv_; }
     d3d::Resource* d3dResource() const { return d3dResource_; }
     std::uint32_t tag() const { return tag_; }

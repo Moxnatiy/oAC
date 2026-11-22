@@ -56,6 +56,12 @@ GPUTexture* GPUTexture::create(GPUDevice& device, std::uint32_t width, std::uint
     return ok ? tex : nullptr;
 }
 
+GPUTexture* GPUTexture::createFromView(GPUDevice& device, ShaderResourceView* srv, bool) {
+    auto* tex = new GPUTexture(device);
+    device.own(tex);
+    return tex->registerD3DTexture(srv) ? tex : nullptr;
+}
+
 // IGPUTexture::RegisterD3DTexture (0x140436a20): a 2D or 2D-multisample
 // view only; the descriptions from the view; the level count = the view's
 // mip count; the usage query; the level surfaces (vtable +0x38); sampler

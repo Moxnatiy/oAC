@@ -5,6 +5,6 @@ add_library(oac_yebis STATIC src/d3d_log.cpp src/d3d_views.cpp src/d3d_recorder.
   src/gpu_surface.cpp src/gpu_texture.cpp src/gpu_buffer.cpp src/gpu_device.cpp src/gpu_math.cpp src/texture_util.cpp
   src/render_texture.cpp src/render_texture_array.cpp src/post_effect_init.cpp src/post_effect.cpp
   src/render_glare.cpp src/texture_pool.cpp src/depth_of_field.cpp
-  src/texture_luminance.cpp)
+  src/texture_luminance.cpp src/post_effect_sources.cpp)
 target_include_directories(oac_yebis PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(oac_yebis PUBLIC oac_core oac_flags oac_fp)

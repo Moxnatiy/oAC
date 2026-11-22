@@ -106,6 +106,13 @@ GPUSurface* GPUDevice::createDepthStencilSurface(std::uint32_t width, std::uint3
     return GPUSurface::createSurface(*this, width, height, format, 2, multisample, quality, flags);
 }
 
+GPUTexture* GPUDevice::createTextureFromView(std::uint32_t width, std::uint32_t height, Format format,
+                                             ShaderResourceView* view) {
+    if (width == 0 || height == 0) return nullptr;
+    const bool srgb = format != 0 && (format == 29 || (format - 72u < 0x1c && ((0x8280049u >> (format - 72u)) & 1)));
+    return GPUTexture::createFromView(*this, view, srgb);
+}
+
 GPUSurface* GPUDevice::createSystemSurface(std::uint32_t width, std::uint32_t height, Format format,
                                            std::uint32_t flags) {
     if (width == 0 || height == 0) return nullptr;

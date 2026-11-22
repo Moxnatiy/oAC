@@ -27,6 +27,14 @@ public:
     // CRenderTexture::InitializeDevice (0x1403d23b0) →
     // CreateDeviceResources (0x1403d1280).
     bool initializeDevice(GPUDevice& device);
+    // CRenderTexture::InitializeDeviceTexture (0x1403d24d0; vtable +0x28):
+    // an existing texture taken: its level count, level surfaces and their
+    // viewports; for a render-target texture (usage bit 0) the render and
+    // resolve surfaces = level 0's; the param {0, w, h, the texture's pixel
+    // format, levels}; the used size; not a power of two → +0x74 |= 2;
+    // +0x6c = 0, +0x70 = 1. (The texture-coordinate scale/offset: not
+    // ported, as for Initialize.)
+    bool initializeDeviceTexture(GPUDevice& device, GPUTexture& texture);
 
     // ColorFill (0x1403d2ff0); ClearAllGPUResources (0x1403d3390) is
     // ColorFill(colour, −1). False before InitializeDevice.

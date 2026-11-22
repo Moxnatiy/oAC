@@ -18,6 +18,7 @@
 #include "yebis/texture_util.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -87,6 +88,29 @@ public:
     // reached (`notPorted()` names it).
     bool initialize(const PfxInitParam& init, int glareQuality, int dofQuality, std::uint32_t flags);
 
+    // CPostEffect::SetEffectSource (0x1403c7150): the view's render
+    // texture (registered on first use) at +0x58, the source kind at +0x60.
+    bool setEffectSource(d3d::ShaderResourceView* srv, std::uint32_t width, std::uint32_t height, d3d::Format format,
+                         std::int32_t kind = 0);
+    // CPostEffect::SetDepthFactorSource(source, view, w, h, format, factor
+    // format, scale, offset) (0x1403cb120) → (source, render texture,
+    // texture, …) (0x1403caf70). EPFX_DEPTHFACTORSOURCE: R 0, G 1, B 2, A 3,
+    // DEPTHTEXTURE 8, AUTO 9; EPFX_DEPTHFACTORFORMAT: DEPTHVALUE 0 …, AUTO 5.
+    bool setDepthFactorSource(std::int32_t source, d3d::ShaderResourceView* srv, std::uint32_t width,
+                              std::uint32_t height, d3d::Format format, std::int32_t factorFormat, float scale,
+                              float offset);
+    struct DepthFactor {
+        bool set6c9 = false;                 // +0x6c9
+        RenderTexture* renderTexture = nullptr; // +0x400
+        GPUTexture* texture = nullptr;       // +0x50
+        std::int32_t source = 0;             // +0x408
+        std::int32_t format = 0;             // +0x40c
+        float scale = 0.0f, offset = 0.0f;   // +0x410, +0x414
+        float inverseScale = 0.0f, negOffsetOverScale = 0.0f; // +0x418, +0x41c
+    };
+    const DepthFactor& depthFactor() const { return depthFactor_; }
+    RenderTexture* effectSource() const { return effectSource_; }
+
     const InitSwitches& switches() const { return sw_; }
     const PfxInitParam& initParam() const { return init_; } // the copy at +0x2dc
     RenderTextureArray& renderBuffer() { return renderBuffer_; }
@@ -141,6 +165,14 @@ private:
     bool selectRenderBuffer();
     bool makeGlareParam();
     bool makeDofParam();
+    // RegisterDeviceTexture (0x1403afd00): the view's IGPUTexture (+0xb0,
+    // made through IGPUDevice::CreateTexture vtable +0x1e0 with (w, h, 0,
+    // 0, format)) and its CRenderTexture (+0xc0, InitializeDeviceTexture),
+    // each made on first use.
+    bool registerDeviceTexture(d3d::ShaderResourceView* srv, std::uint32_t width, std::uint32_t height,
+                               d3d::Format format, GPUTexture** texture, RenderTexture** renderTexture);
+    bool setDepthFactorSource(std::int32_t source, RenderTexture* rt, GPUTexture* tex, std::int32_t factorFormat,
+                              float scale, float offset);
     d3d::Format selectRenderSceneHdrFormat();
     d3d::Format selectGlareFormat(bool low);
     d3d::Format selectGlarePartialFormat();
@@ -168,6 +200,11 @@ private:
     DofParam dofParam_;                        // the DOFPARAM handed to it
     std::string notPorted_;
     bool initialized_ = false;
+    std::map<d3d::ShaderResourceView*, GPUTexture*> deviceTextures_;                          // +0xb0
+    std::map<d3d::ShaderResourceView*, std::unique_ptr<RenderTexture>> deviceRenderTextures_; // +0xc0
+    RenderTexture* effectSource_ = nullptr;  // +0x58
+    std::int32_t effectSourceKind_ = 0;      // +0x60
+    DepthFactor depthFactor_;
 };
 
 } // namespace oac::yebis

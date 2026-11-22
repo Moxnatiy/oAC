@@ -42,6 +42,8 @@ public:
     // script names them).
     Texture2D* appTexture2D(const std::string& name, const Texture2DDesc& d);
     RenderTargetView* appRenderTargetView(const std::string& name, Texture2D* t);
+    // As the oracle's appSRV: TEXTURE2D, most detailed mip 0, one level.
+    ShaderResourceView* appShaderResourceView(const std::string& name, Texture2D* t, Format format);
     // The application's viewport, set before YEBIS runs (not in the log).
     void appViewport(const Viewport& v);
 

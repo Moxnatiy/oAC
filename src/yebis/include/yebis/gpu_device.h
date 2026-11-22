@@ -99,6 +99,12 @@ public:
     // texture for flags bit 0 (CPU read); a zero size is E_INVALIDARG.
     GPUSurface* createSystemSurface(std::uint32_t width, std::uint32_t height, d3d::Format format,
                                     std::uint32_t flags);
+    // IGPUDevice::CreateTexture(w, h, levels, usage, format, view, out)
+    // (0x1403d6ba0; vtable +0x1e0): a zero size is E_INVALIDARG;
+    // IGPUTexture::CreateTexture_GPUDEVICETEXTURE (0x140437040): the view
+    // wrapped, `srgb` for R8G8B8A8_UNORM_SRGB or 72 + a bit of 0x8280049.
+    GPUTexture* createTextureFromView(std::uint32_t width, std::uint32_t height, d3d::Format format,
+                                      d3d::ShaderResourceView* view);
 
     // IGPUDevice::CreateVertexBuffer (0x1403d7620): (size, count, usage,
     // out, flags, init); IGPUDevice::CreateIndexBuffer (0x1403d77d0):

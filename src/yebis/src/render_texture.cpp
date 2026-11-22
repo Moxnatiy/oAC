@@ -73,6 +73,32 @@ bool RenderTexture::createDeviceResources(GPUDevice& device) {
     return true;
 }
 
+bool RenderTexture::initializeDeviceTexture(GPUDevice& device, GPUTexture& texture) {
+    if (param_.flags & 0x80000000u) return true;
+    device_ = &device;
+    texture_ = &texture;
+    level0_ = texture.levelCount() ? texture.level(0) : nullptr;
+    renderTarget_ = resolve_ = nullptr;
+    if (texture.usageFlags() & 1) renderTarget_ = resolve_ = level0_;
+    const PixelContainerDesc& p = texture.pixelDesc();
+    param_ = RenderTexParam{0, p.width, p.height, p.format, texture.levelCount(), 0, 0, 0};
+    createFlags_ = 0;
+    border_ = 0;
+    const float two = crt::logf(2.0f);
+    const float lw = crt::logf(static_cast<float>(p.width)) / two, lh = crt::logf(static_cast<float>(p.height)) / two;
+    if (lw != static_cast<float>(static_cast<std::int64_t>(std::ceil(lw)) & 0xffffffff) ||
+        lh != static_cast<float>(static_cast<std::int64_t>(std::ceil(lh)) & 0xffffffff))
+        state_ |= 2;
+    levels_.clear();
+    for (std::uint32_t i = 0; i < texture.levelCount(); ++i) {
+        const PixelContainerDesc& l = texture.level(i)->pixelDesc();
+        levels_.push_back({0, 0, l.width, l.height, 0.0f, 1.0f});
+    }
+    usedWidth_ = p.width;
+    usedHeight_ = p.height;
+    return true;
+}
+
 // CRenderTexture::ColorFill (0x1403d2ff0), the path without a separate
 // render-target surface and outside tiling: the device's render target 0
 // and depth surface kept (GetRenderTarget, GetDepthStencilSurface — the

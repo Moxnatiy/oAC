@@ -962,6 +962,34 @@ ClearAllGPUResources` (0x14042b930): their members in the order noted in
 `render_glare.cpp` and `depth_of_field.cpp` (the latter clears +0x50 twice
 when +0x58 is set).
 
+### The sources — ported, `post_effect_sources.cpp`
+
+`CPostEffect::RegisterDeviceTexture` (0x1403afd00): two maps keyed by the
+application's view — +0xb0 view → IGPUTexture, made by
+`IGPUDevice::CreateTexture(w, h, 0, 0, format, view, out)` (0x1403d6ba0,
+vtable +0x1e0: a zero size is E_INVALIDARG; `CreateTexture_GPUDEVICETEXTURE`
+0x140437040 → `CreateTexture_D3DTexture(view, srgb)` 0x140436f50 →
+`RegisterD3DTexture` — the srgb bool is not read there), and +0xc0 view →
+CRenderTexture, made by `CRenderTexture::InitializeDeviceTexture(device,
+texture)` (0x1403d24d0, vtable +0x28: the texture's level count, level
+surfaces and viewports; render and resolve surfaces = level 0's for a
+render-target texture; param {0, w, h, the pixel format, levels}; +0x74 |=
+2 off powers of two; +0x6c = 0, +0x70 = 1) — each on first use.
+`SetEffectSource(view, w, h, format, kind)` (0x1403c7150): +0x58 the view's
+render texture, +0x60 the kind. `SetDepthFactorSource(source, view, w, h,
+format, factor format, scale, offset)` (0x1403cb120): +0x6c9 = 1; the
+view's render texture (registered unless its texture exists), then
+(0x1403caf70) — EPFX_DEPTHFACTORSOURCE R 0, G 1, B 2, A 3, DEPTHTEXTURE 8,
+AUTO 9; EPFX_DEPTHFACTORFORMAT DEPTHVALUE 0, EFFECTFACTOR 1,
+EFFECTFACTOR_OPTIMIZED 2, CIRCLEOFCONFUSION_TOSCREENRATIO 3, AUTO 5 (acs.pdb)
+—: source AUTO → R for D32_FLOAT_S8X24 / R32_FLOAT / D24_UNORM_S8_UINT /
+D16_UNORM (0x80210000100000), else A; with no texture DEPTHTEXTURE (+0x3d8)
+or A; format AUTO → DEPTHVALUE for those formats, else 2; a texture without
+DEPTHFACTORSOURCETEXTURE (+0x3fc) is E_NOTIMPL; a texture (not for the
+depth texture) at +0x400 / +0x50 with the scale and offset, else none with
+1 and 0; +0x408 source, +0x40c format, +0x410 scale, +0x414 offset, +0x418
+1/scale, +0x41c −offset/scale. **`yebis_probe`: 2485/2485.**
+
 ### `CRenderGlare` (GPURenderGlare.cpp) — textures ported, `render_glare.cpp`
 
 **GLAREPARAM** (0x64 bytes; acs.pdb has no layout, names by use) as
