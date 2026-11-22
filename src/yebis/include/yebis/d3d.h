@@ -199,6 +199,9 @@ public:
     // `rowPitch` bytes per row; a null box is the whole subresource.
     virtual void updateSubresource(Resource* r, std::uint32_t sub, const Box* box, const void* data,
                                    std::uint32_t rowPitch, std::uint32_t depthPitch) = 0;
+    // ID3D11DeviceContext::ClearRenderTargetView / ClearDepthStencilView.
+    virtual void clearRenderTargetView(RenderTargetView* v, const float colour[4]) = 0;
+    virtual void clearDepthStencilView(DepthStencilView* v, std::uint32_t flags, float depth, std::uint8_t stencil) = 0;
 };
 
 } // namespace oac::yebis::d3d

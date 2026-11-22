@@ -888,6 +888,80 @@ CTextureUtil's pool gets 454×295 and three 227×148 (counts 1, 2, 3) —
 **`yebis_probe`: 2100/2100 lines identical**; the shared pool in order
 756×491, 378×246, 454×295, 227×148 ×3, as the original makes it.
 
+### `CTextureLuminance` / `CTextureLuminanceManage` (GPUTextureLuminance.cpp) — textures ported, `texture_luminance.cpp`
+
+`CPostEffect::Initialize` (0x1403bec84..) makes per effect view the scene
+luminance query (`m_pAutoExposureParam[i].m_pQuerySceneLuminance`, +0x1c8
++ i·0x68 + 0x60) with TEXLUMMANAGE_PARAM {5, w, h, 0} — w =
+`GPUMath_AdjustTextureSizeRoundDown(effect used width >> 3)` (0x1403cdb70:
+(int)pow(2.0, (int)(log(n) / log(2.0))), the CRT's double functions), h
+alike; a width over 128 → 128 and h = (int64)(128.0 / aspect +
+0.499989986 (0x3efffeb0)) — and the scene depth query
+(`m_pAutoFocusParam[i].m_pQuerySceneDepth`, +0x1d0 + i·0x48 + 0x40) with
+{1, 1, 1, 0}. For the case 189 → 128, 122 → 64.
+
+`CTextureLuminanceManage::Initialize` (0x140433110) → CreateSystemObjects
+(0x140432ea0): the param at +0x38; a CTextureLuminance (+0x48); a render
+texture (+0x50) {0x400, w, h, R8G8B8A8_UNORM, 1}; the luminance's +0x40 =
+kind 0 → 0, 1 → 3, else kind − 1; its CreateSystemObjects(+0x50, ratio
++0x44, mode 0). `CTextureLuminance::CreateSystemObjects` (0x140431b70): its
+1×1 target (+0x38) {0x1400, 1, 1, R8G8B8A8_UNORM}; the mode (+0x68); the
+source's used size rounded down to powers of two (inline, double); reduce
+levels +0x88 = max(0, ceil(logf(max(1/w, 1/h)) / logf(1/ratio)) − 1) (ratio
+≥ 2), each from CTextureUtil's pool ((int64)(size / ratio + 0.99),
+R8G8B8A8_UNORM, shareable, 0, 0) — 64×32 … 4×2 for the case.
+
+`CTextureLuminanceManage::InitializeDevice` (0x1404339e0): +0x50's, then
+the luminance's (0x140432b60 → CreateDeviceResources 0x140431ed0: its
+target, sampler mode 5; mode 0 → 2 with the device byte +0x8c6, else 4
+with occlusion queries (+0x8c8), else 1; modes 3/4 make occlusion queries
+(vtable +0x238 `CreateQueryOcclusion`: 1, or +0x40 — not ported); modes
+1..3 the staging surface (+0x98) through `IGPUDevice::CreateSurface(w, h,
+format, out, 1)` (0x1403d72b0, vtable +0x218: usage 0, flags 1 → STAGING,
+CPU read)), then its history reset (+0x500 = 4, +0x504 = 0.25, +0x508 = 2,
+17 entries — not ported). `InitializeValue` (0x140433820): the history
+from a value, a colour and four scales, then `ColorFill` of +0x50 — only
+the fill is ported (the values come from CPostEffect's defaults).
+
+### The end of `CPostEffect::Initialize` — ported
+
+After the luminance queries (and +0x140..+0x180, feedback — none here):
+the InitializeDevice calls (render buffer, glare modulator work, effect
+colour/alpha work, glare, depth of field, +0x140..+0x180, feedback, per
+view the luminance then the depth query), `CTextureUtil::
+InitializeDeviceSharedTexturePool` (0x1403e5920 → WithCheck 0x1403e57c0:
+the shared pool's InitializeDevice), +0x21610 = 1; the parameter defaults
+(0x1403bfaa0..0x1403c06a4: render-scene parameters, matrices,
+`UpdateParameters` — no device calls; not ported); then the clears:
+`CTextureUtil::ClearAllGPUResources` (its pool), the render buffer's
+`CRenderTextureArray::ClearAllGPUResources(null, 1.0 (0x1414196f0), 0)`,
+`CRenderGlare::ClearAllGPUResources`, the depth of field's (with +0x128),
+the feedback arrays, +0x3e0, +0x3f0 pairs; `InitializeAutoExposure` and
+`InitializeAutoFocus` (0x1403c83d0, 0x1403c8540: per view
+`InitializeValue`); finally `SetRenderTarget(0, +0x20)` and
+`SetDepthStencilSurface(+0x28)`. **`yebis_probe`: 2475/2475 lines, the
+whole of Initialize, identical.**
+
+The clears: `CRenderTexture::ColorFill` (0x1403d2ff0; `ClearAllGPUResources`
+0x1403d3390 is ColorFill(colour, −1)): render target 0 and the depth
+surface kept (`GetRenderTarget(0, &out)`, `GetDepthStencilSurface(&out)` —
+Ghidra drops the out arguments and prints the restore as SetRenderTarget(0,
+0); the disassembly passes the kept one), `ApplyRenderState_ScissorTestEnable
+(0)` (vtable +0x100: E_NOTIMPL), per level SetDepthStencilSurface(null),
+SetRenderTarget(0, the level's surface), `IGPUDevice::Clear(0x10000000,
+colour, 1.0, 0)` (0x1403d64c0, vtable +0x1a0: bit 28 clears every colour
+view of render target 0's output-merger arrays, flags & 3 its depth view),
+the render surface skipped as the same surface; then both put back.
+`CRenderTextureArray::ClearAllGPUResources` (0x1404104e0): the same per
+texture and level but with the array's depth surface (dropped when smaller
+or of other multisampling) and flags 0x10000000 | 1 (| 2 with stencil bits:
+`DoesHaveGPUStencilBits` 0x1404115d0 reads +0x5c, set only by the depth
+texture path), then the chain textures with no depth. `CRenderGlare::
+ClearAllGPUResources` (0x14041c400) and `CDepthOfField::
+ClearAllGPUResources` (0x14042b930): their members in the order noted in
+`render_glare.cpp` and `depth_of_field.cpp` (the latter clears +0x50 twice
+when +0x58 is set).
+
 ### `CRenderGlare` (GPURenderGlare.cpp) — textures ported, `render_glare.cpp`
 
 **GLAREPARAM** (0x64 bytes; acs.pdb has no layout, names by use) as
@@ -971,10 +1045,11 @@ CreateDeviceResources` → `CRenderTexturePool::InitializeDevice` (454×295).
 * The real device's capability answers in the bottle.
 * The Kunos side's exact values (ksCameraYebis.md); the case above types
   them in.
-* The port beyond line 2100: `CTextureLuminanceManage` (the luminance
-  queries), `CTextureUtil::InitializeDeviceSharedTexturePoolWithCheck`, the
-  `ClearAllGPUResources` calls and the rest of `CPostEffect::Initialize`;
-  `CRenderGlare`'s and `CDepthOfField`'s passes (and
+* The port beyond Initialize (line 2475): the frame — the parameter
+  setters, `BeginPostEffectScene`, `EndPostEffectScene` and the passes
+  (CTinyEffect, TEXSHADERSET, the constant buffers); inside Initialize, the
+  parameter defaults (0x1403bfaa0..0x1403c06a4) and the luminance history
+  values; `CRenderGlare`'s and `CDepthOfField`'s passes (and
   `UpdateApertureFilterLevelParams`); the composite scatter (shape 5); `CTextureUtil::CreateSystemObjects` (the
   16×16 render texture's param is the measured one). Inside the ported
   part, the paths the case does not take are refused, not guessed

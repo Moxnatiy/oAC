@@ -24,6 +24,8 @@ public:
     void omSetRenderTargets(std::uint32_t n, RenderTargetView* const* rtv, DepthStencilView* dsv) override;
     void omGetRenderTargets(std::uint32_t n, RenderTargetView** rtv, DepthStencilView** dsv) override;
     void rsSetViewports(std::uint32_t n, const Viewport* v) override;
+    void clearRenderTargetView(RenderTargetView* v, const float colour[4]) override;
+    void clearDepthStencilView(DepthStencilView* v, std::uint32_t flags, float depth, std::uint8_t stencil) override;
     void rsGetViewports(std::uint32_t* n, Viewport* v) override;
     Texture2D* createTexture2D(const Texture2DDesc& d, const SubresourceData* init) override;
     ShaderResourceView* createShaderResourceView(Resource* r, const SrvDesc* d) override;

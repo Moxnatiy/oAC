@@ -12,6 +12,7 @@
 #include "yebis/post_effect_init.h"
 #include "yebis/render_glare.h"
 #include "yebis/render_texture_array.h"
+#include "yebis/texture_luminance.h"
 #include "yebis/texture_util.h"
 
 #include <string>
@@ -343,6 +344,45 @@ int main() {
         // The own pool's two, then the three results at the filter sizes.
         CHECK(static_cast<std::size_t>(count(r, "CreateTexture2D ")) == before + 5);
         CHECK(L[0].result->param().width == 128 && L[2].result->param().width == 64);
+        // ClearAllGPUResources: each texture bound, cleared to 0, the back
+        // buffer put back after each (ColorFill keeps and restores it).
+        const std::size_t clears = static_cast<std::size_t>(count(r, "ClearRenderTargetView "));
+        CHECK(dof.clearAllGPUResources(nullptr));
+        // Own pool 2 + results 3.
+        CHECK(static_cast<std::size_t>(count(r, "ClearRenderTargetView ")) == clears + 5);
+        CHECK(r.lines()[r.lines().size() - 2] == "OMSetRenderTargets [bb] null");
+    }
+    // The luminance queries: GPUMath_AdjustTextureSizeRoundDown, the scene
+    // luminance's 128×64 target, its 1×1 one, the reduce chain 64×32 … 4×2
+    // in the shared pool, the staging 1×1 (mode 2 with the device byte
+    // +0x8c6).
+    {
+        CHECK(adjustTextureSizeRoundDown(189) == 128 && adjustTextureSizeRoundDown(122) == 64 &&
+              adjustTextureSizeRoundDown(128) == 128 && adjustTextureSizeRoundDown(1) == 1);
+        d3d::Recorder r;
+        GPUDevice d(r);
+        d3d::Texture2DDesc t{};
+        t.width = 64;
+        t.height = 32;
+        t.mipLevels = 1;
+        t.arraySize = 1;
+        t.format = 28;
+        t.sampleDesc.count = 1;
+        t.bindFlags = d3d::kBindRenderTarget;
+        GPUDeviceParameters dp;
+        dp.framebuffer = r.appRenderTargetView("bb", r.appTexture2D("bbTex", t));
+        CHECK(d.initializeDevice(&dp));
+        TexturePool pool;
+        TextureLuminanceManage m;
+        CHECK(m.initialize({5, 128, 64, 0}, pool));
+        CHECK(m.luminance().reduceLevels() == 5 && pool.size() == 5);
+        CHECK(pool.textures()[0]->usedWidth() == 64 && pool.textures()[4]->usedWidth() == 4);
+        const int before = count(r, "CreateTexture2D ");
+        CHECK(m.initializeDevice(d));
+        CHECK(count(r, "CreateTexture2D ") == before + 3 && m.luminance().mode() == 2);
+        bool staging = false;
+        for (const auto& l : r.lines()) staging |= l.find(" 1x1 ") != std::string::npos && l.find("usage=3") != std::string::npos;
+        CHECK(staging);
     }
     return CHECK_RESULT();
 }

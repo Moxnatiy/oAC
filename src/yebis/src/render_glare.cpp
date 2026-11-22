@@ -266,6 +266,29 @@ bool RenderGlare::createSystemObjects(GPUDevice& device, TexturePool& pool) {
 
 bool RenderGlare::initializeDevice(GPUDevice& device) { return createDeviceResources(device); }
 
+// ClearAllGPUResources (0x14041c400), in its order: +0x288, +0x280, +0x298,
+// +0x2d8, +0x2e0, +0x270, +0x2a8 per view, +0x248, +0x2b8, +0x2c0, +0x2c8,
+// +0x2d0, the bloom levels, the reduce chain — arrays with depth 1.0
+// (0x3f800000), stencil 0. Every result is ignored but the arrays'.
+bool RenderGlare::clearAllGPUResources(const float* colour) {
+    constexpr float kDepth = 1.0f;
+    if (star288_) star288_->clearAllGPUResources(colour);
+    if (star_) star_->clearAllGPUResources(colour, kDepth, 0);
+    if (ghost_) ghost_->clearAllGPUResources(colour, kDepth, 0);
+    if (shaft2d8_) shaft2d8_->clearAllGPUResources(colour);
+    if (shaft2e0_) shaft2e0_->clearAllGPUResources(colour);
+    composite_->clearAllGPUResources(colour);
+    for (auto& a : afterimage_) a->clearAllGPUResources(colour, kDepth, 0);
+    work_->clearAllGPUResources(colour, kDepth, 0);
+    partial_->clearAllGPUResources(colour);
+    if (t2c0_) t2c0_->clearAllGPUResources(colour);
+    if (t2c8_) t2c8_->clearAllGPUResources(colour);
+    if (blur_) blur_->clearAllGPUResources(colour);
+    for (auto& a : bloom_) a->clearAllGPUResources(colour, kDepth, 0);
+    for (RenderTexture* t : reduce_) t->clearAllGPUResources(colour);
+    return true;
+}
+
 // CRenderGlare::CreateDeviceResources (0x140415520): InitializeDevice of
 // each member in this order; the star textures' filter (1 for the first
 // `streaks`, else 0), the ghost textures' address (0, then 1 for the

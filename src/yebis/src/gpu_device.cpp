@@ -106,6 +106,12 @@ GPUSurface* GPUDevice::createDepthStencilSurface(std::uint32_t width, std::uint3
     return GPUSurface::createSurface(*this, width, height, format, 2, multisample, quality, flags);
 }
 
+GPUSurface* GPUDevice::createSystemSurface(std::uint32_t width, std::uint32_t height, Format format,
+                                           std::uint32_t flags) {
+    if (width == 0 || height == 0) return nullptr;
+    return GPUSurface::createSurface(*this, width, height, format, 0, 0, 0, flags);
+}
+
 std::uint8_t GPUDevice::capabilityByte(std::uint32_t offset) const {
     if (offset >= 0x8c0 && offset < 0x8c4) return static_cast<std::uint8_t>(unknown8c0_ >> (8 * (offset - 0x8c0)));
     if (offset >= 0x8c4 && offset < 0x8c8) return static_cast<std::uint8_t>(unknown8c4_ >> (8 * (offset - 0x8c4)));
@@ -170,6 +176,18 @@ void GPUDevice::setDepthStencilSurface(GPUSurface* surface) {
         if (dsv) device_.omSetRenderTargets(8, rtv, nullptr);
     }
     depthSurface_ = surface;
+}
+
+void GPUDevice::clear(std::uint32_t flags, const float* colour, float depth, std::uint32_t stencil) {
+    const float c[4] = {colour ? colour[0] : 0.0f, colour ? colour[1] : 0.0f, colour ? colour[2] : 0.0f,
+                        colour ? colour[3] : 0.0f};
+    const GPUSurface* rt = renderTarget_[0];
+    if (!rt) return;
+    if ((flags >> 28) & 1)
+        for (std::uint32_t i = 0; i < rt->omCount(); ++i)
+            if (rt->omRenderTargets()[i]) device_.clearRenderTargetView(rt->omRenderTargets()[i], c);
+    if ((flags & 3) && rt->omDepthStencil())
+        device_.clearDepthStencilView(rt->omDepthStencil(), flags & 3, depth, static_cast<std::uint8_t>(stencil));
 }
 
 void GPUDevice::setViewport(const GPUViewport& v) {

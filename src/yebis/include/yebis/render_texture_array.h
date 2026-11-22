@@ -25,6 +25,9 @@ public:
     // CRenderTextureArray::InitializeDevice (0x14040f710).
     bool initializeDevice(GPUDevice& device);
 
+    // ClearAllGPUResources(colour, depth, stencil) (0x1404104e0).
+    bool clearAllGPUResources(const float* colour, float depth, std::uint32_t stencil);
+
     int count() const { return static_cast<int>(textures_.size()); }
     RenderTexture& texture(int i) { return *textures_[static_cast<std::size_t>(i)]; }
     GPUSurface* depthSurface() const { return depthSurface_[0]; }
@@ -35,6 +38,8 @@ private:
     std::vector<std::unique_ptr<RenderTexture>> mipChain_; // +0x50 (count +0x40)
     d3d::Format depthFormat_ = 0;          // +0x58
     GPUSurface* depthSurface_[2] = {};     // +0x60
+    d3d::Format depthTextureFormat_ = 0;   // +0x5c: set only by the depth-texture path (not ported)
+    GPUDevice* device_ = nullptr;          // +0x28
 };
 
 } // namespace oac::yebis

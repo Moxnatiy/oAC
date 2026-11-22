@@ -85,6 +85,8 @@ public:
     bool initialize(RenderTexture& effect, const DofParam& p, GPUDevice& device, TexturePool& sharedPool);
     // InitializeDevice (0x140430090) → CreateDeviceResources (0x140422750).
     bool initializeDevice(GPUDevice& device);
+    // ClearAllGPUResources (0x14042b930).
+    bool clearAllGPUResources(const float* colour);
 
     const DofParam& param() const { return p_; }
     const std::vector<DofLevel>& levels() const { return levels_; }

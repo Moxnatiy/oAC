@@ -359,4 +359,32 @@ bool DepthOfField::initializeDevice(GPUDevice& device) {
     return true;
 }
 
+// ClearAllGPUResources (0x14042b930): its pool; +0x220 unless it is the
+// effect texture; (the composite scatter's arrays: none here); the reduce
+// chain; per level the result (+0xa0) and +0xa8 (with the modify +0x80,
+// +0x88, +0x90, +0x98), +0x48, +0x50 — and +0x50 again when +0x58 is set,
+// as the binary does —, +0xb0, +0xb8.
+bool DepthOfField::clearAllGPUResources(const float* colour) {
+    pool_.clearAllGPUResources(colour);
+    if (t220_ && t220_ != effect_) t220_->clearAllGPUResources(colour);
+    for (RenderTexture* t : reduce_) t->clearAllGPUResources(colour);
+    for (DofLevel& l : levels_) {
+        RenderTexture* last;
+        if (!p_.resultBlurModify) {
+            l.result->clearAllGPUResources(colour);
+            last = l.ma8;
+        } else {
+            if (l.m80) l.m80->clearAllGPUResources(colour);
+            if (l.m88) l.m88->clearAllGPUResources(colour);
+            if (l.m90) l.m90->clearAllGPUResources(colour);
+            last = l.m98;
+        }
+        if (last) last->clearAllGPUResources(colour);
+        if (l.edge[0]) l.edge[0]->clearAllGPUResources(colour);
+        if (l.edge[1]) l.edge[1]->clearAllGPUResources(colour);
+        if (l.p58) l.edge[1]->clearAllGPUResources(colour);
+    }
+    return true;
+}
+
 } // namespace oac::yebis

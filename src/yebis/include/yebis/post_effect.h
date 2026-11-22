@@ -14,6 +14,7 @@
 #include "yebis/post_effect_init.h"
 #include "yebis/render_glare.h"
 #include "yebis/render_texture_array.h"
+#include "yebis/texture_luminance.h"
 #include "yebis/texture_util.h"
 
 #include <cstdint>
@@ -161,8 +162,12 @@ private:
     RenderGlare glare_;                        // m_pRenderGlare (+0x108)
     GlareParam glareParam_;                    // the GLAREPARAM handed to it
     DepthOfField dof_;                         // m_pDepthOfField (+0x110)
+    // Per effect view: m_pAutoExposureParam[i].m_pQuerySceneLuminance (+0x1c8
+    // + i·0x68 + 0x60), m_pAutoFocusParam[i].m_pQuerySceneDepth (+0x1d0 + i·0x48 + 0x40).
+    std::vector<std::unique_ptr<TextureLuminanceManage>> sceneLuminance_, sceneDepth_;
     DofParam dofParam_;                        // the DOFPARAM handed to it
     std::string notPorted_;
+    bool initialized_ = false;
 };
 
 } // namespace oac::yebis

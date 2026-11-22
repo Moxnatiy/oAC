@@ -271,7 +271,30 @@ bool PostEffect::initialize(const PfxInitParam& init, int glareQuality, int dofQ
     // no device calls in the case measured; those with their own textures
     // are refused until ported.
     if (sw_.s12c) return refuse("the motion-blur velocity texture (+0x12c)");
-    if (sw_.s130) return refuse("ambient occlusion (+0x130)");
+    if (sw_.s130 || sw_.s131) return refuse("ambient occlusion (+0x130, +0x131)");
+
+    // The luminance queries per effect view (0x1403bec84..): the scene
+    // luminance {5, w, h, 0} with w = GPUMath_AdjustTextureSizeRoundDown(
+    // effect used width >> 3), h alike, a width over 128 → 128 and h =
+    // (int64)(128.0 (0x43000000) / aspect + 0.499989986 (0x3efffeb0)); the
+    // scene depth {1, 1, 1, 0}.
+    {
+        const RenderTexture& ef = renderBuffer_.texture(static_cast<int>(d_.effectIndex468));
+        std::uint32_t w = static_cast<std::uint32_t>(adjustTextureSizeRoundDown(static_cast<std::int32_t>(ef.usedWidth() >> 3)));
+        std::uint32_t h = static_cast<std::uint32_t>(adjustTextureSizeRoundDown(static_cast<std::int32_t>(ef.usedHeight() >> 3)));
+        if (w > 0x80) {
+            w = 0x80;
+            h = static_cast<std::uint32_t>(static_cast<std::int64_t>(128.0f / init_.aspectRatio + 0.499989986f));
+        }
+        sceneLuminance_.clear();
+        sceneDepth_.clear();
+        for (std::int32_t v = 0; v < init_.effectViews; ++v) {
+            sceneLuminance_.push_back(std::make_unique<TextureLuminanceManage>());
+            if (!sceneLuminance_.back()->initialize({5, w, h, 0}, *textureUtil_.pool)) return false;
+            sceneDepth_.push_back(std::make_unique<TextureLuminanceManage>());
+            if (!sceneDepth_.back()->initialize({1, 1, 1, 0}, *textureUtil_.pool)) return false;
+        }
+    }
     if (sw_.flags & kInitFeedback) return refuse("FEEDBACK buffers");
 
     // InitializeDevice in the original's order: the render buffer, the
@@ -281,7 +304,38 @@ bool PostEffect::initialize(const PfxInitParam& init, int glareQuality, int dofQ
     if (sw_.s13c && !effectColorAlphaWork_.initializeDevice(device_)) return false;
     if (!glare_.initializeDevice(device_)) return false;
     if (d_.dof128 && !dof_.initializeDevice(device_)) return false;
-    return refuse("CTextureLuminanceManage (the luminance queries, next to port)");
+    // (+0x140..+0x180 and the feedback buffers: none here.) Per view the
+    // scene luminance's and depth's InitializeDevice; then CTextureUtil::
+    // InitializeDeviceSharedTexturePool (0x1403e5920 → WithCheck
+    // 0x1403e57c0: the shared pool's InitializeDevice); +0x21610 = 1.
+    for (std::size_t v = 0; v < sceneLuminance_.size(); ++v) {
+        if (!sceneLuminance_[v]->initializeDevice(device_)) return false;
+        if (!sceneDepth_[v]->initializeDevice(device_)) return false;
+    }
+    if (!textureUtil_.pool->initializeDevice(device_)) return false;
+
+    // The parameter defaults (0x1403bfaa0..0x1403c06a4: render-scene
+    // parameters, matrices, UpdateParameters — no device calls; not
+    // ported). Then the clears (0x1403c06ae..): CTextureUtil's pool, the
+    // render buffer (depth 1.0 (0x1414196f0), stencil 0), the glare, the
+    // depth of field, the feedback buffers, +0x3e0, +0x3f0 pairs.
+    constexpr float kDepth = 1.0f;
+    textureUtil_.pool->clearAllGPUResources(nullptr);
+    renderBuffer_.clearAllGPUResources(nullptr, kDepth, 0);
+    glare_.clearAllGPUResources(nullptr);
+    if (d_.dof128) dof_.clearAllGPUResources(nullptr);
+    for (RenderTexture* t : reduce3e0_) t->clearAllGPUResources(nullptr);
+    for (RenderTexture* t : reduce3f0_) t->clearAllGPUResources(nullptr);
+    // InitializeAutoExposure(all views) and InitializeAutoFocus(all views)
+    // (0x1403c83d0, 0x1403c8540): each query's InitializeValue — its
+    // target filled (the values: not ported).
+    for (auto& q : sceneLuminance_) q->initializeValueFill();
+    for (auto& q : sceneDepth_) q->initializeValueFill();
+    // The device's back buffer and depth surface put back (+0x20, +0x28).
+    device_.setRenderTarget(0, device_.backBuffer());
+    device_.setDepthStencilSurface(device_.depthStencil());
+    initialized_ = true;
+    return true;
 }
 
 // The DOFPARAM (0x1403be09c..0x1403be46b): the width as the glare's from

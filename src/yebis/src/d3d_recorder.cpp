@@ -70,6 +70,17 @@ void Recorder::rsSetViewports(std::uint32_t n, const Viewport* v) {
     lines_.push_back(fmt("RSSetViewports %u", n) + describe(viewportCount_, v));
 }
 
+// As the oracle's fake logs them: each float as its bits and value.
+void Recorder::clearRenderTargetView(RenderTargetView* v, const float colour[4]) {
+    lines_.push_back("ClearRenderTargetView " + nameOf(v) + " " + floatBits(colour[0]) + "," + floatBits(colour[1]) + "," +
+                     floatBits(colour[2]) + "," + floatBits(colour[3]));
+}
+
+void Recorder::clearDepthStencilView(DepthStencilView* v, std::uint32_t flags, float depth, std::uint8_t stencil) {
+    lines_.push_back(fmt("ClearDepthStencilView %s flags=%u %s %u", nameOf(v).c_str(), flags, floatBits(depth).c_str(),
+                         static_cast<unsigned>(stencil)));
+}
+
 void Recorder::rsGetViewports(std::uint32_t* n, Viewport* v) {
     if (v)
         for (std::uint32_t i = 0; i < *n && i < viewportCount_; ++i) v[i] = viewports_[i];

@@ -74,6 +74,8 @@ public:
     // CRenderGlare::InitializeDevice (0x14041ccb0) → CreateDeviceResources
     // (0x140415520).
     bool initializeDevice(GPUDevice& device);
+    // ClearAllGPUResources (0x14041c400).
+    bool clearAllGPUResources(const float* colour);
 
     const GlareParam& param() const { return p_; }
     std::int32_t reduceLevels() const { return reduceLevels_; }

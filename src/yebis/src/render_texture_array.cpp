@@ -56,6 +56,7 @@ void RenderTextureArray::initialize(int count, const RenderTexParam* params, d3d
 // tiled textures, the second (multisampled-depth) pass, a depth texture
 // (flags 0x20000), reusing the device's depth surface.
 bool RenderTextureArray::initializeDevice(GPUDevice& device) {
+    device_ = &device;
     if (textures_.empty()) return true;
     if (textures_[0]->texture() && textures_[0]->renderSurface()) return true;
     for (auto& t : textures_)
@@ -103,6 +104,51 @@ bool RenderTextureArray::initializeDevice(GPUDevice& device) {
                 s->attachFramebuffer(8, depthSurface_[0]); // vtable +0x48
         }
     }
+    return true;
+}
+
+// ClearAllGPUResources (0x1404104e0): render target 0 and the depth surface
+// kept; per created texture and level: SetRenderTarget(0, the level's
+// surface) (the render surface of the same level skipped as the same
+// surface), the array's depth surface — dropped when smaller than the
+// level or of other multisampling — via SetDepthStencilSurface, Clear(
+// 0x10000000 | 1 with depth | 2 with stencil bits (DoesHaveGPUStencilBits
+// 0x1404115d0: +0x5c is D32_FLOAT_S8X24 or D24_UNORM_S8_UINT — +0x5c is
+// only set by the depth-texture path), colour, depth, stencil); each chain
+// texture's render surface with no depth, Clear(0x10000000); then the
+// kept target and depth surface put back.
+bool RenderTextureArray::clearAllGPUResources(const float* colour, float depth, std::uint32_t stencil) {
+    if (!device_) return false;
+    GPUDevice& d = *device_;
+    GPUSurface* savedTarget = d.getRenderTarget(0);
+    GPUSurface* savedDepth = d.getDepthStencilSurface();
+    for (auto& t : textures_) {
+        if (!t->texture()) continue;
+        if (t->renderSurface() != t->texture()->level(0)) return false; // separate render surface: not ported
+        for (std::uint32_t l = 0; l < t->levelViewports().size(); ++l) {
+            GPUSurface* s = t->texture()->level(l);
+            d.setRenderTarget(0, s);
+            GPUSurface* ds = depthSurface_[0];
+            if (ds) {
+                const PixelContainerDesc& a = ds->pixelDesc();
+                const PixelContainerDesc& b = s->pixelDesc();
+                if (a.width < b.width || a.height < b.height || a.multisampleType != b.multisampleType ||
+                    a.quality != b.quality)
+                    ds = nullptr;
+            }
+            d.setDepthStencilSurface(ds);
+            std::uint32_t flags = 0x10000000;
+            if (ds) flags = (depthTextureFormat_ == 0x14 || depthTextureFormat_ == 0x2d) ? 0x10000003 : 0x10000001;
+            d.clear(flags, colour, depth, stencil);
+        }
+    }
+    for (auto& c : mipChain_) {
+        d.setRenderTarget(0, c->renderSurface());
+        d.setDepthStencilSurface(nullptr);
+        d.clear(0x10000000, colour, depth, stencil);
+    }
+    d.setRenderTarget(0, savedTarget);
+    d.setDepthStencilSurface(savedDepth);
     return true;
 }
 

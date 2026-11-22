@@ -69,6 +69,35 @@ bool RenderTexture::createDeviceResources(GPUDevice& device) {
         const PixelContainerDesc& p = texture_->level(i)->pixelDesc();
         levels_.push_back({0, 0, p.width, p.height, 0.0f, 1.0f});
     }
+    device_ = &device;
+    return true;
+}
+
+// CRenderTexture::ColorFill (0x1403d2ff0), the path without a separate
+// render-target surface and outside tiling: the device's render target 0
+// and depth surface kept (GetRenderTarget, GetDepthStencilSurface — the
+// out arguments Ghidra drops, 0x1403d32f0..), scissor test off (vtable
+// +0x100, E_NOTIMPL here); per level (all for −1): SetDepthStencilSurface
+// (null), SetRenderTarget(0, the level's surface), Clear(0x10000000,
+// colour, 1.0, 0); the render surface of the same level is skipped as the
+// same surface; ResolveRenderTexture (no calls without multisampling);
+// then render target 0 and the depth surface put back.
+bool RenderTexture::colorFill(const float* colour, int level) {
+    if (!device_) return false;
+    if (level >= static_cast<int>(levels_.size())) return false;
+    if (renderTarget_ != level0_) return false; // a separate render surface: not ported
+    GPUDevice& d = *device_;
+    GPUSurface* savedTarget = d.getRenderTarget(0);
+    GPUSurface* savedDepth = d.getDepthStencilSurface();
+    constexpr float kDepth = 1.0f; // 0x3f800000 (0x1414196f0)
+    for (std::uint32_t i = 0; i < levels_.size(); ++i) {
+        if (level >= 0 && static_cast<std::uint32_t>(level) != i) continue;
+        d.setDepthStencilSurface(nullptr);
+        d.setRenderTarget(0, texture_->level(i));
+        d.clear(0x10000000, colour, kDepth, 0);
+    }
+    d.setRenderTarget(0, savedTarget);
+    d.setDepthStencilSurface(savedDepth);
     return true;
 }
 

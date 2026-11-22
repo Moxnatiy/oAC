@@ -39,6 +39,14 @@ public:
     // InitializeDevice (0x1404120e0): the device kept; every owned texture's
     // InitializeDevice in list order.
     bool initializeDevice(GPUDevice& device);
+    // ClearAllGPUResources (0x140411fb0): every texture's (owned or posted)
+    // CRenderTexture::ClearAllGPUResources in list order.
+    bool clearAllGPUResources(const float* colour) {
+        bool ok = true;
+        for (const Reference& r : refs_)
+            if (!r.texture->clearAllGPUResources(colour)) ok = false;
+        return ok;
+    }
 
     std::size_t size() const { return refs_.size(); }
     // The textures in list order.

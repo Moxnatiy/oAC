@@ -28,6 +28,11 @@ public:
     // CreateDeviceResources (0x1403d1280).
     bool initializeDevice(GPUDevice& device);
 
+    // ColorFill (0x1403d2ff0); ClearAllGPUResources (0x1403d3390) is
+    // ColorFill(colour, −1). False before InitializeDevice.
+    bool colorFill(const float* colour, int level);
+    bool clearAllGPUResources(const float* colour) { return colorFill(colour, -1); }
+
     const RenderTexParam& param() const { return param_; }
     std::uint32_t createFlags() const { return createFlags_; }
     // The used size (+0x5c, +0x60): the param's, set by Initialize.
@@ -63,6 +68,7 @@ private:
     GPUSurface* renderTarget_ = nullptr; // +0xb8
     GPUSurface* resolve_ = nullptr;   // +0xc0
     std::vector<GPUViewport> levels_; // +0x80 (count at +0x98)
+    GPUDevice* device_ = nullptr;     // +0x28 (CGPUResourceManage)
 };
 
 } // namespace oac::yebis

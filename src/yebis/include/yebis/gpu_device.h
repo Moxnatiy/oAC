@@ -71,6 +71,14 @@ public:
     // (0x1403d5970), GetViewport (0x1403d5a30).
     void setRenderTarget(std::uint32_t slot, GPUSurface* surface);
     void setDepthStencilSurface(GPUSurface* surface);
+    // GetRenderTarget (0x1403d57c0; vtable +0x48), GetDepthStencilSurface
+    // (0x1403d5810; +0x50): the surfaces kept (+0x8d0[slot], +0x910).
+    GPUSurface* getRenderTarget(std::uint32_t slot) const { return renderTarget_[slot]; }
+    GPUSurface* getDepthStencilSurface() const { return depthSurface_; }
+    // Clear (0x1403d64c0; vtable +0x1a0): with flags bit 28 every colour
+    // view of the render target in slot 0 cleared to `colour` (null → 0);
+    // with flags & 3 its depth view cleared (those flags, depth, stencil).
+    void clear(std::uint32_t flags, const float* colour, float depth, std::uint32_t stencil);
     void setViewport(const GPUViewport& v);
     GPUViewport getViewport();
 
@@ -86,6 +94,11 @@ public:
     // CreateSurface with usage 2; a zero size is E_INVALIDARG (null).
     GPUSurface* createDepthStencilSurface(std::uint32_t width, std::uint32_t height, d3d::Format format,
                                           std::uint32_t multisample, std::uint32_t quality, std::uint32_t flags);
+    // IGPUDevice::CreateSurface(w, h, format, out, flags) (0x1403d72b0;
+    // vtable +0x218): IGPUSurface::CreateSurface with usage 0 — a staging
+    // texture for flags bit 0 (CPU read); a zero size is E_INVALIDARG.
+    GPUSurface* createSystemSurface(std::uint32_t width, std::uint32_t height, d3d::Format format,
+                                    std::uint32_t flags);
 
     // IGPUDevice::CreateVertexBuffer (0x1403d7620): (size, count, usage,
     // out, flags, init); IGPUDevice::CreateIndexBuffer (0x1403d77d0):
