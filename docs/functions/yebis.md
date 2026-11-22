@@ -1067,6 +1067,108 @@ for +0x248's two, R11G11B10 elsewhere), 454×294, 114×74, 57×37, 29×19,
 fade's bytes included. Next in the original: `CDepthOfField::
 CreateDeviceResources` → `CRenderTexturePool::InitializeDevice` (454×295).
 
+### CPostEffect's bytes and `UpdateParameters` — ported, `post_effect_params.cpp`, `post_effect_update.cpp`, `depth_of_field_optics.cpp`
+
+The measure: the oracle's `peek 0x14155d670 0 3032` after Initialize
+(`captures/yebis/pfx_after_init.hex`) against our `PostEffectImage`
+(pointer words skipped). **0 of 758 words differ** (`yebis_probe`).
+
+`UpdateParameters` (0x1403b9d70) runs at the end of Initialize
+(0x1403c06a4), in `EndPostEffectScene_Process` (0x1403b855b, 0x1403b8989),
+`BeginTemporaryFilter` (0x1403b0383) and `ApplyDepthOfFieldFilter`
+(0x1403c628d). Its parts, in order:
+
+* `UpdateParameters_ChangeFormat` (0x1403b8f00): tonemap AUTO (+0x6fc =
+  −1) → 2, or with +0x428 0x50005 (0x30002 with +0x424), with +0x422 alone
+  0x50008 (0x30002 with +0x424); with +0x423 a low half of 8 takes the
+  high half's; +0xba2 = the halves equal; +0xba3 = +0x427 and a low half ≠
+  8; +0x50c = `FUN_1403cbef0(+0x6fc, +0xba3)` — the table {0, 1, 10, 2, 4,
+  6, 8, 14, 1} (`FUN_1403cbe60`, built from 0x14051db50 / 0x14051dba0) by
+  the low half, the even entries moved up one with +0xba3, and with +0xba3
+  and unequal halves 0x30001 → 12, 0x30002 → 13, else −1; +0x4e8..+0x4fc
+  by the high half (0x30000..0x70000: +0x4f4/+0x4f8 {3, 16}, {6, 17},
+  {9, 18}, {12, 19}, {15, 0}, +0x4f0 = 2, 5, 8, 11, 14 minus +0xb85);
+  +0x500..+0x508 those three with 1, 4, 7, 10, 13 moved up one; +0xb0c =
+  +0x700 / +0x704 clamped to [0.1 (0x3dcccccd), 32 (0x42000000), or 16
+  (0x41800000) with +0x426].
+* `UpdateParameters_DepthOfFieldOpticalParameters` (0x1403b92f0): +0x6c9 =
+  0, +0xb88 = 0; the focus range +0x724/+0x728 from +0x71c/+0x720 clamped
+  into (near, far·0.99 (0x3f7d70a4)) and (.., far), a far end ≤ 0 the far
+  plane, one not past the near end moved 1 % (0x3c23d70a) towards far;
+  +0x9ac the light shaft's effective switch; the factor store
+  (`UpdateParameters_DepthOfFieldFactorStore` 0x1403b8df0: the smallest
+  fixed-point width — FX8 8, FX16 16, `FUN_1403cc3e0` — of the copy's
+  format (+0x460, else +0x510; the depth-factor source's when set), the
+  effect buffer's (+0x468) and the aperture filter's (depth of field
+  +0xd0), 0 when none; `SetDepthOfFieldFactorStore`); +0xbb0 = −1; the
+  depth range narrowed by the motion-blur, heat-shimmer and antialias
+  falloffs (refused); `CDepthOfField::SetDepthOfFieldParameters(near, far,
+  +0x538, +0x53c, +0x540, +0x6cc, +0x6d0, +0x6d8, {0,1,2,3}[+0x6d4], +0x6dc,
+  +0x6e0, +0x6ec, +0x6f0, 0)`, depth of field +0x380 = 0 (the optical
+  vignetting, mode 2: refused); +0xb88 = depth of field +0x164; +0xba8 =
+  `GetAiryDiscDiameterToScreenRatio(+0x9b0, 1)`·0.5; +0xb87 = +0x6d8 > 0,
+  0 < near < far, +0xb88, +0x930; without it +0xb9c = far, +0xb8c = 1,
+  +0xb90 = 0 (+0x72c's float-format range: refused), with it +0xb9c =
+  +0x6cc and +0xb8c..+0xb98 the depth of field's +0x1b4..+0x1c0; then
+  +0xb94 = 1/+0xb8c, +0xb98 = −(+0xb90/+0xb8c).
+* `UpdateParameters_Base` (0x1403b46c0): `EffectiveApertureAiryDiscEnable`
+  (0x1403ba090; +0xba5), +0xbcc (ambient occlusion: +0xab9 with
+  +0xac8..+0xad0 > 0, off with +0x6ea), +0xbac, +0x991, +0x999, +0xaf9,
+  `EffectiveHeatShimmerParticleEnable` (0x1403ba2e0; +0xbc4 u16 = 0),
+  +0xbc7, +0xbc6, +0xbc8, +0xbc9, the glare's light shaft
+  (`CRenderGlare::SetLightShaftEnable` 0x14041ca60: +0x1b0), +0xbad =
+  +0xbb4 = 0, +0xbb0 = −1, the motion blur (refused), +0xbb8,
+  `GetAntialiasFalloffEnable` (0x1403baba0) into +0xbca, +0xbcb, +0x98 =
+  0, +0xbcd, +0xb89, +0xbce, +0xb8a, +0xba0, +0xba1.
+* The glare: `SetPerspectiveByFrustum(+0x538, +0x53c, +0x540)`
+  (0x14041d360: +0x128 the tangent, ≤ 0 → tanf(0x3ec90fdb), +0x12c,
+  +0x130, +0x124 = atanf·2); glare +0x150 = +0x730 ≠ 0; the vignetting
+  modes 1..3 (refused).
+* `UpdateParameters_TonemapDestination` (0x1403b9cd0): +0xbd0 = +0xd0,
+  else +0xd8's level surface (vtable +0xa0), else +0xe0's current one,
+  else the back buffer (+0x20).
+* `CTextureUtil::SetRenderSceneHeightReverse_Gcm` (0x14040d930):
+  CTextureUtil +0x2161c = 0 whatever the argument.
+
+The depth of field's optics (from the disassembly,
+`ghidra_projects/decomp/dis_dof_optics.txt`; offsets on CDepthOfField):
+
+* `SetDepthOfFieldParameters` (0x14042c730): +0x168 near, +0x16c far,
+  +0x174 the tangent (≤ 0 → tanf(0x3ec90fdb)), +0x178/+0x17c the offsets,
+  +0x170 = atanf·2, +0x188 the focus distance, +0x190 the image diameter;
+  then `CalculateOpticalParameters`; +0x164 = usable and 0 < +0x170 < π.
+* `CalculateOpticalParameters` (0x14042c150): +0x3b0 =
+  `CalculateMaximumAperture(+0x170, +0x188, +0x190)`; the focal length f
+  (+0x180) = ((focus·diameter)·0.5) / ((tan·2)·0.5·focus + diameter·0.5),
+  or diameter / ((tan·2)·0.5·2) without a focus; parameters 1 and 3 with
+  a8 > 0 and a9 ≠ 0 take the aperture from sign(a8 − focus)·|a9|·(tan·2)·
+  (focus − f)·(a8 − f) / (a8 − focus); then by parameter — 0 an f-number,
+  1 a diameter, 2 and 3 the same scaled by powf of the two focal lengths —
+  snapped by `GetStopUnitFnumber` (0x140431680: 2^(floorf((log₂ f·2)/unit
+  + 0.49999 (0x3efffeb0))·unit·0.5) with a unit +0x388 > 0) and limited by
+  +0x3b0 when +0x38c; +0x198 the f-number before the limit (at least
+  +0x3b0 with +0x38c); unusable without a focus or a diameter, else a
+  missing f-number is 1e20 (0x60ad78ec); the circle of confusion (+0x19c) =
+  diam·f/(focus − f), its ratio to the diameter (+0x1b0); the factor
+  transform (+0x1b4..+0x1c0) {x, y, 1/x, −y/x}: with the store on (+0x154
+  = 1) and a store > 0, x = ratio/(lim + ratio) clamped to [1e-4
+  (0x38d1b717), 0.5], lim 0.2 / 0.4 / 1 for a store ≤ 8 / ≤ 10 / more
+  (raised by a10's ratio), y = 1 − x; store 0: x = 64000 (0x477a0000) /
+  |(n − focus)/n − 1|, y = −x; otherwise {1, 0, 1, 0} (0x140515190).
+* `CalculateMaximumAperture` (0x14042bec0): 0 without +0x394; +0x394
+  without +0x398; else powf((the focal length)/f₃, 1 − e)·s, the lens
+  lengths +0x398, +0x3a4, +0x3ac converted from fields of view by
+  `GPUMath_LensFocalLengthFromFov` (0x14039f0a0) unless +0x39c; e = +0x390
+  without +0x3a0, else 1 − log(num/s)/log(f₇/f₃) in three cases by +0x3a8
+  and +0x3a0 against +0x170 (spelled out in `depth_of_field_optics.cpp`).
+* `GetAiryDiscDiameterToScreenRatio(a, b)` (0x14041efc0): ((+0x188·+0x18c)
+  /(+0x188 − +0x180))·(a·2.4392 (0x401c1bda)) / b / +0x190.
+* `SetScatterIndirectBokehAberrationType` (0x1403ce4c0), the defaults'
+  +0x229, +0x280, +0x3b4, +0x3b8, +0x3c0, `SetMaximumApertureAdaptive`
+  (0x1403c31f0: +0x390..+0x3ac), `SetApertureStopUnit` (0x1403c3160:
+  +0x388), `SetApertureBokehAnamorphicFocusEnable` (0x1403c3430: +0x3bc,
+  only with the composite scatter, +0x129).
+
 ## Not established
 
 * Which parameter is the uninitialised word at 0x974, and whether any
