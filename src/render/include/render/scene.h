@@ -8,6 +8,7 @@
 
 #include "core/math.h"
 #include "render/cbuffer.h"
+#include "render/frustum.h"
 #include "render/graphics_manager.h"
 #include "render/shader.h"
 
@@ -100,12 +101,14 @@ private:
     Material* lastMaterial_ = nullptr;
 };
 
-// What CameraMeshFilter reads of its camera: Camera::matrix's translation
-// (M41..M43), fov (degrees), lodMultiplier.
+// What CameraMeshFilter reads of its camera (acs.pdb Camera): matrix's
+// translation (M41..M43, +0x3c), fov (+0x8, degrees), lodMultiplier
+// (+0x1c0), frustum (+0xa0; null: no frustum test — a viewing aid only).
 struct CameraLod {
     core::vec3f position;
     float fov = 0.0f;
     float lodMultiplier = 1.0f;
+    const BoundingFrustum* frustum = nullptr;
 };
 
 // CameraMeshFilter(camera, pass, layer) (0x140219a90); isVisible (vtable

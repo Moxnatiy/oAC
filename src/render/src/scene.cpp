@@ -131,9 +131,8 @@ void MaterialFilter::apply(Material& m, const RenderContext& ctx) {
 // ones not in the transparent pass), visibility outside the shadow pass,
 // then unless `noCull` the LOD range from the camera: the squared distance
 // times (clamp(fov · 0.0125 (0x3c4ccccd), 0, 1) · lodMultiplier)² against
-// lodIN² and max(lodOUT, radius)². The frustum test
-// (BoundingFrustum::intersect) is not ported: it only drops meshes whose
-// sphere lies outside the view.
+// lodIN² and max(lodOUT, radius)²; then the camera's frustum. Branches as
+// the disassembly takes them (0x140219af0..0x140219d2a).
 bool CameraMeshFilter::isVisible(const Renderable& m, const core::mat44f& world) const {
     if (layer_ < m.layer) return false;
     if (pass_ == Shadowgen && !m.castShadows) return false;
@@ -143,28 +142,37 @@ bool CameraMeshFilter::isVisible(const Renderable& m, const core::mat44f& world)
         return false;
     }
     if (pass_ != Shadowgen && !m.isVisible) return false;
-    if (!m.noCull && camera_ != nullptr) {
-        float k = camera_->fov * 0.0125000002f; // 0x3c4ccccd
-        float f = 1.0f;
-        if (k <= 1.0f) f = k < 0.0f ? 0.0f : k;
-        f = f * camera_->lodMultiplier;
-        if (m.lodIN != 0.0f || m.lodOUT != 0.0f) {
-            // isStatic: the sphere as stored; else its centre through the
-            // current world matrix (sphere::transform: not read — the
-            // radius kept as stored).
-            core::vec3f c = m.boundingSphere.center;
-            if (!m.isStatic) c = core::transformPoint(c, world);
-            const float dy = camera_->position.y - c.y;
-            const float dx = camera_->position.x - c.x;
-            const float dz = camera_->position.z - c.z;
-            const float d = (dy * dy + dx * dx + dz * dz) * f * f;
-            float out = m.lodOUT;
-            if (m.lodOUT <= m.boundingSphere.radius) out = m.boundingSphere.radius;
-            if (d < m.lodIN * m.lodIN) return false;
-            if (out * out < d) return false;
-        }
+    if (m.noCull || camera_ == nullptr) return true;
+    // f = clamp(fov · 0.0125 (0x3c4ccccd at 0x1404ec5c8), 0, 1): above 1 →
+    // 1 (COMISS/JA); not ≥ 0 → 0 (JNC: a NaN gives 0); times lodMultiplier.
+    const float k = camera_->fov * 0.0125000002f;
+    float f;
+    if (k > 1.0f)
+        f = 1.0f;
+    else if (k >= 0.0f)
+        f = k;
+    else
+        f = 0.0f;
+    f = f * camera_->lodMultiplier;
+    // isStatic: the stored sphere for both tests (0x140219c76); else the
+    // sphere through the world matrix (sphere::transform, 0x140219bc2): its
+    // centre for the distance, the stored radius for lodOUT's floor, the
+    // whole transformed sphere for the frustum.
+    const core::sphere s = m.isStatic ? m.boundingSphere : transformSphere(m.boundingSphere, world);
+    // The LOD range unless lodIN and lodOUT are both 0 (UCOMISS + JNZ/JZ).
+    const bool inZero = !(m.lodIN < 0.0f) && !(m.lodIN > 0.0f);
+    const bool outZero = !(m.lodOUT < 0.0f) && !(m.lodOUT > 0.0f);
+    if (!(inZero && outZero)) {
+        const float dy = camera_->position.y - s.center.y;
+        const float dx = camera_->position.x - s.center.x;
+        const float dz = camera_->position.z - s.center.z;
+        const float d = (dy * dy + dx * dx + dz * dz) * f * f;
+        const float out = m.lodOUT > m.boundingSphere.radius ? m.lodOUT : m.boundingSphere.radius;
+        if (!(d >= m.lodIN * m.lodIN)) return false; // JC: below, or a NaN
+        if (d > out * out) return false;              // JA
     }
-    return true;
+    // BoundingFrustum::intersect on the camera's frustum (Camera +0xa0).
+    return camera_->frustum == nullptr || camera_->frustum->intersect(s);
 }
 
 void Node::addChild(std::unique_ptr<Node> child) {

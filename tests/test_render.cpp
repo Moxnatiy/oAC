@@ -204,6 +204,25 @@ int main() {
         CHECK(m.getResourceIndex("txDiffuse") == 0 && m.getResourceIndex("txNormal") == -1);
     }
 
+    // BoundingFrustum (bit-exact against acs.exe: tools/frustum_oracle):
+    // a camera at the origin looking down −z sees a sphere in front, not
+    // one behind; sphere::transform keeps the radius when a scale is 1.
+    {
+        core::mat44f proj;
+        proj.M33 = 100.0f / (0.1f - 100.0f);
+        proj.M34 = -1.0f;
+        proj.M43 = 0.1f * 100.0f / (0.1f - 100.0f);
+        proj.M44 = 0.0f;
+        const BoundingFrustum f(proj);
+        CHECK(f.intersect({{0, 0, -10}, 1}) && !f.intersect({{0, 0, 10}, 1}) && !f.intersect({{0, 0, -200}, 1}));
+        core::mat44f m;
+        m.M11 = 2.0f; // scales (2, 1, 1): one is 1 → the radius is kept
+        CHECK(transformSphere({{1, 0, 0}, 3}, m).radius == 3.0f && transformSphere({{1, 0, 0}, 3}, m).center.x == 2.0f);
+        m.M22 = 3.0f;
+        m.M33 = 0.5f; // scales (2, 3, 0.5): the largest
+        CHECK(transformSphere({{0, 0, 0}, 3}, m).radius == 9.0f);
+    }
+
     // Path::getPath / getFileName (0x140231bc0, 0x140230910): the last '/'
     // or '\\' splits; none, the whole string for both.
     {

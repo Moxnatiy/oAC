@@ -156,13 +156,14 @@ int main(int argc, char** argv) {
         const core::vec3f eye{c.x + r * 1.6f, c.y + r * 0.9f, c.z + r * 1.6f};
         // The camera's world matrix is the view's inverse.
         cam.matrix = gfx::inverseRigid(gfx::createLookAt(eye, c, {0, 1, 0}));
-        render::CameraLod lod{eye, cam.fov, 1.0f};
+        render::BoundingFrustum frustum;
+        render::CameraLod lod{eye, cam.fov, 1.0f, &frustum};
 
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
         kgl::kglBeginFrame(cmd, target, W, H);
         graphics.beginScene();
-        graphics.setProjectionMatrix(cam.getPerspectiveMatrix(static_cast<float>(W) / static_cast<float>(H)));
-        graphics.setViewMatrix(cam.getViewMatrix());
+        render::renderCamera(graphics, cam.getPerspectiveMatrix(static_cast<float>(W) / static_cast<float>(H)),
+                             cam.getViewMatrix(), false, frustum);
         const float grey[4] = {0.25f, 0.25f, 0.25f, 1.0f};
         graphics.clearRenderTarget(grey);
         graphics.clearRenderTargetDepth(1.0f);

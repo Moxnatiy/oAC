@@ -782,6 +782,55 @@ Fields: `name` 0x0, `shader` 0x20, `doubleFace` 0x28, `wireFrame` 0x29,
   52 models loaded). Why is not established; ours prints them and falls
   back to the variable's own buffer, as the code read does.
 
+### `BoundingFrustum` (acs.pdb 0xe8), `sphere::transform`, and `isVisible` whole — read 2026-11-22
+
+Layout: vtable; `matViewProj` 0x8; `planes` (`plane4f[6]`: normal vec3, d)
+0x48; `invViewProj` 0xa8. Disassembly `ghidra_projects/decomp/frustum.asm`,
+`getscale.asm`, `rendercamera.asm`.
+
+* `BoundingFrustum(m)` 0x1402289c0: all zeroed, `setMatrix(m)`.
+* `setMatrix(m)` 0x140229290: `matViewProj = m`; `invViewProj =
+  XMMatrixInverse(m)` (0x14006c280 — **not ported**: only `getCorners`
+  0x140228ac0 reads it, the shadows' business); the planes from m's
+  columns, "−a" a sign flip (XORPS with 0x1414197a0) then SUBSS:
+  0 `(−M13, −M23, −M33, −M43)`; 1 `M·3 − M·4`; 2 `−M·4 − M·1`; 3 `M·1 −
+  M·4`; 4 `M·2 − M·4`; 5 `−M·4 − M·2`. Each normalised: `l = (x² + y²) +
+  z²`; `l` or `√l` equal to 0 (UCOMISS + JZ: **a NaN too**) → normal
+  `(0, 1, 0)`, d 0; else every component and d times `1/√l`. Inside is
+  `n·p + d ≤ 0`.
+* `intersect(s)` 0x140229220: for the six planes, `((cx·nx + cy·ny) +
+  cz·nz) + d > radius` (COMISS/JA) → false; else true.
+* `mat44f::getScale` 0x1401f9b80: each of the first three rows' length,
+  `(b² + a²) + c²`, 0 when that is 0 or a NaN (UCOMISS + JZ), else SQRTSS.
+* `sphere::transform(m)` 0x140218c00: centre `x = ((y·M21 + x·M11) +
+  z·M31) + M41`, `y = ((x·M12 + y·M22) + z·M32) + M42`, `z = ((x·M13 +
+  y·M23) + z·M33) + M43`; **any scale equal to 1** (or a NaN) keeps the
+  radius; else radius × the largest scale.
+* `CameraMeshFilter::isVisible(r, world)` 0x140219af0, the rest of it:
+  `noCull` or no camera → true. f: `fov·0.0125 > 1` → 1; `≥ 0` → itself;
+  else (a NaN too) 0; × `lodMultiplier` (Camera +0x1c0). Not `isStatic`:
+  `s = sphere::transform(boundingSphere, world)` (world: the function's
+  third argument); `isStatic`: the stored sphere. Unless lodIN and lodOUT
+  are both 0 (UCOMISS): `d = ((dy² + dx²) + dz²)·f·f` from the camera's
+  M41..M43 (+0x3c) to `s`'s centre; `out = lodOUT > radius ? lodOUT :
+  radius` (**the stored radius**); `d < lodIN²` (JC: a NaN too) → false;
+  `d > out²` → false. Then `camera->frustum.intersect(s)` (Camera +0xa0).
+* `Camera::renderCamera` 0x14020f5d0: `proj` (vtable +0x10); a mirror
+  camera's `proj = XMMatrixMultiply(diag(−1, 1, 1, 1), proj)` (the rows at
+  0x1404d9690, 0x1404ae820, 0x1404ae830, 0x1404af0a0); `view` (vtable
+  +0x18); `setProjectionMatrix`, `setViewMatrix`; `frustum.setMatrix(
+  XMMatrixMultiply(view, proj))`. Ported as `render::renderCamera`.
+  Other `setMatrix` callers: `CameraShadowMapped::beginShadowMapPass`,
+  `renderCameraCustomPerspective`; other `intersect` callers:
+  `SkyBox::renderClouds`, `PvsProcessor::doFrustumCulling`,
+  `NodeBoundingSphere::render`.
+
+**Measured** (2026-11-22, `tools/frustum_oracle`, acs.exe's own functions
+through `ode_oracle.exe --batch`, op 9): 500 cases each of `setMatrix`
+(camera and random matrices; planes and matViewProj), `intersect` (144 true),
+`sphere::transform` (a quarter with a unit row) and `getScale` — **2000 of
+2000 identical bit for bit**.
+
 ### `SkinnedMesh` (acs.pdb 0x188) — read 2026-11-22
 
 Layout: `Renderable` (0x108: `castShadows` 0xe0, `isVisible` 0xe1,
@@ -840,9 +889,8 @@ child's own search — depth first, pre-order.
 `Material`, `MaterialVar`, `MaterialFilter`, `CameraMeshFilter`, `Node`,
 `Mesh`, `traverseWorldMatrices`, and the kn5 → scene build (materials,
 nodes, meshes compiled), with `ResourceStore` (`render/resource_store.h`)
-and the skin folders, `SkinnedMesh` with its bones. Not ported:
-`BoundingFrustum::intersect` (it only drops what lies outside the view),
-`sphere::transform`'s radius. `scene_probe <install> <kn5> <out.bmp>
+and the skin folders, `SkinnedMesh` with its bones, `BoundingFrustum` and
+`sphere::transform` (`render/frustum.h`). `scene_probe <install> <kn5> <out.bmp>
 [--skin <folder>]... [--pre <kn5>]...` draws one kn5 (opaque pass, then
 transparent with depth no-write) from a fixed viewing direction; `--pre`
 files go through the same GraphicsManager first (the store's sharing).
