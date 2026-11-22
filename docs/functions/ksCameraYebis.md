@@ -147,7 +147,9 @@ on) `initRenderTargets`.
 
 ## A frame: `render` (0x14002a450)
 
-When YEBIS is off (a byte at `+0x48` of the object behind `_padding_`):
+When `graphics->videoSettings.ppHDREnabled` is off (0x14002a477: `this +
+0x1c8` is Camera's `graphics`, GraphicsManager +0x48 = `videoSettings`
+(+0x10) + `ppHDREnabled` (+0x38); see "Post-processing off" below):
 `CameraForward::render`. Otherwise:
 
 1. `currentBufferIndex` = 0; `pp.sourceRenderTarget`,
@@ -385,6 +387,65 @@ ApplyEffects()", `exit(1)`).
 | 0x638 | 0x4 | `int` | `antialiasEnabled` |
 | 0x63c | 0x4 | `float` | `antialiasStartDistance` |
 | 0x640 | 0x4 | `float` | `antialiasEndDistance` |
+
+## Post-processing off: `video.ini [POST_PROCESS] ENABLED` (read 2026-11-22)
+
+The switch is `VideoSettings::ppHDREnabled` (acs.pdb: VideoSettings +0x38,
+GraphicsManager +0x48), written only by `loadVideoSettings` (0x1400c197c,
+0x1400c25e2) from Documents' `cfg/video.ini [POST_PROCESS] ENABLED`
+(ported: `app/video_settings.cpp`). No other writer (FindOperand over
+every `MOV byte ptr [.. + 0x48]`): it is fixed for the session. The
+bottle's video.ini has `ENABLED=1`.
+
+**Which camera is built** — `Sim::createCamera(video.ini, motionBlur)`
+(0x1401982e0, called from `Sim::Sim` 0x14019261c with `[EFFECTS]
+MOTION_BLUR` clamped to [0, 12] (0x41400000)): it reads `[CAMERA] MODE`
+and, again itself, `[POST_PROCESS] ENABLED`. For `MODE=DEFAULT`: ENABLED
+= 0 → "CREATING CAMERA FORWARD", `CameraForward("MAIN_CAMERA", graphics,
+useBlur)` (0x788 bytes); otherwise "CREATING YEBIS CAMERA",
+`CameraForwardYebis("MAIN_CAMERA_YEBIS", graphics, useBlur, false, [RACE]
+CARS)` and a `PostProcessEffectsUpdater`. Both get `useBlur` =
+`motionBlur > 0` and `ppHDREnabled`. TRIPLE, OCULUS and VIVE build their
+own cameras (`StereoCameraForward::render` picks `renderNoPP` or
+`renderYebis` by the same switch). Since both readings come from the same
+key, `CameraForwardYebis::render`'s own test (0x14002a47e) only matters
+if they could differ.
+
+**`CameraForward::render`** (0x14021fc40), the path without YEBIS: texture
+slot 5 cleared; `hdr` (an `HDR` object — null from the constructor
+0x14021f230, re-made in `onResize` only when it exists, so null in 1.16.4
+as read) else the screen; the shadow maps (vtable +0x28, profiler mark
+`SHADOW_MAP`); the cube map when a node is given; `setScreenRenderTargets`
+(the back buffer and the screen depth); `beginMainRenderPass`; the scene
+(vtable +0x30) or `renderBlurred` with `useBlur` — which is false here,
+since it needs ppHDREnabled; `endMainRenderPass`; slots 5 and 3 cleared.
+No tonemap and no FXAA: the scene's shaders write the back buffer
+directly. `CameraForward::onResize` (0x14021f990) with the switch off
+makes two R8G8B8A8 `postTempTargets` (`preparePostRenderTargets`
+0x14021fac0).
+
+**What else the switch changes** (every `CMP byte ptr [.. + 0x48],0`
+reached through `game->graphics` (Game +0x138) or `graphics`, checked in
+the disassembly):
+
+| reader | address | off | on |
+|---|---|---|---|
+| `GraphicsManager::loadLightingSettings` | 0x140203250 | the colour curves (`system/cfg/colorCurves.ini`: horizon, sky, sun, ambient …) times `[HEADER] HDR_OFF_MULT` (0.28 in the install); the per-version use not read | × 1 |
+| `WeatherManager::applyCustomWeather` | 0x1401d8110 | the weather preset loaded with its `[HEADER] HDR_OFF_MULT` | 1 |
+| `GraphicsManager::getLDRColor` | 0x140202a70 | a colour whose largest channel exceeds 1 divided by it (prints "Converting color: … to ldr …") | unchanged |
+| `GraphicsManager::getLDRScale` | 0x140202bb0 | the largest channel when ≥ 1, else 1 | 1 |
+| `GraphicsManager::setScreenRenderTargets` | 0x140204880 | the screen depth kept | with AA ≠ 1 no depth target (the depth is YEBIS's MS target's) |
+| `VirtualMirrorRenderer::renderVirtualMirror` | 0x1401d1ea0 | the mirror quad's colour 1 | 0.3 (0x3e99999a) |
+| `ksgui::GUI::render3D` | 0x140254900 | colour 1 | 3 (0x40400000) |
+| `Flames::loadFlames` | 0x140101f90 | the flame intensity clamped (bound not read) | as loaded |
+| `DigitalInstruments::initInstruments` | 0x1400eb510 | the LEDs walked again (what for: not read) | — |
+| `CameraForwardYebis::onResize`, `setSolveBlurRenderTarget` | 0x140029da0, 0x14002a710 | nothing | `initRenderTargets`; the MS target bound |
+
+So the path without YEBIS is a different picture, not the same scene
+without post-processing: the lighting is scaled down for LDR
+(HDR_OFF_MULT) and written straight to the back buffer. Matching it needs
+only the scene renderer, no YEBIS; the measure is the original started with
+`ENABLED=0` (F8 shot).
 
 ## Not read yet
 
