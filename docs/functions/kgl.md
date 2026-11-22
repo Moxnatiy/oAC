@@ -234,8 +234,14 @@ acs.md), `kglSaveScreenCapture`, `kglGetVideoModesList`.
 * Render targets are in `kgl.cpp` (create, depth, destroy, the screen's
   two, set, clear, resolve as an empty pass with a resolve texture, a
   target as a texture; a multisampled one read as a texture is refused —
-  SDL_GPU cannot) but **not checked yet**: `kgl_probe` covers only the
-  screen. Not ported: cube maps, the timestamp queries,
+  SDL_GPU cannot). **Checked by `kgl_probe`** (2026-11-22): a 4×
+  multisampled target resolved and drawn as a texture, and a colour target
+  with a depth target of its own under depth state 0 (a quad behind
+  hidden, one in front shown) — 0 of 16 384 channels off by more than
+  1/255 in each. Not checked: a depth target read by a shader through a
+  comparison sampler (the shadow maps — with the scene's shaders), mip
+  generation (`GENERATE_MIPS`), format 4 as R32_TYPELESS (ours makes
+  R32_FLOAT). Not ported: cube maps, the timestamp queries,
   `kglSaveScreenCapture`, the fonts (Screen2D's SDL_ttf stays), the window
   functions (SDL's).
 

@@ -29,6 +29,18 @@ MeshVertex v(float x, float y, float u, float w, const float c[4]) {
     return {{x, y, 0.5f}, {c[0], c[1], c[2]}, {u, w}, {c[3], 0.0f, 0.0f}};
 }
 
+// A quad from (x0, y0) to (x1, y1) at depth z, as two triangles.
+void quad(MeshVertex* out, float x0, float y0, float x1, float y1, float z, const float c[4]) {
+    const MeshVertex a = v(x0, y0, 0, 0, c), b = v(x1, y0, 1, 0, c), d = v(x0, y1, 0, 1, c), e = v(x1, y1, 1, 1, c);
+    out[0] = a;
+    out[1] = b;
+    out[2] = d;
+    out[3] = b;
+    out[4] = e;
+    out[5] = d;
+    for (int i = 0; i < 6; ++i) out[i].pos[2] = z;
+}
+
 std::uint8_t unorm(float f) { return static_cast<std::uint8_t>(std::lround(std::fmin(std::fmax(f, 0.0f), 1.0f) * 255.0f)); }
 
 } // namespace
@@ -214,6 +226,69 @@ int main(int argc, char** argv) {
     }
     std::printf("kgl_probe: render targets: %d of %u pixel channels differ by more than 1/255\n", bad2, W * H * 4);
     bad += bad2;
+
+    // A third frame: a colour target with a depth target of its own
+    // (kglCreateRenderTargetDepth: D32_FLOAT), both cleared (depth 1), depth
+    // state 0 (test and write, LESS): the GL quad over the whole target at
+    // z 0.5, a red one at z 0.75 (behind: hidden), a green one on the right
+    // half at z 0.25 (in front); then the target on the screen through
+    // GLTextured with depth state 2 (off).
+    KGLRenderTarget* color = kglCreateRenderTarget(32, 32, 0, 1, 1);
+    KGLRenderTarget* depth = kglCreateRenderTargetDepth(32, 32, 1, 1);
+    KGLTexture* colorTex = kglCreateTextureFromRT(color);
+    const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1}, black[4] = {0, 0, 0, 1};
+    MeshVertex layered[18];
+    quad(layered, -1, 1, 1, -1, 0.5f, c1);
+    quad(layered + 6, -1, 1, 1, -1, 0.75f, red);
+    quad(layered + 12, 0, 1, 1, -1, 0.25f, green);
+    KGLVertexBuffer* vbLayered = kglCreateVertexBuffer(sizeof layered, sizeof(MeshVertex), layered);
+    cmd = SDL_AcquireGPUCommandBuffer(dev);
+    kglBeginFrame(cmd, target, W, H);
+    kglSetRenderTargets(color, depth);
+    kglRenderTargetClear(color, black, 1.0f);
+    kglRenderTargetClear(depth, black, 1.0f);
+    kglSetViewport(0, 0, 32, 32);
+    kglSetBlendState(0);
+    kglSetDepthState(0);
+    kglSetShader(gl);
+    kglSetVertexBuffer(vbLayered);
+    kglDraw(18, 0);
+    kglSetRenderTargets(kglGetScreenRenderTarget(), kglGetScreenDepthTarget());
+    kglSetDepthState(2);
+    kglSetViewport(0, 0, static_cast<float>(W), static_cast<float>(H));
+    kglClearColor(clear);
+    kglSetShader(glt);
+    kglSetTexture(0, colorTex);
+    kglSetVertexBuffer(vbFull);
+    kglDraw(6, 0);
+    kglEndFrame();
+    copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_DownloadFromGPUTexture(copy, &src, &dst);
+    SDL_EndGPUCopyPass(copy);
+    fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    SDL_WaitForGPUFences(dev, true, &fence, 1);
+    SDL_ReleaseGPUFence(dev, fence);
+    std::memcpy(pixels.data(), SDL_MapGPUTransferBuffer(dev, tb, false), pixels.size());
+    SDL_UnmapGPUTransferBuffer(dev, tb);
+    int bad3 = 0;
+    for (std::uint32_t y = 0; y < H; ++y) {
+        for (std::uint32_t x = 0; x < W; ++x) {
+            const float* e = x < W / 2 ? c1 : green;
+            const std::uint8_t* p = &pixels[(y * W + x) * 4];
+            for (int k = 0; k < 4; ++k) {
+                const float want = e[k] * (k == 3 ? 0.5f : 1.0f);
+                if (std::abs(static_cast<int>(p[k]) - static_cast<int>(unorm(want))) > 1) {
+                    if (bad3++ < 5) std::printf("depth pixel (%u, %u) channel %d: %d, expected %d\n", x, y, k, p[k], unorm(want));
+                }
+            }
+        }
+    }
+    std::printf("kgl_probe: depth target: %d of %u pixel channels differ by more than 1/255\n", bad3, W * H * 4);
+    bad += bad3;
+    kglDestroyTexture(colorTex);
+    kglDestroyRenderTarget(color);
+    kglDestroyRenderTarget(depth);
+    kglDestroyVertexBuffer(vbLayered);
     kglDestroyTexture(fromRT);
     kglDestroyRenderTarget(msaa);
     kglDestroyRenderTarget(resolved);
