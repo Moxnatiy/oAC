@@ -750,6 +750,144 @@ three 1512×982 R16G16B16A16_FLOAT render textures (stored TYPELESS), the
 1512×982 D24S8 depth surface; the effect colour/alpha work's two 1512×982
 R8G8B8A8_UNORM, no depth.
 
+### `CRenderTexturePool` (GPURenderTexturePool.cpp) — ported, `texture_pool.cpp`
+
+A list (+0x38, count +0x40) of references {owned byte, CRenderTexture*}
+(0x10 bytes each). `AllocateTextures(n, out[], w, h, format, shareable,
+flags, mask)` (0x140411900; `AllocateTexture` 0x1404118a0 is n = 1): with
+`shareable`, the list's textures whose +0x10 byte is set and that
+`CanBeShared` (0x140412020: used size +0x5c/+0x60, param format +0x44,
+param flags +0x38 under the mask) fill `out` first, in list order, up to
+n; every slot left empty gets a new CRenderTexture with +0x10 =
+`shareable`, `Initialize({flags, w, h, format, 1, 0, 0, 0})`,
+`InitializeDevice` at once when the pool has a device (+0x28), appended
+as an owned reference; a texture found gets its count (+0x08, 1 from
+`CGPUResourceManage`'s constructor 0x1403dd6d0) + 1. `PostTexture`
+(0x140411ea0): a reference not owned, at the front or the back, count + 1.
+`InitializeDevice` (0x1404120e0): the device kept, each owned texture's
+`InitializeDevice` in list order. `ClearAllGPUResources` (0x140411fb0):
+each texture's `CRenderTexture::ClearAllGPUResources` (not ported).
+
+CTextureUtil's pool (+0x21608) is shared: the render buffer's reduce
+chains (+0x3e0 from the copy, `(int64)(size · 0.5 + 0.99)` per level,
+0x1403bd9bb..0x1403bda1c; +0x3f0 pairs for AUXREDUCEBUFFER, from the
+effect buffer, 0x1403bdb7b..0x1403bdbe2), the glare's reduce chain and the
+depth of field's level textures ask it; its textures are made by
+`CTextureUtil::InitializeDeviceSharedTexturePoolWithCheck` (0x1403e57c0)
+near the end of `CPostEffect::Initialize`. For the case the original
+makes, in this order, 756×491, 378×246 (the glare's), 454×295, 227×148
+×3 (the depth of field's), 64×32 … 4×2 R8G8B8A8 (the luminance's).
+
+### `CDepthOfField` (GPUDepthOfField.cpp) — textures ported, `depth_of_field.cpp`
+
+**DOFPARAM** (0x84 bytes; names by use) as `CPostEffect::Initialize` builds
+it (0x1403be09c..0x1403be46b): the depth-of-field table at 0x141521690 +
+quality · 0x1c holds {float width scale, int aperture levels, int edge
+quality, int aperture shape, int level combination, int small width, float
+small scale} (q0 {0.25, 1, 1, 1, 1, 128, 0.125} … q3 {0.5, 3, 2, 0, 1, 160,
+0.125} … q15 {1.0, 7, 4, 5, 6, 384, 1.0}); the width
+(int64)((float)criterion · (scale · sqrtf((aspect / eclipse scale) /
+aspect)) + 0.99), min criterion, min effect width, or
+`m_uiDepthOfFieldWidth`; the height (int64)(width / (aspect / eclipse
+scale) + 0.499998987), below 16 as the glare's. +0x00 0; +0x04/+0x08 the
+size; +0x0c the edge type = {0, 0, 2, 6, 6}[edge quality] (0x1403cc0a0,
+table at 0x14155df60; −1 → 0x10000000); +0x10 the aperture levels
+(`m_uiDepthOfFieldApertureLevels` or the table); +0x14 the filter format
+checked above; +0x18 the shape type = {0..5}[shape] (0x1403cc030, table at
+0x14155df40); +0x1c the level combination (the table's, < 0 → 6;
+`m_eApertureLevelCombination` when ≥ 0; −2 when `m_aApertureLevelBuffers
+[0][0]` ≥ 0); +0x20..+0x57 −1, or that init table for a negative
+combination; +0x58 −1; +0x5c the small width (`m_uiApertureResultBlurWidth`
+or the table); +0x60 the small scale (`m_fApertureResultBlurScale` or the
+table); +0x64 `m_bApertureResultBlurModify`; +0x65 1 (reduce); +0x68 2;
++0x6c the device byte +0x8c0; +0x6d shape = 5; +0x70 aspect / image-sensor
+scale; +0x74 eclipse / image-sensor scale; +0x78/+0x7c corrugation and
+its shift; +0x80 1. `IsSupported_ShaderModel3` is asked for a zero shape
+in the init param and its answer dropped (0x1403be256).
+
+`Initialize` (0x14042b7c0): `ValidateInitParam` (0x14041f1c0: ≥ 16×16,
+1..7 levels; a negative combination's table is checked there — not
+ported, refused), the effect buffer's texture at +0x200, the param at +0x38
+and +0xbc (object offsets = param's + 0xbc), `CreateSystemObjects`
+(0x1404200a0), ResetDevice. `DOFPARAM::FillDefaults` (0x14041e3b0) is
+repeated inline: levels 0 → 2, small width 0 → 160, small scale ≤ 0 →
+0.125 (0x3e000000), aspect ≤ 0 → w/h, eclipse ≤ 0 → 1. +0x129 (param
++0x6d, shape 5, composite scatter) fixes the level counts and adds a whole
+second path in CreateSystemObjects, CreateApertureFilterLevelParams and
+CreateDeviceResources (index and vertex buffers, CPU-made textures) — not
+ported, refused with the shape (`CPostEffect` refuses shape 5 earlier).
+
+CreateSystemObjects without it: +0x160 = 0.25; no filter format →
+`GetDeviceFormatUsageSupported(0x20001, 3, {10, 10, 11, 28, 2}, 5, 10)`;
++0x144/+0x148/+0x14c the effect texture's used size and format, +0x150 =
+the filter format, +0x1f0 = +0x1f8 = 0; `SetDepthOfFieldFactorStore`
+(0x14042bd90: a negative store → 16 for an FX16 filter format, 8 for FX8,
+else 0; +0x154 = store ≠ 0 or +0x1ac); flag bit 0 = f; with +0x121 the
+reduce levels +0x460 = max(0, ceil(logf(max((w+1)/ew, (h+1)/eh)) /
+logf(1/ratio)) − 1); its own pool (+0x468); +0x228 = 0;
+
+* `CreateApertureFilterLevelParams` (0x14041f750): +0x1c4..+0x1d3 = −1,
+  +0x1e8 = 0; the combination tables laid on the stack (replayed from the
+  disassembly; {a, b} per level, {−1, −1} ends): 0 {0,0}{1,1}{2,1}{2,2},
+  1 {0,0}{1,1}{1,2}{2,2}, 2 {0,0}{0,1}{1,1}{1,2}, 3 {0,n}{0,2}{1,2}{2,2}
+  (n = 1.2 (0x1404ae7ec) > effect width / width), 4 {0,0}{0,1}{0,2}{1,2},
+  5 {0,0}{0,1}{0,2}{1,2}{1,3}, 6 {0,0}{0,1}{0,2}{0,3}; the combination
+  min(+0xd8, 6), or the param's own table when negative. Per level i: b =
+  the entry's b while its a ≥ 0; level 0 is "small" (k = 1) when its width
+  ≤ the small width or ≤ effect width · small scale; a later level whose a
+  differs from the previous one's (or past the table) halves
+  ((int64)(size · 0.5 + 0.99), at least 3) and, if small, k = min(k+1,
+  3); the widening factor {0, 0.5, 0.75, 1}[k] (0x14052dce8) — when > 0 the
+  filter size is min(2w, effect w) × min(2h, effect h); the record {w, h,
+  filter w, filter h, shape type, b, …, widened, factor} goes to
+  `DOFLEVELPARAM::Initialize` (0x14041e420) with the edge type and +0x128;
+* `DOFLEVELPARAM::SetApertureFilterDiameter` (0x14041e5f0): diameter =
+  {3,5,9,17,−1 / 2,3,5,9,−1 / 3,5,9,15,−1 / 1,2,3,4,−1 / 3,5,9,17,−1 /
+  0,1,2,3,4 / 3,5,9,−1,−1 / 3,5,9,−1,−1}[shape type][b]; the radius by
+  shape type: 0 d·1.05 (0x1404f959c), 1 (int)(d·2 − 1)·0.95 (0x1404b5a28),
+  2 sqrtf(2)·d, 3 powf(2, d)·2 − 1, 4 d, 5 FUN_140431620 (not ported), 6/7
+  sqrtf(2)·d; the integer part at +0x1c; +0x24 = radius (+ factor when
+  widened and not shape 5);
+* `DOFLEVELPARAM::Initialize`: +0x30 = +0x24 / height; the shared-texture
+  count +0x60 by shape type: 0 (d = 17 → 2 − +0x128), 1 (d > 1), 2 and 5
+  1, 3 min(d − 1, 2), 4 (d < 4 ? 0 : 4), 6 3, 7 4; a wider filter adds 1
+  for shapes 1..3, 5, 0 with d > 16, 4 with d > 8, else at least 1; edge
+  bit 1 without bit 2 adds 1; +0x70 = widened;
+* `UpdateApertureFilterLevelParams` (0x14041fdb0): per level the pass
+  constants +0xc0..+0xf4 from +0x30, the previous level's, +0x140 bits 1
+  and 2 and +0x1b0/+0x1bc/+0x1c0 (constants 0x3f1c28f6, 0x3f028f5c,
+  0x3f7ae148, 0x3f933333, 0x38d1b717, 0.25) — read from the decompilation
+  only, **not ported** (no device call depends on it).
+
+Then: the effect texture posted to the front of its own pool when edge
+bit 3 is clear and it `CanBeShared` at (w, h, filter format, f, 0)
+(+0x208); per level: +0x40 = 0, its own pool's texture (+0x38: w × h,
+filter format, shareable unless edge bit 3, f, mask 0); +0x60 textures
+from CTextureUtil's pool (+0x68: w × h, filter format, shareable, f, mask
+1); +0x70 at the filter size in +0x150's format (+0x78); without the
+result blur modify the result +0xa0 {f, filter size, +0x150}, with it
++0x80 {size} and, for a wider filter, +0x88 {filter size}, +0xa0 the
+latter; edge bit 2: two {f, size, filter format} at +0x48/+0x50, +0x58 =
++0x50, and +0xa8 (+0x90/+0x98 with the modify) the first of them when the
+filter size and formats agree, else new; +0x15c = 0; +0x220 its own
+texture with edge bit 2 and +0x1f0, else the effect texture (count + 1);
+the reduce chain (+0x458) from the effect's used size in CTextureUtil's
+pool ((int64)(size / ratio + 0.99), the effect's format) — for the case
+756×491, the glare's, shared; +0x194 = −FLT_MAX; +0x140 = the edge type;
+`SetResultBlurScale(1)` (0x14042bcd0: with the modify, +0xa0 = +0x88 and
++0xa8 = +0x98 where they exist; 0 picks +0x80 and +0x90).
+
+`InitializeDevice` (0x140430090) → `CreateDeviceResources` (0x140422750)
+without the composite scatter: its own pool's `InitializeDevice`; per
+level the result (+0xa0, or +0x80 and +0x88), +0x48/+0x50, +0xa8 unless it
+is +0x48 (with the modify +0x90, +0x98), +0xb0, +0xb8; +0x220 unless it is
+the effect texture; +0x218 = 0. For the case (levels 454×295, 227×148,
+227×148 of combination 1, shape 3, edge type 2): the own pool's 454×295
+and 227×148 (level 2 shares level 1's), the three results, and
+CTextureUtil's pool gets 454×295 and three 227×148 (counts 1, 2, 3) —
+**`yebis_probe`: 2100/2100 lines identical**; the shared pool in order
+756×491, 378×246, 454×295, 227×148 ×3, as the original makes it.
+
 ### `CRenderGlare` (GPURenderGlare.cpp) — textures ported, `render_glare.cpp`
 
 **GLAREPARAM** (0x64 bytes; acs.pdb has no layout, names by use) as
@@ -833,15 +971,16 @@ CreateDeviceResources` → `CRenderTexturePool::InitializeDevice` (454×295).
 * The real device's capability answers in the bottle.
 * The Kunos side's exact values (ksCameraYebis.md); the case above types
   them in.
-* The port beyond line 2065: `CDepthOfField`, `CRenderTexturePool` (the
-  glare's and the render buffer's requests are recorded, not served), the
-  luminance queries and the rest of `CPostEffect::Initialize`;
-  `CRenderGlare`'s generation passes; `CTextureUtil::CreateSystemObjects` (the
+* The port beyond line 2100: `CTextureLuminanceManage` (the luminance
+  queries), `CTextureUtil::InitializeDeviceSharedTexturePoolWithCheck`, the
+  `ClearAllGPUResources` calls and the rest of `CPostEffect::Initialize`;
+  `CRenderGlare`'s and `CDepthOfField`'s passes (and
+  `UpdateApertureFilterLevelParams`); the composite scatter (shape 5); `CTextureUtil::CreateSystemObjects` (the
   16×16 render texture's param is the measured one). Inside the ported
   part, the paths the case does not take are refused, not guessed
   (`PostEffect::notPorted`): `GetRenderableTileSize`,
-  `CheckDeviceMultisampleMode`, `ShareRenderTexture`, the pool textures,
-  GLAREMODULATOR, aperture shape 5. Not read: `SetFromDepthStencilView`, the buffer / 1D / 3D
+  `CheckDeviceMultisampleMode`, `ShareRenderTexture`, GLAREMODULATOR,
+  aperture shape 5, a custom aperture level table. Not read: `SetFromDepthStencilView`, the buffer / 1D / 3D
   branches of the surface's resource description in our seam,
   `DetachFramebuffer`'s target call (+0x68).
 * What Kunos's real viewport is when it initialises YEBIS (the oracle

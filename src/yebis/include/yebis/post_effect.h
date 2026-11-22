@@ -8,6 +8,7 @@
 // filter format check, and the InitializeDevice calls up to the glare's.
 
 #include "yebis/acs_image.h"
+#include "yebis/depth_of_field.h"
 #include "yebis/gpu_device.h"
 #include "yebis/gpu_math.h"
 #include "yebis/post_effect_init.h"
@@ -91,6 +92,8 @@ public:
     RenderTextureArray* effectColorAlphaWork() { return sw_.s13c ? &effectColorAlphaWork_ : nullptr; }
     const RenderGlare& glare() const { return glare_; }
     const GlareParam& glareParam() const { return glareParam_; }
+    const DepthOfField& depthOfField() const { return dof_; }
+    const DofParam& dofParam() const { return dofParam_; }
     const TextureUtilResources& textureUtil() const { return textureUtil_; }
     const std::string& notPorted() const { return notPorted_; }
 
@@ -122,6 +125,7 @@ public:
         d3d::Format apertureFilterFormat = 0; // checked for depth of field
         std::uint32_t criterionWidth = 0;
         std::uint32_t glareWidth = 0, glareHeight = 0;
+        std::uint32_t dofWidth = 0, dofHeight = 0;
         std::uint32_t multisampleType = 0, multisampleQuality = 0;
         std::uint32_t copyIndex460 = 0, auxCopies464 = 0, effectIndex468 = 0, auxEffect46c = 0;
         d3d::Format renderSceneFormat510 = 0, renderSceneViewFormat514 = 0;
@@ -135,6 +139,7 @@ public:
 private:
     bool selectRenderBuffer();
     bool makeGlareParam();
+    bool makeDofParam();
     d3d::Format selectRenderSceneHdrFormat();
     d3d::Format selectGlareFormat(bool low);
     d3d::Format selectGlarePartialFormat();
@@ -151,8 +156,12 @@ private:
     TextureUtilResources textureUtil_;   // the CTextureUtil singleton's
     RenderTextureArray renderBuffer_;          // m_pRenderBuffer (+0x100)
     RenderTextureArray effectColorAlphaWork_;  // m_pEffectColorAlphaDestinationWork (+0x118)
+    std::vector<RenderTexture*> reduce3e0_;    // +0x3e0: the copy's reduce chain (shared pool)
+    std::vector<RenderTexture*> reduce3f0_;    // +0x3f0: AUXREDUCEBUFFER pairs (shared pool)
     RenderGlare glare_;                        // m_pRenderGlare (+0x108)
     GlareParam glareParam_;                    // the GLAREPARAM handed to it
+    DepthOfField dof_;                         // m_pDepthOfField (+0x110)
+    DofParam dofParam_;                        // the DOFPARAM handed to it
     std::string notPorted_;
 };
 

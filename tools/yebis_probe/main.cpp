@@ -76,6 +76,10 @@ int main(int argc, char** argv) {
         if (pfx.notPorted().empty()) std::printf("Initialize failed\n");
         else std::printf("Initialize stops at what is not ported: %s\n", pfx.notPorted().c_str());
     }
+    std::printf("shared pool:");
+    for (const RenderTexture* t : pfx.textureUtil().pool->textures())
+        std::printf(" %ux%u/%u", t->usedWidth(), t->usedHeight(), t->param().format);
+    std::printf("\n");
 
     std::ofstream out(argv[1]);
     for (const auto& l : rec.lines()) out << l << '\n';

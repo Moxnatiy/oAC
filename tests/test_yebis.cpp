@@ -6,6 +6,7 @@
 #include "check.h"
 #include "yebis/d3d_recorder.h"
 #include "yebis/d3d_log.h"
+#include "yebis/depth_of_field.h"
 #include "yebis/gpu_device.h"
 #include "yebis/gpu_format.h"
 #include "yebis/post_effect_init.h"
@@ -269,15 +270,79 @@ int main() {
         p.reduceRatio = 2;
         p.effectViews = 1;
         RenderGlare g;
-        CHECK(g.initialize(p, d));
-        CHECK(g.reduceLevels() == 1 && g.poolRequests().size() == 1);
-        CHECK(g.poolRequests()[0].width == 128 && g.poolRequests()[0].height == 64 && g.poolRequests()[0].format == 10);
+        TexturePool pool;
+        CHECK(g.initialize(p, d, pool));
+        CHECK(g.reduceLevels() == 1 && g.reduceTextures().size() == 1 && pool.size() == 1);
+        const RenderTexture& rt = *g.reduceTextures()[0];
+        CHECK(rt.usedWidth() == 128 && rt.usedHeight() == 64 && rt.param().format == 10 && rt.shareable());
+        // The pool hands the same texture to a second shareable request,
+        // a new one to a request that is not shareable.
+        CHECK(pool.allocateOne(128, 64, 10, true, 0, 0) == g.reduceTextures()[0] && rt.references() == 2);
+        CHECK(pool.allocateOne(128, 64, 10, false, 0, 0) != g.reduceTextures()[0] && pool.size() == 2);
+        CHECK(pool.allocateOne(128, 64, 10, true, 0x100, 0x100) != g.reduceTextures()[0] && pool.size() == 3);
         CHECK(g.bloomLevels().size() == 3 && g.bloomLevels()[2].reduction == 1 && g.bloomLevels()[2].scale == 0.5f);
         CHECK(g.bloomLevels()[2].doubled && g.bloomLevels()[2].doubled->param().width == 64);
         CHECK(g.initializeDevice(d));
         CHECK(count(r, "CreateTexture2D ") == 2 + 1 + 8 + 1 + 6 + 2 + 2 + 1);
         CHECK(count(r, "CreateTexture2D T2D#") == count(r, "CreateTexture2D "));
         CHECK(g.radiusFadeTexture() && r.lines().back().rfind("UpdateSubresource ", 0) == 0);
+    }
+    // The depth of field on a synthetic effect buffer (256×128
+    // R16G16B16A16_FLOAT): 64×40, three levels of combination 1 ({0,0},
+    // {1,1}, {1,2}), shape type 3, edge type 2. Level 0 is "small" (≤ 160
+    // wide): widening 0.5, its filter twice the size; level 1 halves to
+    // 32×20 (small again: 0.75); level 2 keeps the size and shares the own
+    // pool's texture.
+    {
+        d3d::Recorder r;
+        GPUDevice d(r);
+        d3d::Texture2DDesc t{};
+        t.width = 256;
+        t.height = 128;
+        t.mipLevels = 1;
+        t.arraySize = 1;
+        t.format = 28;
+        t.sampleDesc.count = 1;
+        t.bindFlags = d3d::kBindRenderTarget;
+        GPUDeviceParameters dp;
+        dp.framebuffer = r.appRenderTargetView("bb", r.appTexture2D("bbTex", t));
+        CHECK(d.initializeDevice(&dp));
+        std::int32_t c[7][2];
+        dofLevelCombination(3, true, c);
+        CHECK(c[0][1] == 1 && c[1][0] == 0 && c[1][1] == 2 && c[4][0] == -1);
+        dofLevelCombination(3, false, c);
+        CHECK(c[0][1] == 0);
+
+        RenderTexture effect;
+        effect.initialize({0x40000, 256, 128, 10, 1, 0, 0, 0});
+        DofParam p;
+        p.width = 64;
+        p.height = 40;
+        p.edgeType = 2;
+        p.levels = 3;
+        p.filterFormat = 10;
+        p.shapeType = 3;
+        p.levelCombination = 1;
+        p.reduce = true;
+        p.reduceRatio = 2;
+        TexturePool shared;
+        DepthOfField dof;
+        CHECK(dof.initialize(effect, p, d, shared));
+        const auto& L = dof.levels();
+        CHECK(L.size() == 3 && L[0].width == 64 && L[0].filterWidth == 128 && L[0].filterHeight == 80);
+        CHECK(L[1].width == 32 && L[1].height == 20 && L[1].widenFactor == 0.75f && L[2].width == 32);
+        CHECK(L[0].diameter == 1 && L[1].diameter == 2 && L[2].diameter == 3);
+        CHECK(L[0].radius == 3.0f && L[2].radius == 15.0f && L[0].radiusTotal == 3.5f);
+        // Shared counts: min(d − 1, 2), +1 for a wider filter (shape type 3),
+        // +1 for edge type bit 1 without bit 2.
+        CHECK(L[0].sharedCount == 2 && L[1].sharedCount == 3 && L[2].sharedCount == 4 && L[0].filterSharedCount == 1);
+        CHECK(L[1].own == L[2].own && dof.pool().size() == 2);
+        CHECK(dof.reduceLevels() == 1);
+        const std::size_t before = static_cast<std::size_t>(count(r, "CreateTexture2D "));
+        CHECK(dof.initializeDevice(d));
+        // The own pool's two, then the three results at the filter sizes.
+        CHECK(static_cast<std::size_t>(count(r, "CreateTexture2D ")) == before + 5);
+        CHECK(L[0].result->param().width == 128 && L[2].result->param().width == 64);
     }
     return CHECK_RESULT();
 }

@@ -61,18 +61,18 @@ float radiusFade(float px, float py, float sx, float sy, float inner) {
     return (kOne - d) / (kOne - inner);
 }
 
-bool RenderGlare::initialize(const GlareParam& p, GPUDevice& device) {
+bool RenderGlare::initialize(const GlareParam& p, GPUDevice& device, TexturePool& pool) {
     // ValidateInitParam (0x1404138c0, inlined).
     if (!(p.width > 15 && p.height > 15 && static_cast<std::uint32_t>(p.bloomLevels) < 17 && p.starMaxStreaks < 17 &&
           (!p.reduce || (p.effectWidth != 0 && p.effectHeight != 0))))
         return false;
     p_ = p;
     given_ = p;
-    return createSystemObjects(device);
+    return createSystemObjects(device, pool);
 }
 
 // CRenderGlare::CreateSystemObjects (0x140413c00).
-bool RenderGlare::createSystemObjects(GPUDevice& device) {
+bool RenderGlare::createSystemObjects(GPUDevice& device, TexturePool& pool) {
     p_.fillDefaults();
     state_.bloomLevels2e8 = p_.bloomLevels;
     state_.softness31c = p_.starSoftness;
@@ -110,22 +110,20 @@ bool RenderGlare::createSystemObjects(GPUDevice& device) {
     composite_ = std::make_unique<RenderTexture>();
 
     // The reduce chain from the effect buffer: w = (int64)(w / ratio + 0.99)
-    // per level, the light shaft's in the effect format, else the glare's.
-    pool_.clear();
+    // per level, the light shaft's in the effect format, else the glare's;
+    // AllocateTexture(shared pool, w, h, format, shareable, flags, mask 0).
+    reduce_.clear();
     {
         std::uint32_t w = p_.effectWidth, h = p_.effectHeight;
         for (std::int32_t i = 0; i < reduceLevels_; ++i) {
             const float ratio = static_cast<float>(p_.reduceRatio);
             w = truncToU32(static_cast<float>(w) / ratio + kRoundUp);
             h = truncToU32(static_cast<float>(h) / ratio + kRoundUp);
-            PoolRequest r;
-            r.width = w;
-            r.height = h;
-            r.format = p_.lightShaft ? p_.effectFormat : p_.format;
+            const d3d::Format f = p_.lightShaft ? p_.effectFormat : p_.format;
             // Here the parity is the other way round: 0x1000000 on even
             // levels (0x140414294: CMOVNZ to 0x2000000 for odd).
-            r.flags = (p_.flags & 0x10000000u) ? ((i % 2) != 0 ? 0x2000000u : 0x1000000u) : 0;
-            pool_.push_back(r);
+            const std::uint32_t fl = (p_.flags & 0x10000000u) ? ((i % 2) != 0 ? 0x2000000u : 0x1000000u) : 0;
+            reduce_.push_back(pool.allocateOne(w, h, f, true, fl, 0));
         }
     }
     star_.reset();

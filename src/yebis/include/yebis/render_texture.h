@@ -33,6 +33,12 @@ public:
     // The used size (+0x5c, +0x60): the param's, set by Initialize.
     std::uint32_t usedWidth() const { return usedWidth_; }
     std::uint32_t usedHeight() const { return usedHeight_; }
+    // +0x10: a pool texture others may share (CRenderTexturePool).
+    bool shareable() const { return shareable_; }
+    void setShareable(bool s) { shareable_ = s; }
+    // +0x08: the reference count the pool and its users raise.
+    void addReference() { ++references_; }
+    std::int32_t references() const { return references_; }
     GPUTexture* texture() const { return texture_; }
     // The surface drawn into (+0xb8): level 0 unless a separate one exists.
     GPUSurface* renderSurface() const { return renderTarget_; }
@@ -43,6 +49,9 @@ public:
 private:
     bool createDeviceResources(GPUDevice& device);
 
+    std::int32_t references_ = 1;     // +0x08: 1 from CGPUResourceManage's constructor (0x1403dd6d0)
+    bool shareable_ = false;          // +0x10: set by the pool for its own; no constructor writes it
+                                      // (0x1403dd6d0, 0x1403d1180), so a posted texture's value is not established
     RenderTexParam param_;            // +0x38
     std::uint32_t createFlags_ = 0;   // +0x58
     std::uint32_t usedWidth_ = 0, usedHeight_ = 0; // +0x5c, +0x60

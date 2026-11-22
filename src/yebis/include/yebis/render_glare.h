@@ -9,6 +9,7 @@
 #include "yebis/gpu_device.h"
 #include "yebis/render_texture.h"
 #include "yebis/render_texture_array.h"
+#include "yebis/texture_pool.h"
 
 #include <cstdint>
 #include <memory>
@@ -50,17 +51,6 @@ struct GlareParam {
     void fillDefaults();
 };
 
-// A request to CTextureUtil's CRenderTexturePool
-// (CRenderTexturePool::AllocateTexture 0x1404118a0, its arguments as
-// passed; the pool is not ported: its textures are made by
-// CTextureUtil::InitializeDeviceSharedTexturePool 0x1403e5920 later).
-struct PoolRequest {
-    std::uint32_t width = 0, height = 0;
-    d3d::Format format = 0;
-    bool flag = true;
-    std::uint32_t flags = 0;
-};
-
 class RenderGlare {
 public:
     // One bloom level (+0x278, 0x38 bytes each).
@@ -78,20 +68,21 @@ public:
     // CRenderGlare::Initialize (0x14041c290): ValidateInitParam (width and
     // height ≥ 16, bloom levels ≤ 16, streaks ≤ 16, effect size with
     // `reduce`), the two copies, CreateSystemObjects. The device answers the
-    // default glare format's query (the global ms_pDevice).
-    bool initialize(const GlareParam& p, GPUDevice& device);
+    // default glare format's query (the global ms_pDevice); `pool` is
+    // CTextureUtil's shared one (+0x21608).
+    bool initialize(const GlareParam& p, GPUDevice& device, TexturePool& pool);
     // CRenderGlare::InitializeDevice (0x14041ccb0) → CreateDeviceResources
     // (0x140415520).
     bool initializeDevice(GPUDevice& device);
 
     const GlareParam& param() const { return p_; }
     std::int32_t reduceLevels() const { return reduceLevels_; }
-    const std::vector<PoolRequest>& poolRequests() const { return pool_; }
+    const std::vector<RenderTexture*>& reduceTextures() const { return reduce_; }
     const std::vector<BloomLevel>& bloomLevels() const { return levels_; }
     GPUTexture* radiusFadeTexture() const { return radiusFade_; }
 
 private:
-    bool createSystemObjects(GPUDevice& device);
+    bool createSystemObjects(GPUDevice& device, TexturePool& pool);
     bool createDeviceResources(GPUDevice& device);
 
     GlareParam given_;  // +0x38
@@ -104,7 +95,7 @@ private:
     std::unique_ptr<RenderTexture> blur_;             // +0x2d0 (resultBlur > 0)
     std::vector<std::unique_ptr<RenderTextureArray>> bloom_; // +0x268
     std::unique_ptr<RenderTexture> composite_;        // +0x270
-    std::vector<PoolRequest> pool_;                   // +0x258
+    std::vector<RenderTexture*> reduce_;              // +0x258: from the shared pool
     std::unique_ptr<RenderTextureArray> star_;        // +0x280 (streaks > 0)
     std::unique_ptr<RenderTexture> star288_, star290_; // +0x288, +0x290
     std::unique_ptr<RenderTextureArray> ghost_;       // +0x298

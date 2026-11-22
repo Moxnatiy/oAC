@@ -232,7 +232,7 @@ bool PostEffect::initialize(const PfxInitParam& init, int glareQuality, int dofQ
     // The glare: its GLAREPARAM, CRenderGlare::Initialize (0x1403bdc00..
     // 0x1403bde6b).
     if (!makeGlareParam()) return false;
-    if (!glare_.initialize(glareParam_, device_)) return false;
+    if (!glare_.initialize(glareParam_, device_, *textureUtil_.pool)) return false;
 
     // The effect colour/alpha work (+0x118, with +0x13c): one texture, two
     // for alpha output 2, of the back buffer's size and format, shared
@@ -246,9 +246,10 @@ bool PostEffect::initialize(const PfxInitParam& init, int glareQuality, int dofQ
     // Depth of field: the aperture filter format (the init param's, else
     // the effect format) is kept when the multisample mode bit 2 is clear,
     // or it is floating point or FX16, and CheckDeviceFormat(0x20001, 3)
-    // takes it (0x1403be1f9..0x1403be24a); else UNKNOWN. The rest of the
-    // section (CDepthOfField's DOFPARAM, IsSupported_ShaderModel3 for a
-    // zero aperture shape) is not ported.
+    // takes it (0x1403be1f9..0x1403be24a); else UNKNOWN. Then the DOFPARAM
+    // and CDepthOfField::Initialize on the effect buffer's texture
+    // (IsSupported_ShaderModel3 for a zero aperture shape in the init param
+    // is asked and its answer dropped, 0x1403be256).
     if (d_.dof128) {
         const d3d::Format a = init_.apertureFilterFormat ? init_.apertureFilterFormat : effectFmt;
         d3d::Format r = 0;
@@ -257,6 +258,12 @@ bool PostEffect::initialize(const PfxInitParam& init, int glareQuality, int dofQ
             if (a != 0 && !device_.checkDeviceFormat(0x20001, 3, a)) r = 0;
         }
         d_.apertureFilterFormat = r;
+        if (!makeDofParam()) return false;
+        RenderTexture& effectTex = renderBuffer_.texture(static_cast<int>(d_.effectIndex468));
+        if (!dof_.initialize(effectTex, dofParam_, device_, *textureUtil_.pool)) {
+            if (!dof_.notPorted().empty()) return refuse(dof_.notPorted().c_str());
+            return false;
+        }
     }
 
     // The sections between (motion-blur velocity texture with +0x12c,
@@ -273,7 +280,95 @@ bool PostEffect::initialize(const PfxInitParam& init, int glareQuality, int dofQ
     if (!renderBuffer_.initializeDevice(device_)) return false;
     if (sw_.s13c && !effectColorAlphaWork_.initializeDevice(device_)) return false;
     if (!glare_.initializeDevice(device_)) return false;
-    return refuse("CDepthOfField::InitializeDevice and the texture pool (next to port)");
+    if (d_.dof128 && !dof_.initializeDevice(device_)) return false;
+    return refuse("CTextureLuminanceManage (the luminance queries, next to port)");
+}
+
+// The DOFPARAM (0x1403be09c..0x1403be46b): the width as the glare's from
+// the depth-of-field table's scale (0x141521690 + quality · 0x1c: {float
+// width scale, int aperture levels, int edge quality, int aperture shape,
+// int level combination, int small width, float small scale}) or
+// m_fDepthOfFieldWidthScale, with the aspect / eclipse scale in the root;
+// the height from width / (aspect / eclipse scale); the edge quality and
+// the shape mapped by the tables at 0x14155df60 ({0, 0, 2, 6, 6}, −1 →
+// 0x10000000) and 0x14155df40 ({0 … 5}) (0x1403cc0a0, 0x1403cc030).
+bool PostEffect::makeDofParam() {
+    constexpr std::uint64_t kDofRow = 0x141521690;
+    constexpr float kRoundUp = 0.99000001f; // 0x3f7d70a4 (0x1404e0fcc)
+    constexpr float kRound = 0.499998987f;  // 0x3effffde (0x14051da28)
+    constexpr float kMin = 16.0f;           // 0x41800000 (0x1404afed8)
+    const std::uint8_t* t = acs_.at(kDofRow + static_cast<std::uint64_t>(d_.dofQuality) * 0x1c, 0x1c);
+    if (!t) return false;
+    float tScale, tSmallScale;
+    std::int32_t tLevels, tCombination, tSmallWidth;
+    std::memcpy(&tScale, t, 4);
+    std::memcpy(&tLevels, t + 4, 4);
+    std::memcpy(&tCombination, t + 0x10, 4);
+    std::memcpy(&tSmallWidth, t + 0x14, 4);
+    std::memcpy(&tSmallScale, t + 0x18, 4);
+
+    const float aspect = init_.aspectRatio;
+    const float scale = 0.0f < init_.depthOfFieldWidthScale ? init_.depthOfFieldWidthScale : tScale;
+    const float a = aspect / init_.depthOfFieldEclipseAspectRatioScale;
+    const float s = std::sqrt(a / aspect);
+    std::uint32_t w = static_cast<std::uint32_t>(
+        static_cast<std::int64_t>(static_cast<float>(d_.criterionWidth) * (scale * s) + kRoundUp));
+    if (w >= d_.criterionWidth) w = d_.criterionWidth;
+    if (w >= d_.effectWidth) w = d_.effectWidth;
+    if (init_.depthOfFieldWidth != 0) w = init_.depthOfFieldWidth;
+    const std::int32_t levels = init_.depthOfFieldApertureLevels != 0
+                                    ? static_cast<std::int32_t>(init_.depthOfFieldApertureLevels) : tLevels;
+    std::int32_t combination = tCombination < 0 ? 6 : tCombination;
+    if (init_.apertureLevelCombination >= 0) combination = init_.apertureLevelCombination;
+    if (init_.apertureLevelBuffers[0][0] >= 0) combination = -2;
+    const std::uint32_t smallWidth = init_.apertureResultBlurWidth != 0 ? init_.apertureResultBlurWidth
+                                                                         : static_cast<std::uint32_t>(tSmallWidth);
+    const float smallScale = 0.0f < init_.apertureResultBlurScale ? init_.apertureResultBlurScale : tSmallScale;
+    std::uint32_t h = static_cast<std::uint32_t>(static_cast<std::int64_t>(static_cast<float>(w) / a + kRound));
+    if (w < 16 || h < 16) {
+        if (w >= h) {
+            const float fw = static_cast<float>(w);
+            h = 16;
+            w = static_cast<std::uint32_t>(static_cast<std::int64_t>(aspect * fw + kRound));
+        } else {
+            w = 16;
+            h = static_cast<std::uint32_t>(static_cast<std::int64_t>(kMin / aspect + kRound));
+        }
+    }
+    static constexpr std::uint32_t kEdgeType[5] = {0, 0, 2, 6, 6};
+    static constexpr std::int32_t kShapeType[6] = {0, 1, 2, 3, 4, 5};
+    const std::int32_t eq = d_.dofEdgeQuality;
+    const std::int32_t shape = d_.apertureShape;
+    if (eq < -1 || eq > 4 || shape < 0 || shape > 5)
+        return refuse("an edge quality or aperture shape outside the tables");
+
+    DofParam& p = dofParam_;
+    p = DofParam{};
+    p.flags = 0;
+    p.width = w;
+    p.height = h;
+    p.edgeType = eq == -1 ? 0x10000000u : kEdgeType[eq];
+    p.levels = levels;
+    p.filterFormat = d_.apertureFilterFormat;
+    p.shapeType = kShapeType[shape];
+    p.levelCombination = combination;
+    if (combination < 0) std::memcpy(p.levelBuffers, init_.apertureLevelBuffers, sizeof p.levelBuffers);
+    p.factorStore = -1;
+    p.smallWidth = smallWidth;
+    p.smallScale = smallScale;
+    p.resultBlurModify = init_.apertureResultBlurModify;
+    p.reduce = true;
+    p.reduceRatio = 2;
+    p.b6c = device_.capabilityByte(0x8c0) != 0;
+    p.compositeScatter = shape == 5;
+    p.aspect = aspect / init_.imageSensorAspectRatioScale;
+    p.eclipseAspect = init_.depthOfFieldEclipseAspectRatioScale / init_.imageSensorAspectRatioScale;
+    p.corrugation = init_.apertureCorrugation;
+    p.corrugationShift = init_.apertureCorrugationShift;
+    p.b80 = true;
+    d_.dofWidth = w;
+    d_.dofHeight = h;
+    return true;
 }
 
 // The GLAREPARAM (0x1403bdbf9..0x1403bde66): the glare width
@@ -506,7 +601,13 @@ bool PostEffect::selectRenderBuffer() {
 
     // +0x3e8: the reduce levels between a copy and the effect buffer —
     // max(0, ceil(log(max((ew+1)/cw, (eh+1)/ch)) / log(0.5)) − 1) from the
-    // used sizes — each a pool texture (CRenderTexturePool, not ported).
+    // used sizes — each a texture of CTextureUtil's shared pool (+0x3e0):
+    // from the copy's used size, (int64)(size · 0.5 + 0.99) per level, the
+    // copy's format, shareable, flags 0, mask 0 (0x1403bd9bb..0x1403bda1c).
+    constexpr float kRoundUp = 0.99000001f; // 0x3f7d70a4 (0x1404e0fcc)
+    constexpr float kHalfStep = 0.5f;       // 0x3f000000
+    TexturePool& pool = *textureUtil_.pool;
+    reduce3e0_.clear();
     d_.reduceLevels3e8 = 0;
     if (d_.copyIndex460 != d_.effectIndex468) {
         const RenderTexture& c = renderBuffer_.texture(static_cast<int>(d_.copyIndex460));
@@ -518,11 +619,33 @@ bool PostEffect::selectRenderBuffer() {
         const float n = std::ceil(crt::logf(r) / crt::logf(kHalf));
         d_.reduceLevels3e8 = std::max(0, static_cast<std::int32_t>(n) - 1);
     }
-    if (d_.reduceLevels3e8 != 0) return refuse("the reduce textures (+0x3e0, CRenderTexturePool::AllocateTexture)");
+    if (d_.reduceLevels3e8 != 0) {
+        const RenderTexture& c = renderBuffer_.texture(static_cast<int>(d_.copyIndex460));
+        std::uint32_t w = c.usedWidth(), h = c.usedHeight();
+        for (std::int32_t i = 0; i < d_.reduceLevels3e8; ++i) {
+            w = static_cast<std::uint32_t>(static_cast<std::int64_t>(static_cast<float>(w) * kHalfStep + kRoundUp));
+            h = static_cast<std::uint32_t>(static_cast<std::int64_t>(static_cast<float>(h) * kHalfStep + kRoundUp));
+            reduce3e0_.push_back(pool.allocateOne(w, h, c.param().format, true, 0, 0));
+        }
+    }
 
-    // +0x3f8 (AUXREDUCEBUFFER): max(0, ceil(log(16 / effect width) /
-    // log(0.5)) − 1) pairs of pool textures (not ported).
-    if (d_.auxReduce3f8 < 0) return refuse("AUXREDUCEBUFFER (+0x3f0, CRenderTexturePool::AllocateTextures)");
+    // +0x3f8 (AUXREDUCEBUFFER): max(0, ceil(logf(16 / effect used width) /
+    // logf(0.5)) − 1) levels (16.0 at 0x1404afed8), each a pair from the
+    // shared pool (AllocateTextures(2, …), the effect buffer's format,
+    // shareable, 0, 0) halving from the effect buffer's used size (+0x3f0).
+    reduce3f0_.clear();
+    if (d_.auxReduce3f8 < 0) {
+        constexpr float kSixteen = 16.0f; // 0x41800000 (0x1404afed8)
+        const RenderTexture& ef = renderBuffer_.texture(static_cast<int>(d_.effectIndex468));
+        const float n = std::ceil(crt::logf(kSixteen / static_cast<float>(ef.usedWidth())) / crt::logf(kHalfStep));
+        d_.auxReduce3f8 = std::max(0, static_cast<std::int32_t>(n) - 1);
+        std::uint32_t w = ef.usedWidth(), h = ef.usedHeight();
+        for (std::int32_t i = 0; i < d_.auxReduce3f8; ++i) {
+            w = static_cast<std::uint32_t>(static_cast<std::int64_t>(static_cast<float>(w) * kHalfStep + kRoundUp));
+            h = static_cast<std::uint32_t>(static_cast<std::int64_t>(static_cast<float>(h) * kHalfStep + kRoundUp));
+            for (RenderTexture* t : pool.allocate(2, w, h, ef.param().format, true, 0, 0)) reduce3f0_.push_back(t);
+        }
+    }
 
     d_.effectFormat = effectFmt;
     d_.sceneFormat = sceneFmt;

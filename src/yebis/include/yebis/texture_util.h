@@ -8,6 +8,7 @@
 #include "yebis/gpu_device.h"
 #include "yebis/gpu_math.h"
 #include "yebis/render_texture.h"
+#include "yebis/texture_pool.h"
 
 #include <array>
 #include <cstdint>
@@ -112,6 +113,9 @@ struct TextureUtilResources {
     GPUTexture *black = nullptr, *grey = nullptr, *white = nullptr, *ramp = nullptr;
     GPUSurface* depth = nullptr;
     DrawBuffers buffers;
+    // The shared render-texture pool (+0x21608), filled by the effects'
+    // CreateSystemObjects, made by InitializeDeviceSharedTexturePool.
+    std::unique_ptr<TexturePool> pool = std::make_unique<TexturePool>();
 };
 bool initializeTextureUtil(GPUDevice& device, const AcsImage& acs, TextureUtilResources& out);
 
