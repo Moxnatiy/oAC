@@ -1,0 +1,55 @@
+#pragma once
+
+// Car 0 and the track in our physics, built in RaceManager::initOffline's
+// order (docs/functions/acs.md "The session's entry"; the same pieces and
+// order as tools/rest_probe): applyRaceIni, the track's surfaces, the car
+// (Car::Car with the main thread's rand), DynamicTempData, the driving
+// assists, the collider mesh, the controls locked (brake 1, as the
+// original's page shows at rest), then the physics thread's queue:
+// generateWind, goToSpawnPosition("PIT"), the session (onNewSession), the
+// session's SPAWN_SET, the setup screen. Stepped by PhysicsDriveThread::
+// run's 3 ms clock (physics/drive_loop.h). Not ported: AI cars, the other
+// race.ini cars, the physics thread itself (stepped on the main thread).
+
+#include "config/ini.h"
+#include "core/random.h"
+#include "physics/drive_loop.h"
+#include "physics/session.h"
+#include "physics/session_setup.h"
+
+#include <filesystem>
+#include <memory>
+#include <string>
+
+namespace oac::app {
+
+class PhysicsSession {
+public:
+    // Null after printing the error.
+    static std::unique_ptr<PhysicsSession> create(const std::filesystem::path& root, const std::string& track,
+                                                  const std::string& car, const config::Ini& raceIni,
+                                                  const std::filesystem::path& documentsCfg, core::CrtRandom& mainRandom);
+
+    // PhysicsDriveThread::run's pass at wall time `nowMs`.
+    void update(double nowMs);
+
+    // CarAvatar::bodyMatrix: makeBodyMatrix(the body's world matrix, car.ini
+    // GRAPHICS_OFFSET, GRAPHICS_PITCH_ROTATION · 0.017453).
+    core::mat44f bodyMatrix() const;
+    physics::Car& car() { return *car_; }
+
+private:
+    PhysicsSession() : engine_(core_) {}
+    physics::PhysicsCore core_;
+    physics::PhysicsEngine engine_;
+    std::unique_ptr<physics::TrackPhysics> track_;
+    std::unique_ptr<physics::CarFilesOwned> files_;
+    std::unique_ptr<physics::Car> car_;
+    core::CrtRandom physicsRandom_;
+    physics::DriveLoop loop_;
+    bool started_ = false;
+    core::vec3f graphicsOffset_;
+    float graphicsPitchRad_ = 0.0f;
+};
+
+} // namespace oac::app

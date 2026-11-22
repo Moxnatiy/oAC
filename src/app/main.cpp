@@ -33,6 +33,7 @@
 #include "start_game.h"
 #include "starting_lights.h"
 #include "session_view.h"
+#include "physics_session.h"
 #include "splash_screen.h"
 #include "sun_animator.h"
 #include "esc_menu.h"
@@ -452,6 +453,7 @@ int main(int argc, char** argv) {
 
     std::optional<app::SessionView> session;
     std::optional<app::SunAnimator> sunAnimator;
+    std::unique_ptr<app::PhysicsSession> physicsSession;
     std::unique_ptr<render::ShadowMaps> shadowMaps; // the scene camera's (CameraForward ← CameraShadowMapped)
     std::unique_ptr<render::SkyBox> skyBox;
     gfx::DebugView view;
@@ -489,6 +491,13 @@ int main(int argc, char** argv) {
         }
         session = app::loadSessionView(request);
         if (!session) return false;
+        // The physics of car 0 and the track (initOffline's physics side;
+        // in the original interleaved with the graphics' loading — here
+        // after it, so log.txt's order differs).
+        if (!bench && raceIniData && session->carNode) {
+            physicsSession = app::PhysicsSession::create(opt.root, track, car, *raceIniData, documents / "cfg", mainRng);
+            if (!physicsSession) return false;
+        }
         if (!session->scene && !view.init(*device, session->geometry, &error)) {
             std::printf("ERROR: %s\n", error.c_str());
             return false;
@@ -568,6 +577,12 @@ int main(int argc, char** argv) {
         // The Sim's game objects' update: the SunAnimator (paused while the
         // pause menu shows).
         if (sunAnimator) sunAnimator->update(*screen.graphics(), dt, menuOpen);
+        // The physics thread's passes (stepped here), and CarAvatar's body
+        // node at the car's body matrix.
+        if (physicsSession) {
+            physicsSession->update(nowMS());
+            session->carNode->matrix = physicsSession->bodyMatrix();
+        }
         {
             int ww = 0, wh = 0;
             device->windowSize(ww, wh);

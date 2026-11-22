@@ -118,4 +118,10 @@ void loadColliderMesh(Car& c, const fs::path& root, const std::string& carName, 
     }
 }
 
+void goToSpawnPosition(Car& c, const std::string& set, const core::mat44f& s, float shift) {
+    std::printf("goToSpawnPosition %s\n", set.c_str());
+    c.forceRotation({-s.M31, -s.M32, -s.M33});
+    c.forcePosition({s.M41 + shift, s.M42, s.M43 + shift}, true);
+}
+
 } // namespace oac::physics

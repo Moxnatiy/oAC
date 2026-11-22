@@ -15,6 +15,11 @@ namespace fs = std::filesystem;
 namespace oac::app {
 namespace {
 
+void deactivateAcNodes(render::Node& n) {
+    if (n.name.rfind("AC_", 0) == 0) n.isActive = false;
+    for (auto& c : n.nodes) deactivateAcNodes(*c);
+}
+
 // A kn5 parsed, with its bytes (the scene's textures are read from them).
 std::vector<std::uint8_t> lastBytes;
 
@@ -115,6 +120,10 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
         if (!s.haveSpawn) s.haveSpawn = model::findNodeWorld(*file, "AC_PIT_0", s.spawn);
     }
     s.trackIndexCount = static_cast<std::uint32_t>(s.geometry.indices.size());
+    // TrackAvatar::initPhysics → processPhysicsNode (0x1401cc5e0), over the
+    // track's model: every node whose name starts with "AC_" (find(L"AC_")
+    // == 0) is made inactive — the spawn points' boxes, the time lines.
+    if (trackModel) deactivateAcNodes(*trackModel);
 
     // The cars. CarAvatar::initCommon's message per car, guid + 1 in load order.
     // With a replay: every model's LOD kn5s (CarLodManager::loadLod
@@ -188,6 +197,7 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
             auto carNode = std::make_unique<render::Node>("CAR_0");
             carNode->matrix = s.spawn;
             if (carScene.root) carNode->addChild(std::move(carScene.root));
+            s.carNode = carNode.get();
             trackModel->addChild(std::move(carNode));
         }
     }

@@ -36,6 +36,7 @@ struct SessionView {
     // (CarLodManager::loadLod's LOD A) under a node at the spawn (the debug
     // placement: the physics' isn't wired to the renderer yet).
     std::unique_ptr<render::Node> scene;
+    render::Node* carNode = nullptr; // CarAvatar's body node in `scene` (its matrix: the body matrix)
     model::FlatGeometry geometry;
     model::FlattenStats stats;
     std::uint32_t trackIndexCount = 0;

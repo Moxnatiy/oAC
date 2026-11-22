@@ -348,17 +348,13 @@ int main(int argc, char** argv) {
     // The queue's first entry: initOffline's generateWind lambda (queued
     // before the cars), on the physics thread's rand.
     physics::generateWind(wind, engine, physicsRandom);
-    std::printf("goToSpawnPosition PIT\n");
-    c.forceRotation({-pit.M31, -pit.M32, -pit.M33});
-    c.forcePosition({pit.M41 + shift, pit.M42, pit.M43 + shift}, true);
+    physics::goToSpawnPosition(c, "PIT", pit, shift);
     for (long s = 0; s < between; ++s) {
         t += 3.0;
         engine.step(0.003f, t, t);
     }
     engine.onNewSession(session);
-    std::printf("goToSpawnPosition %s\n", spawnSet.c_str());
-    c.forceRotation({-second.M31, -second.M32, -second.M33});
-    c.forcePosition({second.M41 + shift, second.M42, second.M43 + shift}, true);
+    physics::goToSpawnPosition(c, spawnSet, second, shift);
     // The setup screen as the session loads (the original's player car in
     // the pits): only when the car has a setup.ini.
     if (setupIni) c.applySetupScreen(*setupIni, *ti);
