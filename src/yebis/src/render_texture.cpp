@@ -7,6 +7,61 @@
 
 namespace oac::yebis {
 
+RenderTexture* RenderTexture::current_[8] = {};
+std::uint32_t RenderTexture::currentLevel_[8] = {};
+
+bool RenderTexture::setRenderTarget(std::uint32_t slot, std::uint32_t, bool first, std::uint32_t level) {
+    if (!device_ || !texture_ || level >= levels_.size()) return false;
+    if (renderTarget_ != level0_) return false; // a separate render surface: not ported
+    GPUSurface* s = texture_->level(level);
+    const bool partial = border_ != 0 || levels_[level].width != (usedWidth_ >> (level & 0x1f)) ||
+                         levels_[level].height != (usedHeight_ >> (level & 0x1f));
+    device_->setRenderTarget(slot, s);
+    current_[slot] = this;
+    currentLevel_[slot] = level;
+    const bool range = !(depthMin_ == 0.0f && depthMax_ == 1.0f);
+    if (first && (partial || range))
+        device_->setViewport({(offsetX_ >> (level & 0x1f)) + border_, (offsetY_ >> (level & 0x1f)) + border_,
+                              usedWidth_ >> (level & 0x1f), usedHeight_ >> (level & 0x1f), depthMin_, depthMax_});
+    return true;
+}
+
+bool RenderTexture::setFramebuffer(GPUDevice& device, int n, RenderTexture* const* textures, GPUSurface* depth,
+                                   std::uint32_t clearFlags, const float* colour, float clearDepth,
+                                   std::uint32_t stencil, std::uint32_t targetFlags) {
+    for (std::uint32_t i = 0; i < 8; ++i) {
+        current_[i] = nullptr; // ResolveRenderTexture: no device calls without multisampling
+        currentLevel_[i] = 0;
+    }
+    device.setDepthStencilSurface(depth);
+    bool first = true;
+    RenderTexture* lead = nullptr;
+    for (std::uint32_t slot = 0; slot < 8; ++slot) {
+        RenderTexture* t = static_cast<int>(slot) < n ? textures[slot] : nullptr;
+        if (t) {
+            if (!t->setRenderTarget(slot, targetFlags | 6, first, 0)) return false;
+            first = false;
+            if (!lead) lead = t;
+        } else {
+            device.setRenderTarget(slot, nullptr); // binds nothing for slots 1..7 (0x1403d5459)
+        }
+    }
+    if (lead && clearFlags != 0) {
+        std::uint32_t f = clearFlags & ~3u;
+        if ((clearFlags & 3) && depth) {
+            const d3d::Format df = depth->pixelDesc().format;
+            f |= (df == 0x14 || df == 0x2d) ? 3u : 1u;
+        }
+        device.clear(f, colour, clearDepth, stencil);
+    }
+    return true;
+}
+
+bool RenderTexture::setDepthStencilSurface(GPUDevice& device, GPUSurface* surface) {
+    device.setDepthStencilSurface(surface);
+    return true;
+}
+
 void RenderTexture::initialize(const RenderTexParam& p) {
     param_ = p;
     const std::uint32_t f = p.flags;

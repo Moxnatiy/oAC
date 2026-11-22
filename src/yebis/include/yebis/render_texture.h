@@ -41,6 +41,31 @@ public:
     bool colorFill(const float* colour, int level);
     bool clearAllGPUResources(const float* colour) { return colorFill(colour, -1); }
 
+    // SetRenderTarget(slot, flags, first, level, …) (0x1403d33a0): the
+    // level's surface bound through IGPUDevice::SetRenderTarget (vtable
+    // +0x30), this texture current in the slot (ms_apCurrentRenderTexture,
+    // ms_uiRenderTextureLevel); for the first with a border, a level size
+    // other than the used size >> level, or a depth range other than 0..1,
+    // the viewport {offset + border, used >> level, +0x6c, +0x70} (vtable
+    // +0x78). Resolving the slot's previous texture (no device calls
+    // without multisampling) and tiling: not ported.
+    bool setRenderTarget(std::uint32_t slot, std::uint32_t flags, bool first, std::uint32_t level);
+    // The static SetFramebuffer(n, textures[], depth surface, depth
+    // texture, clear flags, colour, depth, stencil, target flags, …)
+    // (0x1403d3d60; the four-texture form 0x1403ce3e0 calls it with 8):
+    // every current texture resolved and dropped; the depth surface set
+    // (vtable +0x38); per slot the texture's SetRenderTarget(slot, flags |
+    // 6, first) or, without one, IGPUDevice::SetRenderTarget(slot, null);
+    // with clear flags, Clear(flags & ~3 | 1 with a depth surface, | 2 for
+    // D32_FLOAT_S8X24 or D24_UNORM_S8_UINT, colour, depth, stencil).
+    static bool setFramebuffer(GPUDevice& device, int n, RenderTexture* const* textures, GPUSurface* depth,
+                               std::uint32_t clearFlags, const float* colour, float clearDepth, std::uint32_t stencil,
+                               std::uint32_t targetFlags);
+    // SetDepthStencilSurface(surface, texture) (0x1403d4080): the device's
+    // (vtable +0x38); the depth texture kept.
+    static bool setDepthStencilSurface(GPUDevice& device, GPUSurface* surface);
+    static RenderTexture* current(std::uint32_t slot) { return current_[slot]; }
+
     const RenderTexParam& param() const { return param_; }
     std::uint32_t createFlags() const { return createFlags_; }
     // The used size (+0x5c, +0x60): the param's, set by Initialize.
@@ -77,6 +102,11 @@ private:
     GPUSurface* resolve_ = nullptr;   // +0xc0
     std::vector<GPUViewport> levels_; // +0x80 (count at +0x98)
     GPUDevice* device_ = nullptr;     // +0x28 (CGPUResourceManage)
+    float depthMin_ = 0.0f, depthMax_ = 1.0f; // +0x6c, +0x70
+    std::uint32_t offsetX_ = 0, offsetY_ = 0; // +0x64, +0x68
+    // The statics ms_apCurrentRenderTexture[8], ms_uiRenderTextureLevel[8].
+    static RenderTexture* current_[8];
+    static std::uint32_t currentLevel_[8];
 };
 
 } // namespace oac::yebis

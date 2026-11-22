@@ -185,6 +185,55 @@ void GPUDevice::setDepthStencilSurface(GPUSurface* surface) {
     depthSurface_ = surface;
 }
 
+bool GPUDevice::setRenderStateMode(std::uint32_t mode) {
+    if (mode >= 0x40) return false;
+    renderStateMode_ = mode;
+    return true;
+}
+
+bool GPUDevice::applyRenderStateMode(std::uint32_t mode, bool cached) {
+    if (mode == 0xffffffffu) mode = renderStateMode_;
+    if (mode > 0x3f) return false;
+    renderStateMode_ = mode;
+    if (cached && mode == renderStateCache_) return true;
+    const std::uint32_t c = renderStateCache_;
+    const bool blend = c == 0xffffffffu || ((c ^ mode) & 7) != 0 || ((c ^ mode) & 0x18) != 0;
+    const bool raster = c == 0xffffffffu || ((c ^ mode) & 0x20) != 0;
+    if (blend) device_.omSetBlendState(renderState_[mode].blend, blendColor_, 0xffffffffu);
+    if (raster) device_.rsSetState(renderState_[mode].rasterizer);
+    renderStateCache_ = mode;
+    return true;
+}
+
+bool GPUDevice::applySamplerStateMode(std::uint32_t slot, std::uint32_t mode, bool cached) {
+    if (mode > 0xf || slot > 0x13) return false;
+    if (cached && mode == samplerCache_[slot]) return true;
+    const std::uint32_t c = samplerCache_[slot];
+    const bool filter = c == 0xffffffffu || ((c ^ mode) & 3) != 0;
+    const bool address = c == 0xffffffffu || ((c ^ mode) & 0xc) != 0;
+    if (filter || address) {
+        d3d::Object* s = sampler_[mode];
+        if (slot < 0x10) device_.setSamplers(d3d::Stage::PS, slot, 1, &s);
+        else device_.setSamplers(d3d::Stage::VS, slot - 0x10, 1, &s);
+    }
+    samplerCache_[slot] = mode;
+    return true;
+}
+
+void GPUDevice::applyDefaultStatesForDrawRect() {
+    device_.rsSetState(drawRectRasterizer_);
+    device_.omSetDepthStencilState(drawRectDepthStencil_, 0);
+    device_.omSetBlendState(drawRectBlend_, nullptr, 0xffffffffu);
+}
+
+bool GPUDevice::drawIndices(std::uint32_t primitive, std::uint32_t count, std::uint32_t start) {
+    if (!indices_) return false;
+    device_.iaSetIndexBuffer(indices_->buffer(indices_->current()), indices_->indexFormat(), indexOffset_);
+    device_.iaSetPrimitiveTopology(primitive);
+    device_.drawIndexed(count, start, 0);
+    return true;
+}
+
 void GPUDevice::clear(std::uint32_t flags, const float* colour, float depth, std::uint32_t stencil) {
     const float c[4] = {colour ? colour[0] : 0.0f, colour ? colour[1] : 0.0f, colour ? colour[2] : 0.0f,
                         colour ? colour[3] : 0.0f};

@@ -229,4 +229,189 @@ void Recorder::appViewport(const Viewport& v) {
     viewportCount_ = 1;
 }
 
+// --- The pipeline, as the oracle's FakeContext writes it ---------------------
+
+namespace {
+
+const char* stagePrefix(Stage s) {
+    switch (s) {
+    case Stage::VS: return "VS";
+    case Stage::PS: return "PS";
+    case Stage::GS: return "GS";
+    case Stage::HS: return "HS";
+    case Stage::DS: return "DS";
+    default: return "CS";
+    }
+}
+
+} // namespace
+
+Recorder::StageState& Recorder::stage(Stage s) {
+    switch (s) {
+    case Stage::VS: return vs_;
+    case Stage::PS: return ps_;
+    case Stage::GS: return gs_;
+    default: return cs_;
+    }
+}
+
+Object* Recorder::createVertexShader(const void* code, std::size_t size) {
+    Object* s = made<Object>("VS");
+    lines_.push_back(fmt("CreateVertexShader %s %zu %016llx", nameOf(s).c_str(), size,
+                         static_cast<unsigned long long>(fnv1a(code, size))));
+    return s;
+}
+
+Object* Recorder::createPixelShader(const void* code, std::size_t size) {
+    Object* s = made<Object>("PS");
+    lines_.push_back(fmt("CreatePixelShader %s %zu %016llx", nameOf(s).c_str(), size,
+                         static_cast<unsigned long long>(fnv1a(code, size))));
+    return s;
+}
+
+Object* Recorder::createGeometryShader(const void* code, std::size_t size) {
+    Object* s = made<Object>("GS");
+    lines_.push_back(fmt("CreateGeometryShader %s %zu %016llx", nameOf(s).c_str(), size,
+                         static_cast<unsigned long long>(fnv1a(code, size))));
+    return s;
+}
+
+Object* Recorder::createInputLayout(const InputElementDesc* e, std::uint32_t n, const void* code, std::size_t size) {
+    Object* l = made<Object>("IL");
+    std::string s;
+    for (std::uint32_t i = 0; i < n; ++i)
+        s += fmt(" %s%u:%d@%u/%u", e[i].semanticName, e[i].semanticIndex, static_cast<int>(e[i].format),
+                 e[i].alignedByteOffset, e[i].inputSlot);
+    lines_.push_back(fmt("CreateInputLayout %s vs=%016llx", nameOf(l).c_str(),
+                         static_cast<unsigned long long>(fnv1a(code, size))) + s);
+    return l;
+}
+
+void Recorder::setShader(Stage s, Object* shader) {
+    if (s != Stage::HS && s != Stage::DS) stage(s).shader = shader;
+    lines_.push_back(std::string(stagePrefix(s)) + "SetShader " + nameOf(shader));
+}
+
+template <class T> static std::string listOf(const Recorder& r, std::uint32_t n, T* const* p) {
+    std::string s = "[";
+    for (std::uint32_t i = 0; i < n; ++i) s += (i ? "," : "") + r.nameOf(p ? p[i] : nullptr);
+    return s + "]";
+}
+
+void Recorder::setShaderResources(Stage s, std::uint32_t start, std::uint32_t n, ShaderResourceView* const* v) {
+    StageState& st = stage(s);
+    for (std::uint32_t i = 0; i < n && start + i < 128; ++i) st.srv[start + i] = v ? v[i] : nullptr;
+    lines_.push_back(fmt("%sSetShaderResources %u ", stagePrefix(s), start) + listOf(*this, n, v));
+}
+
+void Recorder::setConstantBuffers(Stage s, std::uint32_t start, std::uint32_t n, Buffer* const* b) {
+    StageState& st = stage(s);
+    for (std::uint32_t i = 0; i < n && start + i < 14; ++i) st.cb[start + i] = b ? b[i] : nullptr;
+    lines_.push_back(fmt("%sSetConstantBuffers %u ", stagePrefix(s), start) + listOf(*this, n, b));
+}
+
+void Recorder::setSamplers(Stage s, std::uint32_t start, std::uint32_t n, Object* const* v) {
+    StageState& st = stage(s);
+    for (std::uint32_t i = 0; i < n && start + i < 16; ++i) st.samp[start + i] = v ? v[i] : nullptr;
+    lines_.push_back(fmt("%sSetSamplers %u ", stagePrefix(s), start) + listOf(*this, n, v));
+}
+
+void Recorder::soSetTargets(std::uint32_t n, Buffer* const* b) { lines_.push_back("SOSetTargets " + listOf(*this, n, b)); }
+
+void Recorder::iaSetInputLayout(Object* layout) {
+    layout_ = layout;
+    lines_.push_back("IASetInputLayout " + nameOf(layout));
+}
+
+void Recorder::iaSetVertexBuffers(std::uint32_t start, std::uint32_t n, Buffer* const* b, const std::uint32_t* strides,
+                                  const std::uint32_t* offsets) {
+    std::string x;
+    for (std::uint32_t i = 0; i < n && start + i < 16; ++i)
+        x += fmt(" %s/%u/%u", nameOf(b ? b[i] : nullptr).c_str(), strides ? strides[i] : 0, offsets ? offsets[i] : 0);
+    lines_.push_back(fmt("IASetVertexBuffers %u", start) + x);
+}
+
+void Recorder::iaSetIndexBuffer(Buffer* b, Format f, std::uint32_t offset) {
+    lines_.push_back(fmt("IASetIndexBuffer %s fmt=%d off=%u", nameOf(b).c_str(), static_cast<int>(f), offset));
+}
+
+void Recorder::iaSetPrimitiveTopology(std::uint32_t t) {
+    topology_ = t;
+    lines_.push_back(fmt("IASetPrimitiveTopology %d", static_cast<int>(t)));
+}
+
+void Recorder::omSetBlendState(Object* s, const float* f, std::uint32_t mask) {
+    blend_ = s;
+    lines_.push_back("OMSetBlendState " + nameOf(s) + " " +
+                     (f ? floatBits(f[0]) + "," + floatBits(f[1]) + "," + floatBits(f[2]) + "," + floatBits(f[3])
+                        : std::string("factor=null")) +
+                     fmt(" mask=0x%x", mask));
+}
+
+void Recorder::omSetDepthStencilState(Object* s, std::uint32_t ref) {
+    depthState_ = s;
+    lines_.push_back(fmt("OMSetDepthStencilState %s ref=%u", nameOf(s).c_str(), ref));
+}
+
+void Recorder::rsSetState(Object* s) {
+    raster_ = s;
+    lines_.push_back("RSSetState " + nameOf(s));
+}
+
+void Recorder::rsSetScissorRects(std::uint32_t n, const Rect* r) {
+    std::string s;
+    for (std::uint32_t i = 0; i < n && i < 16; ++i) s += fmt(" %d,%d,%d,%d", r[i].left, r[i].top, r[i].right, r[i].bottom);
+    lines_.push_back(fmt("RSSetScissorRects %u", n) + s);
+}
+
+void* Recorder::map(Resource* r, std::uint32_t sub, std::uint32_t type, std::uint32_t flags) {
+    void* p = nullptr;
+    if (r->dimension == kResourceBuffer) {
+        p = static_cast<Buffer*>(r)->bytes.data();
+    } else if (r->dimension == kResourceTexture2D) {
+        // A zeroed area of the top level (a read-back reads zeros), 16
+        // bytes per texel at most.
+        const Texture2D* t = static_cast<const Texture2D*>(r);
+        auto& b = textureBytes_[r];
+        b.assign(static_cast<std::size_t>(t->desc.width) * t->desc.height * 16, 0);
+        p = b.data();
+    }
+    lines_.push_back(fmt("Map %s sub=%u type=%d flags=0x%x", nameOf(r).c_str(), sub, static_cast<int>(type), flags));
+    return p;
+}
+
+void Recorder::unmap(Resource* r, std::uint32_t sub) {
+    if (r->dimension == kResourceBuffer) {
+        const auto& b = static_cast<Buffer*>(r)->bytes;
+        lines_.push_back(fmt("Unmap %s sub=%u ", nameOf(r).c_str(), sub) + blob(b.data(), b.size()));
+    } else {
+        lines_.push_back(fmt("Unmap %s sub=%u", nameOf(r).c_str(), sub));
+    }
+}
+
+void Recorder::drawState(const std::string& what) {
+    auto bound = [this](const Object* const* a, std::uint32_t cap) {
+        std::string s;
+        for (std::uint32_t i = 0; i < cap; ++i)
+            if (a[i]) s += fmt(" %u:%s", i, nameOf(a[i]).c_str());
+        return s;
+    };
+    const Object* rt[8];
+    for (int i = 0; i < 8; ++i) rt[i] = rtv_[i];
+    lines_.push_back(fmt("%s #%u vs=%s ps=%s gs=%s il=%s topo=%d rt=[%s] ds=%s bs=%s dss=%s rs=%s vp=%u | ps.srv%s | "
+                         "ps.cb%s | ps.samp%s | vs.cb%s | vs.srv%s",
+                         what.c_str(), draws_++, nameOf(vs_.shader).c_str(), nameOf(ps_.shader).c_str(),
+                         nameOf(gs_.shader).c_str(), nameOf(layout_).c_str(), static_cast<int>(topology_),
+                         bound(rt, 8).c_str(), nameOf(dsv_).c_str(), nameOf(blend_).c_str(),
+                         nameOf(depthState_).c_str(), nameOf(raster_).c_str(), viewportCount_,
+                         bound(ps_.srv, 128).c_str(), bound(ps_.cb, 14).c_str(), bound(ps_.samp, 16).c_str(),
+                         bound(vs_.cb, 14).c_str(), bound(vs_.srv, 128).c_str()));
+}
+
+void Recorder::draw(std::uint32_t n, std::uint32_t start) { drawState(fmt("Draw %u %u", n, start)); }
+
+void Recorder::drawIndexed(std::uint32_t n, std::uint32_t start, std::int32_t base) {
+    drawState(fmt("DrawIndexed %u %u %d", n, start, base));
+}
+
 } // namespace oac::yebis::d3d

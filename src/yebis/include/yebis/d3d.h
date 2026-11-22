@@ -109,6 +109,20 @@ struct SrvDesc {
 };
 static_assert(sizeof(RtvDesc) == 20 && sizeof(DsvDesc) == 24 && sizeof(SrvDesc) == 24);
 
+// D3D11_INPUT_ELEMENT_DESC.
+struct InputElementDesc {
+    const char* semanticName;
+    std::uint32_t semanticIndex;
+    Format format;
+    std::uint32_t inputSlot;
+    std::uint32_t alignedByteOffset;
+    std::uint32_t inputSlotClass;
+    std::uint32_t instanceDataStepRate;
+};
+static_assert(sizeof(InputElementDesc) == 32);
+
+enum class Stage : std::uint32_t { VS, PS, GS, HS, DS, CS };
+
 static_assert(sizeof(RenderTargetBlendDesc) == 32 && sizeof(BlendDesc) == 0x108);
 static_assert(sizeof(DepthStencilDesc) == 52 && offsetof(DepthStencilDesc, frontFace) == 20);
 static_assert(sizeof(RasterizerDesc) == 40 && sizeof(SamplerDesc) == 52);
@@ -202,6 +216,35 @@ public:
     // ID3D11DeviceContext::ClearRenderTargetView / ClearDepthStencilView.
     virtual void clearRenderTargetView(RenderTargetView* v, const float colour[4]) = 0;
     virtual void clearDepthStencilView(DepthStencilView* v, std::uint32_t flags, float depth, std::uint8_t stencil) = 0;
+
+    // Shaders from DXBC, and an input layout against a vertex shader's.
+    virtual Object* createVertexShader(const void* code, std::size_t size) = 0;
+    virtual Object* createPixelShader(const void* code, std::size_t size) = 0;
+    virtual Object* createGeometryShader(const void* code, std::size_t size) = 0;
+    virtual Object* createInputLayout(const InputElementDesc* e, std::uint32_t n, const void* code,
+                                      std::size_t size) = 0;
+    // The stages' bindings (VS, PS, GS keep state; HS and DS are only ever
+    // cleared by YEBIS).
+    virtual void setShader(Stage s, Object* shader) = 0;
+    virtual void setShaderResources(Stage s, std::uint32_t start, std::uint32_t n, ShaderResourceView* const* v) = 0;
+    virtual void setConstantBuffers(Stage s, std::uint32_t start, std::uint32_t n, Buffer* const* b) = 0;
+    virtual void setSamplers(Stage s, std::uint32_t start, std::uint32_t n, Object* const* v) = 0;
+    virtual void soSetTargets(std::uint32_t n, Buffer* const* b) = 0;
+    virtual void iaSetInputLayout(Object* layout) = 0;
+    virtual void iaSetVertexBuffers(std::uint32_t start, std::uint32_t n, Buffer* const* b, const std::uint32_t* strides,
+                                    const std::uint32_t* offsets) = 0;
+    virtual void iaSetIndexBuffer(Buffer* b, Format f, std::uint32_t offset) = 0;
+    virtual void iaSetPrimitiveTopology(std::uint32_t t) = 0;
+    virtual void omSetBlendState(Object* s, const float* factor, std::uint32_t mask) = 0;
+    virtual void omSetDepthStencilState(Object* s, std::uint32_t ref) = 0;
+    virtual void rsSetState(Object* s) = 0;
+    virtual void rsSetScissorRects(std::uint32_t n, const Rect* r) = 0;
+    // Map hands out the resource's bytes (a buffer keeps them across maps,
+    // as the oracle's device does); Unmap logs what a buffer holds.
+    virtual void* map(Resource* r, std::uint32_t sub, std::uint32_t type, std::uint32_t flags) = 0;
+    virtual void unmap(Resource* r, std::uint32_t sub) = 0;
+    virtual void draw(std::uint32_t n, std::uint32_t start) = 0;
+    virtual void drawIndexed(std::uint32_t n, std::uint32_t start, std::int32_t base) = 0;
 };
 
 } // namespace oac::yebis::d3d

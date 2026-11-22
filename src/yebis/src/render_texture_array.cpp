@@ -107,6 +107,19 @@ bool RenderTextureArray::initializeDevice(GPUDevice& device) {
     return true;
 }
 
+bool RenderTextureArray::setFramebuffer(int index, bool withDepth, std::uint32_t clearFlags, const float* colour,
+                                        float depth, std::uint32_t stencil, std::uint32_t slot,
+                                        std::uint32_t targetFlags) {
+    if (index == -1) index = current_;
+    current_ = index;
+    if (!device_) return false;
+    GPUSurface* ds = withDepth ? depthSurface_[0] : nullptr;
+    RenderTexture* t = index < count() ? textures_[static_cast<std::size_t>(index)].get() : nullptr;
+    RenderTexture* slots[4] = {};
+    if (slot < 4) slots[slot] = t;
+    return RenderTexture::setFramebuffer(*device_, 4, slots, ds, clearFlags, colour, depth, stencil, targetFlags);
+}
+
 // ClearAllGPUResources (0x1404104e0): render target 0 and the depth surface
 // kept; per created texture and level: SetRenderTarget(0, the level's
 // surface) (the render surface of the same level skipped as the same

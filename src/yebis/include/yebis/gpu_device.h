@@ -114,6 +114,43 @@ public:
     GPUBuffer* createIndexBuffer(std::uint32_t size, std::uint32_t count, d3d::Format format, std::uint32_t usage,
                                  std::uint32_t flags, const void* init);
 
+    // The render-state and sampler-state modes (both caches enabled:
+    // ms_bEnableRenderStateModeCache 0x141521a68 and
+    // ms_bEnableSamplerStateModeCache 0x141521a69 are 1 in .data).
+    // InvalidateRenderStateModeCache (0x1403d5fe0, vtable +0x130): +0x9e4 =
+    // −1. InvalidateSamplerStateModeCache (0x1403d6000, +0x138): all 20
+    // slots −1. SetRenderStateMode (0x1403d6200, +0x148): +0x9e8 (< 0x40).
+    void invalidateRenderStateModeCache() { renderStateCache_ = 0xffffffffu; }
+    void invalidateSamplerStateModeCache() {
+        for (auto& s : samplerCache_) s = 0xffffffffu;
+    }
+    bool setRenderStateMode(std::uint32_t mode);
+    // ApplyRenderStateMode (0x1403d60a0, +0x140): −1 the mode set; with
+    // `cached` and the cache equal, nothing; else the blend state (bits
+    // 0..4 changed: OMSetBlendState(mode's, blend colour +0x9ec, ~0)) and
+    // the rasterizer (bit 5 changed: RSSetState(mode's)); the cache = mode.
+    bool applyRenderStateMode(std::uint32_t mode, bool cached);
+    // ApplySamplerStateMode(slot, mode, cached) (0x1403d6340, +0x190):
+    // slots 0..15 PSSetSamplers, 16..19 VSSetSamplers, when the filter
+    // (bits 0..1) or the address (bits 2..3) differ from the cache.
+    bool applySamplerStateMode(std::uint32_t slot, std::uint32_t mode, bool cached);
+    // ApplyDefaultStatesForDrawRect (0x1403d6460): RSSetState,
+    // OMSetDepthStencilState(…, 0), OMSetBlendState(…, null, ~0) of the
+    // draw-rect defaults (+0x28, +0x30, +0x38).
+    void applyDefaultStatesForDrawRect();
+    // The index buffer DrawIndices draws with (+0x998, offset +0x9a0).
+    void setIndices(GPUBuffer* b, std::uint32_t offset) {
+        indices_ = b;
+        indexOffset_ = offset;
+    }
+    // DrawIndices(primitive, count, start, …) (0x1403d6730, +0x1d0):
+    // IASetIndexBuffer(the buffer's current ring entry, its format,
+    // +0x9a0), IASetPrimitiveTopology(primitive), DrawIndexed(count,
+    // start, 0); no index buffer is an error.
+    bool drawIndices(std::uint32_t primitive, std::uint32_t count, std::uint32_t start);
+    // +0x4c0: 128 null views, bound to clear a stage's resources.
+    d3d::ShaderResourceView* const* nullViews() const { return nullViews_; }
+
     d3d::Device& d3d() { return device_; }
     void own(GPUSurface* s) { surfaces_.emplace_back(s); }
     void own(GPUTexture* t) { textures_.emplace_back(t); }
@@ -172,6 +209,9 @@ private:
     std::uint32_t renderStateMode_ = 0;  // +0x9e8
     float blendColor_[4] = {};           // +0x9ec
     std::uint32_t samplerCache_[kSamplerSlots] = {}; // +0x9fc: −1 invalid
+    GPUBuffer* indices_ = nullptr;       // +0x998
+    std::uint32_t indexOffset_ = 0;      // +0x9a0
+    d3d::ShaderResourceView* nullViews_[128] = {}; // +0x4c0
 };
 
 } // namespace oac::yebis

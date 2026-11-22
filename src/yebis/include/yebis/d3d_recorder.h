@@ -34,6 +34,28 @@ public:
     Buffer* createBuffer(const BufferDesc& d, const void* init) override;
     void updateSubresource(Resource* r, std::uint32_t sub, const Box* box, const void* data, std::uint32_t rowPitch,
                            std::uint32_t depthPitch) override;
+    Object* createVertexShader(const void* code, std::size_t size) override;
+    Object* createPixelShader(const void* code, std::size_t size) override;
+    Object* createGeometryShader(const void* code, std::size_t size) override;
+    Object* createInputLayout(const InputElementDesc* e, std::uint32_t n, const void* code, std::size_t size) override;
+    void setShader(Stage s, Object* shader) override;
+    void setShaderResources(Stage s, std::uint32_t start, std::uint32_t n, ShaderResourceView* const* v) override;
+    void setConstantBuffers(Stage s, std::uint32_t start, std::uint32_t n, Buffer* const* b) override;
+    void setSamplers(Stage s, std::uint32_t start, std::uint32_t n, Object* const* v) override;
+    void soSetTargets(std::uint32_t n, Buffer* const* b) override;
+    void iaSetInputLayout(Object* layout) override;
+    void iaSetVertexBuffers(std::uint32_t start, std::uint32_t n, Buffer* const* b, const std::uint32_t* strides,
+                            const std::uint32_t* offsets) override;
+    void iaSetIndexBuffer(Buffer* b, Format f, std::uint32_t offset) override;
+    void iaSetPrimitiveTopology(std::uint32_t t) override;
+    void omSetBlendState(Object* s, const float* factor, std::uint32_t mask) override;
+    void omSetDepthStencilState(Object* s, std::uint32_t ref) override;
+    void rsSetState(Object* s) override;
+    void rsSetScissorRects(std::uint32_t n, const Rect* r) override;
+    void* map(Resource* r, std::uint32_t sub, std::uint32_t type, std::uint32_t flags) override;
+    void unmap(Resource* r, std::uint32_t sub) override;
+    void draw(std::uint32_t n, std::uint32_t start) override;
+    void drawIndexed(std::uint32_t n, std::uint32_t start, std::int32_t base) override;
 
     // Every blob written to the log, in order (the oracle's <log>.blobs).
     const std::vector<std::vector<unsigned char>>& blobs() const { return blobs_; }
@@ -62,6 +84,23 @@ private:
     DepthStencilView* dsv_ = nullptr;
     Viewport viewports_[16] = {};
     std::uint32_t viewportCount_ = 0;
+    // The pipeline state a draw line names (the oracle's drawState).
+    struct StageState {
+        const Object* shader = nullptr;
+        const Object* srv[128] = {};
+        const Object* cb[14] = {};
+        const Object* samp[16] = {};
+    };
+    StageState& stage(Stage s);
+    void drawState(const std::string& what);
+    StageState vs_, ps_, gs_, cs_;
+    const Object* layout_ = nullptr;
+    std::uint32_t topology_ = 0;
+    const Object* blend_ = nullptr;
+    const Object* depthState_ = nullptr;
+    const Object* raster_ = nullptr;
+    std::uint32_t draws_ = 0;
+    std::map<const Resource*, std::vector<std::uint8_t>> textureBytes_; // what Map hands out for a texture
 };
 
 } // namespace oac::yebis::d3d
