@@ -1169,6 +1169,66 @@ The depth of field's optics (from the disassembly,
   +0x388), `SetApertureBokehAnamorphicFocusEnable` (0x1403c3430: +0x3bc,
   only with the composite scatter, +0x129).
 
+### The case setters — ported, `post_effect_setters.cpp`
+
+The measure: the oracle's `peek 0x14155d670 0 3032` after the case's
+setters (`captures/yebis/pfx_before_apply.hex`). **0 of 758 words
+differ** (`yebis_probe`, the setters called in `image.script`'s order).
+
+Every IPfxBaseContext wrapper the case calls only forwards to CPostEffect,
+but three touch the object themselves: `GetAutoExposureAdjusted`
+(0x14039bf00: the view's +0x54), `SetGlareGenerationRangeScale`
+(0x14039d340: +0xb78), `SetGlareBloomLuminanceGamma` (0x14039d360:
++0xb7c). The CPostEffect setters, each with its writes:
+
+| setter | address | writes |
+|---|---|---|
+| SetDepthFactorRangeFloatOptimizeEnable | 0x1403c49a0 | +0x6c9 = 1, +0x72c, depth of field +0x1ac |
+| SetApertureAiryDiscEnable | 0x1403c46c0 | +0x9ad, 0 without the init flag +0x12a (failure) |
+| SetRenderSceneCameraMatrix | 0x1403c2040 | +0x6c9 = 1; +0x55c the matrix (`MATRIXT44::Set` 0x1403ce370, a copy), handedness changed unless right-handed, +0x59c its inverse; none → both identity |
+| SetRenderSceneViewMatrix | 0x1403c2190 | +0x6c9 = 1; +0x55c the view's inverse, handedness changed unless right-handed, +0x59c the inverse of that; none → both identity |
+| SetAutoExposureEnable | 0x1403c86e0 | per view (−1 the active +0x1c0, 0x7fffffff all, of +0x2dc) +0x00; 0 and failure without the query (+0x60) |
+| SetAutoExposureDelay | 0x1403c8b80 | +0x20 delay, +0x1c mode |
+| SetAutoExposureRange | 0x1403c8a20 | lo ≤ hi (else E_INVALIDARG, nothing written): +0x24, +0x28 |
+| SetAutoExposureMeteringArea | 0x1403c8c20 | a negative size moves the origin back, the area kept in [0, 1]: +0x0c w, +0x10 h, +0x14 x, +0x18 y |
+| SetAutoExposureMiddleGray | 0x1403c8ac0 | 0 < gray < 1 (else E_INVALIDARG): +0x04, +0x08 |
+| SetTonemapViewportScale | 0x1403c6f70 | a zero scale is 1: +0x42c, +0x430, +0x434, +0x438 |
+| SetHeatShimmerParticleEnable | 0x1403c49d0 | +0x6c9 = 1; +0xa40, 0 without +0x133 |
+| SetDepthOfFieldEnable | 0x1403c3130 | +0x930, 0 without +0x128 |
+| SetLightShaftEnable | 0x1403c28f0 | the glare's (0x14041ca60: +0x1b0, on only with its param's +0xf4), +0x671 = glare +0x1b0 |
+| SetChromaticAberrationEnable | 0x1403c4620 | +0x990, 0 without +0x138 (the second argument unread) |
+| SetFeedbackEnable | 0x1403c5370 | +0x931, 0 without +0x134 |
+| SetGlareShape(EPFX_GLARESHAPE) | 0x1403c26e0 | +0xb18 (the PFX_GLARESHAPEDEF overload 0x1403c26f0: −1 and the definition at +0xb1c..+0xb63) |
+| SetGlareGhostConcentricDistortion | 0x1403c2ae0 | glare +0x198 |
+| SetGlareBloomFilterThreshold | 0x1403cb530 | glare +0x310 |
+| SetGlareBloomGaussianRadiusScale | 0x1403cb4f0 | glare +0x314 |
+| SetGlareBloomNumLevels | 0x1403cb3b0 | glare +0x2e8 = n in 1..param's +0xc8, else +0xc8 |
+| SetGlareStarFilterThreshold | 0x1403cb570 | glare +0x318 clamped to [1e-5 (0x3727c5ac), 0.9999 (0x3f7ff972)] |
+| SetGlareStarSoftness | 0x1403cb460 | glare +0x31c = v (> 0, with param's +0xe0 > 0), else +0xe0 |
+| SetGlareStarLengthFovDependence | 0x1403cb4b0 | glare +0x1a4 |
+| SetGlareResultBlur | 0x1403cb410 | min(v, 1) for v > 0, then `CRenderGlare::SetResultBlur` (0x140413850: +0x32c; 0 and failure without +0x2d0; < 0 the param's +0xb4) |
+| SetGlareAnamorphicLensFlareEnable | 0x1403c2a60 | glare +0x16c |
+| SetLensDistortionEnable | 0x1403c4370 | +0x948, 0 without +0x129 |
+| MultiplyMatrixColorSaturation(i, s) | 0x1403ca210 | +0x760 + 0x40·i times `GPUMath_ColorMatrixSaturation(s, s, s, false)`; +0x8e0 + i = 1 |
+
+`SetEffectSource` writes +0x58, +0x60; `RegisterDeviceTexture` leaves the
+maps' sizes at +0xb8 and +0xc8 (MSVC's std::map: head, size);
+`SetDepthFactorSource` +0x6c9, +0x408..+0x41c.
+
+The matrix helpers (`gpu_math.cpp`; scalar code, checked in the
+disassembly `ghidra_projects/decomp/dis_matrix.txt`):
+`GPUMath_MatrixInverse<float>` (0x1403cc630) is Gauss–Jordan with the
+columns pivoted by magnitude (float(fabs(double)), the first largest
+kept), 1/pivot scaling the pivot column, x − (a/b)·y elimination, and
+stops on a zero pivot without writing its output (the setters then copy
+an uninitialised stack: refused); `GPUMath_MatrixChangeHandedness`
+(0x1403a23a0) negates [0][2], [1][2], [2][0], [2][1], [2][3], [3][2];
+`MATRIXT44_MatrixMultiply<float>` (0x1403aeea0) sums ((a₀b₀ + a₁b₁) +
+a₂b₂) + a₃b₃ into a temporary; `GPUMath_ColorMatrixSaturation`
+(0x1403a3600) weights 0x3e59b3d0, 0x3f371759, 0x3d93dd98 (sRGB:
+0x3e990abb, 0x3f162c13, 0x3dea747e), diagonal (1 − w)·s + w, the rest of
+the row (0 − w)·s + w.
+
 ## Not established
 
 * Which parameter is the uninitialised word at 0x974, and whether any

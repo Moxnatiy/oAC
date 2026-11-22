@@ -161,6 +161,40 @@ public:
     void disableLightShaft() { state_.b1b0 = false; }
     // +0x150, the vignetting on (CPostEffect::UpdateParameters).
     void setVignettingOn(bool on) { state_.b150 = on; }
+    // SetLightShaftEnable (0x14041ca60): on only with the param's light
+    // shaft (+0xf4); false when refused.
+    bool setLightShaftEnable(bool on) {
+        state_.b1b0 = on && p_.lightShaft;
+        return !(on && !p_.lightShaft);
+    }
+    // The fields CPostEffect's glare setters write directly
+    // (post_effect_setters.cpp names each setter's address).
+    void setGhostConcentricDistortion(float v) { state_.f198 = v; }
+    void setBloomFilterThreshold(float v) { state_.f310 = v; }
+    void setBloomGaussianRadiusScale(float v) { state_.f314 = v; }
+    void setBloomNumLevels(std::int32_t n) {
+        state_.bloomLevels2e8 = (0 < n && n <= p_.bloomLevels) ? n : p_.bloomLevels;
+    }
+    void setStarFilterThreshold(float v) { state_.f318 = v; }
+    bool setStarSoftness(float v) {
+        state_.softness31c = (0.0f < v && 0.0f < p_.starSoftness) ? v : p_.starSoftness;
+        return !(p_.starSoftness <= 0.0f);
+    }
+    void setStarLengthFovDependence(float v) { state_.f1a4 = v; }
+    void setAnamorphicLensFlareEnable(bool on) { state_.b16c = on; }
+    // SetResultBlur (0x140413850): 0 without the blur texture (+0x2d0,
+    // refused), the param's (+0xb4) for a negative value, else min(v, 1).
+    bool setResultBlur(float v) {
+        if (!blur_) {
+            state_.f32c = 0.0f;
+            return false;
+        }
+        if (v < 0.0f) state_.f32c = p_.resultBlur;
+        else state_.f32c = 1.0f <= v ? 1.0f : v;
+        return true;
+    }
+    float resultBlur() const { return state_.f32c; }
+    std::int32_t bloomNumLevels() const { return state_.bloomLevels2e8; }
     const Frame& frame() const { return frame_; }
     bool vignettingOn() const { return state_.b150; }
     bool lightShaft() const { return state_.b1b0; }

@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace oac::yebis {
 
@@ -162,6 +163,93 @@ std::uint32_t abgr8(const Colour& c) {
 
 std::uint32_t argb8(const Colour& c) {
     return colourByte(c.b) | colourByte(c.g) << 8 | colourByte(c.r) << 16 | colourByte(c.a) << 24;
+}
+
+// The inverse (0x1403cc630, scalar: 2 DIVSS, 16 MULSS, 8 SUBSS; the
+// magnitudes compared as float(fabs(double))). `p` permutes the columns;
+// step k picks, among p[k..3], the first column with the largest |a[k][p]|
+// (strict <), stops on a zero pivot, swaps, scales column c = p[k] by
+// 1/a[k][c] (a's rows ≥ k, every row of the identity it builds), then
+// eliminates each other column d with g = a[k][d]/a[k][c]: x − g·y. The
+// result's [r][i] is the built matrix's [r][p[i]].
+bool matrixInverse(Matrix44& out, const Matrix44& in) {
+    Matrix44 a = in;
+    Matrix44 inv{};
+    inv[0] = inv[5] = inv[10] = inv[15] = 1.0f;
+    int p[4] = {0, 1, 2, 3};
+    auto mag = [](float v) { return static_cast<float>(std::fabs(static_cast<double>(v))); };
+    for (int k = 0; k < 4; ++k) {
+        int best = k;
+        for (int j = k + 1; j < 4; ++j)
+            if (mag(a[static_cast<std::size_t>(4 * k + p[best])]) < mag(a[static_cast<std::size_t>(4 * k + p[j])]))
+                best = j;
+        if (a[static_cast<std::size_t>(4 * k + p[best])] == 0.0f) return false;
+        std::swap(p[k], p[best]);
+        const int c = p[k];
+        const float f = 1.0f / a[static_cast<std::size_t>(4 * k + c)];
+        for (int r = 0; r < 4; ++r) {
+            if (k < r + 1) a[static_cast<std::size_t>(4 * r + c)] = f * a[static_cast<std::size_t>(4 * r + c)];
+            inv[static_cast<std::size_t>(4 * r + c)] = f * inv[static_cast<std::size_t>(4 * r + c)];
+        }
+        for (int j = 0; j < 4; ++j) {
+            if (j == k) continue;
+            const int d = p[j];
+            const float g = a[static_cast<std::size_t>(4 * k + d)] / a[static_cast<std::size_t>(4 * k + c)];
+            for (int r = 0; r < 4; ++r) {
+                const std::size_t rd = static_cast<std::size_t>(4 * r + d), rc = static_cast<std::size_t>(4 * r + c);
+                if (k < r + 1) a[rd] = a[rd] - g * a[rc];
+                inv[rd] = inv[rd] - g * inv[rc];
+            }
+        }
+    }
+    for (int r = 0; r < 4; ++r)
+        for (int i = 0; i < 4; ++i)
+            out[static_cast<std::size_t>(4 * r + i)] = inv[static_cast<std::size_t>(4 * r + p[i])];
+    return true;
+}
+
+void matrixChangeHandedness(Matrix44& m) {
+    constexpr float kMinusOne = -1.0f; // 0xbf800000
+    for (std::size_t i : {2u, 6u, 8u, 9u, 11u, 14u}) m[i] = m[i] * kMinusOne;
+}
+
+Matrix44 matrixMultiply(const Matrix44& a, const Matrix44& b) {
+    Matrix44 o{};
+    for (std::size_t r = 0; r < 4; ++r)
+        for (std::size_t c = 0; c < 4; ++c) {
+            float s = b[c] * a[4 * r];
+            s = s + b[4 + c] * a[4 * r + 1];
+            s = s + b[8 + c] * a[4 * r + 2];
+            s = s + b[12 + c] * a[4 * r + 3];
+            o[4 * r + c] = s;
+        }
+    return o;
+}
+
+Matrix44 colorMatrixSaturation(float r, float g, float b, bool srgb) {
+    auto f = [](std::uint32_t bits) {
+        float v;
+        std::memcpy(&v, &bits, 4);
+        return v;
+    };
+    // The weights: 0x3e59b3d0, 0x3f371759, 0x3d93dd98; with srgb
+    // 0x3e990abb, 0x3f162c13, 0x3dea747e.
+    const float wr = srgb ? f(0x3e990abb) : f(0x3e59b3d0);
+    const float wg = srgb ? f(0x3f162c13) : f(0x3f371759);
+    const float wb = srgb ? f(0x3dea747e) : f(0x3d93dd98);
+    Matrix44 m{};
+    const float r0 = (0.0f - wr) * r + wr, g0 = (0.0f - wg) * g + wg, b0 = (0.0f - wb) * b + wb;
+    m[0] = (1.0f - wr) * r + wr;
+    m[1] = r0;
+    m[2] = r0;
+    m[4] = g0;
+    m[5] = (1.0f - wg) * g + wg;
+    m[6] = g0;
+    m[8] = b0;
+    m[9] = b0;
+    m[10] = (1.0f - wb) * b + wb;
+    m[15] = 1.0f;
+    return m;
 }
 
 } // namespace oac::yebis

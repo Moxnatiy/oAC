@@ -171,6 +171,12 @@ private:
     // The parameter defaults (0x1403bfaa0..0x1403c06a4) and the setters
     // they call (post_effect_params.cpp).
     void applyParameterDefaults();
+
+public:
+    // The parameter setters, by the IPfxBaseContext names Kunos calls
+    // (post_effect_params.cpp, post_effect_setters.cpp); each at the
+    // CPostEffect address its comment names. False where the original
+    // returns a failure.
     void setRenderScenePerspective(float nearZ, float farZ, float fov);
     void setRenderScenePreviousPerspective(float nearZ, float farZ, float fov);
     bool setRenderSceneParameters(float nearZ, float farZ, float fov, float frameTime, float timeScale);
@@ -184,6 +190,39 @@ private:
     bool setAlphaOutputParameters(std::int32_t mode, float value);
     bool setMultisampleMode(std::int32_t mode);
     void initializeMatrix(std::int32_t i);
+    bool setDepthFactorRangeFloatOptimizeEnable(bool on);
+    bool setApertureAiryDiscEnable(bool on);
+    bool setRenderSceneCameraMatrix(const float* m, bool rightHanded);
+    bool setRenderSceneViewMatrix(const float* m, bool rightHanded);
+    bool setAutoExposureEnable(std::int32_t view, bool on);
+    float getAutoExposureAdjusted(std::int32_t view) const;
+    bool setAutoExposureDelay(std::int32_t view, std::int32_t mode, float delay);
+    bool setAutoExposureRange(std::int32_t view, float lo, float hi);
+    bool setAutoExposureMeteringArea(std::int32_t view, float w, float h, float x, float y);
+    bool setAutoExposureMiddleGray(std::int32_t view, float gray, float b);
+    bool setTonemapViewportScale(float sx, float sy, float ox, float oy);
+    bool setHeatShimmerParticleEnable(bool on);
+    bool setDepthOfFieldEnable(bool on);
+    bool setLightShaftEnable(bool on);
+    bool setChromaticAberrationEnable(bool on, bool b);
+    bool setFeedbackEnable(bool on);
+    bool setGlareShape(std::int32_t shape);
+    bool setGlareGhostConcentricDistortion(float v);
+    bool setGlareBloomFilterThreshold(float v);
+    bool setGlareBloomGaussianRadiusScale(float v);
+    bool setGlareBloomLuminanceGamma(float v);
+    bool setGlareBloomNumLevels(std::int32_t n);
+    bool setGlareGenerationRangeScale(float v);
+    bool setGlareStarFilterThreshold(float v);
+    bool setGlareStarSoftness(float v);
+    bool setGlareStarLengthFovDependence(float v);
+    bool setGlareResultBlur(float v);
+    bool setGlareAnamorphicLensFlareEnable(bool on);
+    bool setLensDistortionEnable(bool on);
+    bool multiplyMatrixColorSaturation(std::int32_t matrix, float s);
+    const std::vector<AutoExposureParams>& autoExposure() const { return aeParams_; }
+
+private:
     // UpdateParameters (0x1403b9d70) and its parts (post_effect_update.cpp);
     // false on a path not ported (`notPorted()`).
     bool updateParameters();

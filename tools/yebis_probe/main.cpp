@@ -83,23 +83,67 @@ int main(int argc, char** argv) {
         if (pfx.notPorted().empty()) std::printf("Initialize failed\n");
         else std::printf("Initialize stops at what is not ported: %s\n", pfx.notPorted().c_str());
     } else {
-        // CPostEffect's bytes after Initialize against the original's
-        // (captures/yebis/pfx_after_init.hex: the oracle's `peek
-        // 0x14155d670 0 3032` after Initialize), pointers skipped.
-        std::ifstream hex("captures/yebis/pfx_after_init.hex");
-        std::string h;
-        if (hex >> h) {
+        // CPostEffect's bytes against the original's (the oracle's `peek
+        // 0x14155d670 0 3032`: captures/yebis/pfx_after_init.hex after
+        // Initialize, pfx_before_apply.hex after the case's setters),
+        // pointers skipped.
+        auto compare = [&](const char* file, const char* label) {
+            std::ifstream hex(file);
+            std::string h;
+            if (!(hex >> h)) return;
             std::vector<std::uint8_t> theirs;
             for (std::size_t i = 0; i + 1 < h.size(); i += 2)
                 theirs.push_back(static_cast<std::uint8_t>(std::stoul(h.substr(i, 2), nullptr, 16)));
             const auto d = pfx.image().diff(theirs);
-            std::printf("CPostEffect after Initialize: %zu words differ\n", d.size());
+            std::printf("CPostEffect %s: %zu words differ\n", label, d.size());
             for (std::size_t i = 0; i < d.size() && i < 400; ++i) std::printf("  %s\n", d[i].c_str());
-        }
-        // The frame (setPostProcessing): the sources.
+        };
+        compare("captures/yebis/pfx_after_init.hex", "after Initialize");
+        // The case's setters in its order (captures/yebis/image.script):
+        // initPostProcessing's three, then setPostProcessing's.
+        pfx.setDepthFactorRangeFloatOptimizeEnable(true);
+        pfx.setVignetteParameters(0.035f, 0.0f);
+        pfx.setApertureAiryDiscEnable(false);
+        pfx.setRenderSceneParameters(0.1f, 1000.0f, 0.97738438f, 0.016666668f, 1.0f);
+        float camera[16] = {};
+        camera[0] = camera[5] = camera[10] = camera[15] = 1.0f;
+        pfx.setRenderSceneCameraMatrix(camera, false);
+        pfx.setRenderSceneViewMatrix(camera, false);
+        pfx.setRenderScenePerspective(0.1f, 1000.0f, 0.97738438f);
+        pfx.setAutoExposureEnable(-1, true);
+        (void)pfx.getAutoExposureAdjusted(-1);
+        pfx.setAutoExposureDelay(-1, 0, 0.0f);
+        pfx.setAutoExposureRange(-1, 0.2f, 0.5f);
+        pfx.setAutoExposureMeteringArea(-1, 1.0f, 1.0f, 0.0f, 0.0f);
+        pfx.setAutoExposureMiddleGray(-1, 0.32f, false);
+        pfx.setTonemapParameters(0.28f, 1.2f, -1, 32.0f, -3.40282347e+38f);
+        pfx.setTonemapViewportScale(1.0f, 1.0f, 0.0f, 0.0f);
+        pfx.setHeatShimmerParticleEnable(false);
+        pfx.setDepthOfFieldEnable(false);
+        pfx.setLightShaftEnable(false);
+        pfx.setChromaticAberrationEnable(false, false);
+        pfx.setFeedbackEnable(false);
+        pfx.setGlareShape(11);
+        pfx.setGlareGhostConcentricDistortion(1.0f);
+        pfx.setGlareParameters(1.6f, 5.0f, 0, 1.0f);
+        pfx.setGlareBloomFilterThreshold(0.002f);
+        pfx.setGlareBloomGaussianRadiusScale(0.95f);
+        pfx.setGlareBloomLuminanceGamma(2.0f);
+        pfx.setGlareBloomNumLevels(0);
+        pfx.setGlareGenerationRangeScale(1.0f);
+        pfx.setGlareStarFilterThreshold(0.0002f);
+        pfx.setGlareStarSoftness(0.5f);
+        pfx.setGlareStarLengthFovDependence(0.0f);
+        pfx.setGlareResultBlur(1.0f);
+        pfx.setGlareAnamorphicLensFlareEnable(false);
+        pfx.setLensDistortionEnable(false);
+        pfx.initializeMatrix(1);
+        pfx.multiplyMatrixColorSaturation(1, 0.95f);
         if (!pfx.setEffectSource(sceneColorSRV, 1512, 982, 10)) std::printf("SetEffectSource failed\n");
         if (!pfx.setDepthFactorSource(0, sceneDepthSRV, 1512, 982, 41, 0, 1.0f, 0.0f))
             std::printf("SetDepthFactorSource failed\n");
+        if (!pfx.notPorted().empty()) std::printf("the setters stop at what is not ported: %s\n", pfx.notPorted().c_str());
+        compare("captures/yebis/pfx_before_apply.hex", "after the case's setters");
     }
     std::printf("shared pool:");
     for (const RenderTexture* t : pfx.textureUtil().pool->textures())

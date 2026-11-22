@@ -57,4 +57,21 @@ std::uint32_t abgr8(const Colour& c);
 // the high byte down.
 std::uint32_t argb8(const Colour& c);
 
+// MATRIXT44<float>: 16 floats, row-major (m[4·row + column]).
+using Matrix44 = std::array<float, 16>;
+
+// GPUMath_MatrixInverse<float> (0x1403cc630): Gauss–Jordan with the
+// columns pivoted by magnitude; false (and `out` untouched, as the
+// original leaves it) on a zero pivot.
+bool matrixInverse(Matrix44& out, const Matrix44& in);
+// GPUMath_MatrixChangeHandedness (0x1403a23a0): elements [0][2], [1][2],
+// [2][0], [2][1], [2][3], [3][2] times −1.
+void matrixChangeHandedness(Matrix44& m);
+// MATRIXT44_MatrixMultiply<float> (0x1403aeea0): a·b, each element
+// ((a₀b₀ + a₁b₁) + a₂b₂) + a₃b₃.
+Matrix44 matrixMultiply(const Matrix44& a, const Matrix44& b);
+// GPUMath_ColorMatrixSaturation (0x1403a3600): per channel weight w,
+// diagonal (1 − w)·s + w, off-diagonal (0 − w)·s + w.
+Matrix44 colorMatrixSaturation(float r, float g, float b, bool srgb);
+
 } // namespace oac::yebis

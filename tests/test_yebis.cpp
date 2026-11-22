@@ -4,11 +4,14 @@
 // holds the decoded rules.
 
 #include "check.h"
+
+#include <cmath>
 #include "yebis/d3d_recorder.h"
 #include "yebis/d3d_log.h"
 #include "yebis/depth_of_field.h"
 #include "yebis/gpu_device.h"
 #include "yebis/gpu_format.h"
+#include "yebis/gpu_math.h"
 #include "yebis/post_effect_init.h"
 #include "yebis/render_glare.h"
 #include "yebis/render_texture_array.h"
@@ -403,6 +406,28 @@ int main() {
               o.f32(0x1c0) == 0.0f);
         dof.setScatterIndirectBokehAberrationType(4, -1e-9f, 0.5f, 1.0f, 1.0f);
         CHECK(o.i32(0x284) == 4 && o.f32(0x288) == -1.1920929e-07f && o.f32(0x28c) == 0.5f);
+    }
+    // The matrices: an inverse times its matrix is the identity for a
+    // matrix that needs a column pivot; a zero pivot leaves `out`; the
+    // handedness change negates six elements (−0 from 0); saturation 1 is
+    // the identity.
+    {
+        const Matrix44 a = {0, 2, 0, 0, 1, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 1};
+        Matrix44 inv{};
+        CHECK(matrixInverse(inv, a));
+        const Matrix44 p = matrixMultiply(a, inv);
+        bool identity = true;
+        for (std::size_t i = 0; i < 16; ++i) identity &= p[i] == ((i % 5) == 0 ? 1.0f : 0.0f);
+        CHECK(identity);
+        Matrix44 untouched{};
+        untouched[3] = 7.0f;
+        CHECK(!matrixInverse(untouched, Matrix44{}) && untouched[3] == 7.0f);
+        Matrix44 id{};
+        id[0] = id[5] = id[10] = id[15] = 1.0f;
+        matrixChangeHandedness(id);
+        CHECK(std::signbit(id[2]) && std::signbit(id[14]) && !std::signbit(id[1]) && id[10] == 1.0f);
+        const Matrix44 s = colorMatrixSaturation(1.0f, 1.0f, 1.0f, false);
+        CHECK(s[0] == 1.0f && s[1] == 0.0f && s[5] == 1.0f && s[10] == 1.0f && s[15] == 1.0f);
     }
     return CHECK_RESULT();
 }

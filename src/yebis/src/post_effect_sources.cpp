@@ -27,6 +27,10 @@ bool PostEffect::registerDeviceTexture(d3d::ShaderResourceView* srv, std::uint32
     } else {
         rt = r->second.get();
     }
+    // The maps' sizes in the object (MSVC's std::map: head +0xb0 / +0xc0,
+    // size +0xb8 / +0xc8).
+    img_.u64(0xb8, deviceTextures_.size());
+    img_.u64(0xc8, deviceRenderTextures_.size());
     if (texture) *texture = tex;
     if (renderTexture) *renderTexture = rt;
     return true;
@@ -40,6 +44,7 @@ bool PostEffect::setEffectSource(d3d::ShaderResourceView* srv, std::uint32_t wid
     if (!rt && !registerDeviceTexture(srv, width, height, format, nullptr, &rt)) return false;
     effectSource_ = rt;
     effectSourceKind_ = kind;
+    img_.i32(0x60, kind);
     return true;
 }
 
@@ -108,6 +113,13 @@ bool PostEffect::setDepthFactorSource(std::int32_t source, RenderTexture* rt, GP
     depthFactor_.offset = offset;
     depthFactor_.inverseScale = 1.0f / scale;
     depthFactor_.negOffsetOverScale = -(offset / scale);
+    img_.u8(0x6c9, 1);
+    img_.i32(0x408, depthFactor_.source);
+    img_.i32(0x40c, depthFactor_.format);
+    img_.f32(0x410, depthFactor_.scale);
+    img_.f32(0x414, depthFactor_.offset);
+    img_.f32(0x418, depthFactor_.inverseScale);
+    img_.f32(0x41c, depthFactor_.negOffsetOverScale);
     return true;
 }
 

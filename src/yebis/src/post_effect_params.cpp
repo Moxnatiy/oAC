@@ -566,14 +566,7 @@ void PostEffect::applyParameterDefaults() {
     m.u8(0xa, 0); // SetRenderSceneHeightReverse_Gcm(true) (0x1403cad70)
     m.u8(0xb70, 0); // SetRenderSceneDepthReverse(false, true) (0x1403cac60): depth range 0..1
     // SetDepthFactorSource(AUTO, none, none, AUTO, 1, 0).
-    setDepthFactorSource(9, nullptr, nullptr, 5, 1.0f, 0.0f);
-    m.u8(0x6c9, depthFactor_.set6c9);
-    m.i32(0x408, depthFactor_.source);
-    m.i32(0x40c, depthFactor_.format);
-    m.f32(0x410, depthFactor_.scale);
-    m.f32(0x414, depthFactor_.offset);
-    m.f32(0x418, depthFactor_.inverseScale);
-    m.f32(0x41c, depthFactor_.negOffsetOverScale);
+    setDepthFactorSource(9, nullptr, nullptr, 5, 1.0f, 0.0f); // writes +0x6c9, +0x408..+0x41c
     m.u16(0xb84, 0);
     for (int i = 0; i < 6; ++i) initializeMatrix(i);
 }
