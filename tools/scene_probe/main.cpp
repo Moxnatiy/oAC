@@ -6,7 +6,10 @@
 // post-processing"). The camera looks at the model's bounding box from a
 // fixed direction: a viewing aid, not a camera of the original.
 //
-//   scene_probe <install root> <file.kn5> <out.bmp> [width height]
+//   scene_probe <install root> <file.kn5> <out.bmp> [width height] [--skin <folder>]... [--pre <kn5>]...
+//
+// <file.kn5> and each <folder> are relative to the install root, as the
+// original passes them (KN5IO::loadingFilename, addTextureFolder).
 
 #include "gfx/camera.h"
 #include "model/kn5.h"
@@ -20,8 +23,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <string>
 #include <vector>
 
 using namespace oac;
@@ -72,13 +77,22 @@ bool writeBmp(const char* path, const std::vector<std::uint8_t>& rgba, std::uint
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) {
-        std::fprintf(stderr, "usage: scene_probe <install root> <file.kn5> <out.bmp> [width height]\n");
+    std::vector<std::string> pos, skins, pre;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--skin") == 0 && i + 1 < argc)
+            skins.push_back(argv[++i]);
+        else if (std::strcmp(argv[i], "--pre") == 0 && i + 1 < argc)
+            pre.push_back(argv[++i]);
+        else
+            pos.push_back(argv[i]);
+    }
+    if (pos.size() < 3) {
+        std::fprintf(stderr, "usage: scene_probe <install root> <file.kn5> <out.bmp> [width height] [--skin <folder>]...\n");
         return 2;
     }
-    const std::uint32_t W = argc > 5 ? static_cast<std::uint32_t>(std::atoi(argv[4])) : 1024;
-    const std::uint32_t H = argc > 5 ? static_cast<std::uint32_t>(std::atoi(argv[5])) : 640;
-    std::ifstream in(argv[2], std::ios::binary);
+    const std::uint32_t W = pos.size() > 4 ? static_cast<std::uint32_t>(std::atoi(pos[3].c_str())) : 1024;
+    const std::uint32_t H = pos.size() > 4 ? static_cast<std::uint32_t>(std::atoi(pos[4].c_str())) : 640;
+    std::ifstream in(std::filesystem::path(pos[0]) / pos[1], std::ios::binary);
     const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     model::Kn5Result parsed = model::parseKn5(bytes);
     if (!parsed.file) {
@@ -106,8 +120,20 @@ int main(int argc, char** argv) {
         render::VideoSettings video;
         video.width = static_cast<int>(W);
         video.height = static_cast<int>(H);
-        render::GraphicsManager graphics(video, render::RendererFlags{}, argv[1]);
-        render::Kn5Scene scene = render::buildKn5Scene(*parsed.file, bytes, graphics, argv[2]);
+        render::GraphicsManager graphics(video, render::RendererFlags{}, pos[0]);
+        // The --pre files go through the same GraphicsManager first (their
+        // textures stay in its ResourceStore), then are dropped undrawn.
+        for (const std::string& p : pre) {
+            std::ifstream pin(std::filesystem::path(pos[0]) / p, std::ios::binary);
+            const std::vector<std::uint8_t> pb((std::istreambuf_iterator<char>(pin)), std::istreambuf_iterator<char>());
+            model::Kn5Result pp = model::parseKn5(pb);
+            if (!pp.file) {
+                std::fprintf(stderr, "kn5 %s: %s\n", p.c_str(), pp.error.c_str());
+                return 1;
+            }
+            render::Kn5Scene dropped = render::buildKn5Scene(*pp.file, pb, graphics, p, skins);
+        }
+        render::Kn5Scene scene = render::buildKn5Scene(*parsed.file, bytes, graphics, pos[1], skins);
         if (!scene.root) return 1;
         render::traverseWorldMatrices(*scene.root);
         core::vec3f lo, hi;
@@ -163,7 +189,7 @@ int main(int argc, char** argv) {
         SDL_ReleaseGPUTransferBuffer(dev, tb);
         std::printf("scene_probe: %zu materials, %zu textures, %d texture errors, %d skinned meshes skipped\n",
                     scene.materials.size(), scene.textures.size(), scene.textureErrors, scene.skinnedSkipped);
-        if (!writeBmp(argv[3], pixels, W, H)) return 1;
+        if (!writeBmp(pos[2].c_str(), pixels, W, H)) return 1;
     }
     kgl::kglShutdown();
     SDL_ReleaseGPUTexture(dev, target);

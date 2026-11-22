@@ -8,10 +8,42 @@ namespace oac::render {
 Kn5Scene::~Kn5Scene() {
     root.reset();
     materials.clear();
-    for (kgl::KGLTexture* t : textures) kgl::kglDestroyTexture(t);
 }
 
 namespace {
+
+// KN5IO::getSkinOverridenTexturePath (0x140214f90): the first folder whose
+// `folder + "/" + name` exists (Path::fileExists), with
+// "SKINNED TEXTURE %S FOUND, OVERRIDING"; else "".
+std::string skinOverride(const std::vector<std::string>& folders, const ResourceStore& store, const std::string& name) {
+    for (const std::string& f : folders) {
+        const std::string p = f + "/" + name;
+        if (store.fileExists(p)) {
+            std::printf("SKINNED TEXTURE %s FOUND, OVERRIDING\n", p.c_str());
+            return p;
+        }
+    }
+    return "";
+}
+
+// The second try both callers make when the first finds nothing: the name
+// after its last ':' (find_last_of(L"::")), else the whole name, through
+// Path::getFileName.
+std::string skinOverrideAfterColon(const std::vector<std::string>& folders, const ResourceStore& store,
+                                   const std::string& name) {
+    const std::size_t i = name.find_last_of(':');
+    const std::string sub = i == std::string::npos ? name : name.substr(i + 1);
+    return skinOverride(folders, store, pathGetFileName(sub));
+}
+
+// MaterialList::getTextureFromName (0x14022b6c0): the first texture whose
+// fileName equals `name`; else an empty Texture.
+Texture textureFromName(const std::vector<Texture>& textures, const std::string& name) {
+    for (const Texture& t : textures) {
+        if (t.fileName == name) return t;
+    }
+    return {};
+}
 
 struct Builder {
     const model::Kn5File& file;
@@ -79,20 +111,33 @@ void compileAll(Node& n) {
 } // namespace
 
 Kn5Scene buildKn5Scene(const model::Kn5File& file, std::span<const std::uint8_t> bytes, GraphicsManager& graphics,
-                       const std::string& fileName) {
+                       const std::string& fileName, const std::vector<std::string>& skinFolders) {
     Kn5Scene out;
+    ResourceStore& store = *graphics.resourceStore;
     std::printf("LOADING MODEL %s\n", fileName.c_str());
-    // loadTexture: an active texture's bytes through the resource store
-    // (ResourceStore::getTextureFromBuffer), by name.
-    std::map<std::string, kgl::KGLTexture*> byName;
+    // Both loadTexture and the mappings key a texture by
+    // Path::getPath(loadingFilename) + "::" + its name: the kn5's folder, so
+    // the files of one folder (a car's LODs) share their textures.
+    const std::string folder = pathGetPath(fileName);
+    // loadTexture (0x1402171a0), for each active texture.
     for (const model::Kn5Texture& t : file.textures) {
         if (t.active == 0) continue;
-        if (byName.count(t.name) != 0) continue;
-        if (t.dataOffset + static_cast<std::size_t>(t.size) > bytes.size()) continue;
-        kgl::KGLTexture* k = kgl::kglCreateTextureFromBuffer(bytes.data() + t.dataOffset, static_cast<unsigned>(t.size));
-        if (k == nullptr) continue;
-        out.textures.push_back(k);
-        byName[t.name] = k;
+        std::string over = skinOverride(skinFolders, store, pathGetFileName(t.name));
+        if (over.empty()) over = skinOverrideAfterColon(skinFolders, store, t.name);
+        const std::string key = folder + "::" + t.name;
+        Texture tex;
+        if (!over.empty()) {
+            // From the skin folder (LINEAR mips), its fileName replaced by
+            // the key; the embedded bytes skipped.
+            tex = store.getTexture(over, false);
+            tex.fileName = key;
+        } else if (store.hasTexture(key)) {
+            tex = store.getTextureFromBuffer(key, nullptr, 0);
+        } else {
+            if (t.dataOffset + static_cast<std::size_t>(t.size) > bytes.size()) continue; // the reader's own bound
+            tex = store.getTextureFromBuffer(key, bytes.data() + t.dataOffset, static_cast<std::size_t>(t.size));
+        }
+        out.textures.push_back(tex);
     }
     // loadMaterialsBinary.
     for (const model::Kn5Material& km : file.materials) {
@@ -118,16 +163,37 @@ Kn5Scene buildKn5Scene(const model::Kn5File& file, std::span<const std::uint8_t>
             if (p.name == "ksSpecularEXP" && v->fValue < 1.0f) v->fValue = 1.0f;
             v->set();
         }
+        // The mappings (loadMaterialsBinary, 0x140216240): a resource the
+        // shader does not have is skipped silently.
         for (const model::Kn5TextureMapping& tm : km.mappings) {
             const int idx = m->getResourceIndex(tm.name);
-            auto t = byName.find(tm.texture);
-            if (idx < 0 || t == byName.end()) {
+            if (idx < 0) continue;
+            MaterialResource& res = m->resources[static_cast<std::size_t>(idx)];
+            const std::string key = folder + "::" + tm.texture;
+            // The key is compared with L"NULL" first (never equal: it holds
+            // "::"); equal, nothing is looked up.
+            if (key != "NULL") {
+                std::string over = skinOverride(skinFolders, store, tm.texture);
+                if (over.empty()) over = skinOverrideAfterColon(skinFolders, store, tm.texture);
+                Texture tex;
+                if (over.empty()) {
+                    // This file's textures by fileName (the key), then the
+                    // store by the key (another file of the folder).
+                    tex = textureFromName(out.textures, key);
+                    if (tex.kid == nullptr) tex = store.getTexture(key, false);
+                } else {
+                    std::printf("Assign texture override for textureless kn5. RES: %s  FILENAME:%s\n", res.name.c_str(),
+                                over.c_str());
+                    tex = store.getTexture(over, false);
+                }
+                res.texture = tex.kid;
+                res.fileName = tex.fileName;
+            }
+            if (res.texture == nullptr) {
                 std::printf("ERROR [%s] couldn't set texture %s for mat: %s res:%s\n", fileName.c_str(), tm.texture.c_str(),
                             km.name.c_str(), tm.name.c_str());
                 ++out.textureErrors;
-                continue;
             }
-            m->resources[static_cast<std::size_t>(idx)].texture = t->second;
         }
         out.materials.push_back(std::move(m));
     }

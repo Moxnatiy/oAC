@@ -11,6 +11,7 @@
 #include "core/math.h"
 #include "kgl/kgl.h"
 #include "render/cbuffer.h"
+#include "render/resource_store.h"
 #include "render/shader_manager.h"
 
 #include <array>
@@ -171,6 +172,7 @@ public:
     VideoSettings videoSettings;                        // 0x10
     RendererFlags renderFlags;                          // 0x128
     bool suspendViewportUpdateOnSetRenderTarget = false; // 0x130: not used yet
+    std::unique_ptr<ResourceStore> resourceStore;       // 0x180
     RenderState state;                                  // 0x188
     GLRenderer* gl = nullptr;                           // 0x380
     std::vector<GLRenderer*> glRenderers;               // 0x3b0

@@ -71,23 +71,95 @@ int length, then `length` bytes, decoded with `ksDecodeUtf8` into a `wstring`.
      the vec3, `eFloat4` ← the vec4, `eMatrix`). A name the shader does not
      have is read and dropped. **`ksSpecularEXP` below 1.0 is set to 1.0**
      (float 1.0 at `__real@3f800000`);
-   * int texture-mapping count; each: string slot name
-     (`Material::getResourceIndex`), int (4 bytes, the slot), string texture
-     name. Names with `::` are split (path handling — the full rule is
-     not taken down yet: lines 1381–1600 of the decompilation).
+   * int texture-mapping count; each: string resource name
+     (`Material::getResourceIndex`), int (4 bytes, the slot; read, not
+     used), string texture name — resolved as in "Texture mappings" below.
 
 ### `loadTexture` (0x1402171a0)
 
 int `active`. **If 0, nothing else is read** (Content Manager's reader reads
-the name and size regardless). Else: string name, int size, then:
+the name and size regardless). Else: string name, int size, then
+(decompilation `ghidra_projects/decomp/kn5io.c`, `resstore.c`):
 
-* a skin override for that file name (`getSkinOverridenTexturePath`) exists →
-  the texture comes from the skin folder, the embedded bytes are skipped
-  (`seekg(size, cur)`);
-* the resource store already has a texture of that name → reuse it, skip the
-  bytes;
-* otherwise read the `size` bytes and create the texture from the buffer
-  (`ResourceStore::getTextureFromBuffer`).
+1. `over = getSkinOverridenTexturePath(Path::getFileName(name))`; if empty,
+   again with `Path::getFileName(name after its last ':')`
+   (`find_last_of(L"::")` — any colon; the whole name when there is none).
+2. **The key is `Path::getPath(loadingFilename) + L"::" + name`** — the
+   kn5's folder, not the name alone: every kn5 of one folder (a car and its
+   LODs) shares textures through the store, files of other folders never do.
+3. `over` non-empty → `ResourceStore::getTexture(over, false)` (from the
+   file: D3DX's default load info, LINEAR mips), **its `fileName` replaced
+   by the key**, pushed onto `materialList.textures`; the embedded bytes
+   skipped (`seekg(size, cur)`).
+4. else the store has the key (`hasTexture`) → `getTextureFromBuffer(key,
+   null, 0)` returns the stored one, pushed; bytes skipped.
+5. else the `size` bytes read and `getTextureFromBuffer(key, bytes, size)`
+   (TRIANGLE mips), pushed.
+
+### Texture mappings (in `loadMaterialsBinary`, 0x140216240)
+
+Per mapping, `res = getResourceIndex(resource name)`. **`-1` → nothing
+more, no message.** Else, with `key = Path::getPath(loadingFilename) +
+"::" + texture name`:
+
+* `key.compare(L"NULL") != 0` (always: the key holds "::") →
+  1. `over = getSkinOverridenTexturePath(texture name)` (the name itself
+     this time, not its file name); if empty, the same second try as
+     `loadTexture` (after the last ':', `getFileName`);
+  2. `over` empty → `MaterialList::getTextureFromName(key)` (0x14022b6c0:
+     the first of this file's textures whose `fileName` equals the key —
+     `std::_Find_if`, 0x14022b4c0); its `kid` null → `ResourceStore::
+     getTexture(key, false)` — the store by the key (a texture another kn5
+     of the folder loaded; the key is never a file);
+  3. `over` non-empty → `"Assign texture override for textureless kn5. RES:
+     %S  FILENAME:%S"` (resource name, `over`) and `getTexture(over,
+     false)` — printed for **every** mapping with an override, the textured
+     kn5 too (the original's log shows it for lotus_elise_sc.kn5).
+  The Texture's `kid` and `fileName` go into the resource (+0x8, +0x10).
+* still no `kid` → `"ERROR [%S] couldn't set texture %S for mat: %S
+  res:%S"`.
+
+### `ResourceStore` (acs.pdb 0x20; `GraphicsManager::resourceStore` +0x180)
+
+`store` (`map<wstring, Texture>`) 0x8, `graphics` 0x18; made with
+`operator new(0x20)` in `GraphicsManager`'s ctor (0x140201620) after
+`setShadowMapBias`. `Texture` (0x28): `kid` 0x0, `fileName` 0x8.
+
+| method | address | |
+|---|---|---|
+| `getTexture(path, noLoad)` | 0x1402000d0 | stored → it; else `Path::fileExists(path, false)` and `!noLoad` → `Texture(path)` (`kglCreateTextureFromFile`, `fileName = path`), stored under the path; else an empty Texture |
+| `getTextureFromBuffer(key, data, size)` | 0x140200250 | stored → it; else `Texture(data, size)` (`kglCreateTextureFromBuffer`) with `fileName = key`, stored |
+| `hasTexture(key)` | 0x1402003c0 | map lookup |
+
+`Texture`'s ctors: `()` 0x1400322f0; `(path)` 0x1401fddc0; `(RenderTarget*)`
+0x1401fde40 (`kglCreateTextureFromRT(kidColor)`); `(data, size)` 0x1401fde80;
+`(data, w, h, PixelFormat)` 0x1401fdec0 (`eRGBA8` → kgl format 1, `eRGBA32`
+→ 2, else 0, `kglCreateTextureFromBufferWithFormat`).
+
+### `getSkinOverridenTexturePath(name)` (0x140214f90), `addTextureFolder` (0x140214e90)
+
+For each folder of `skinOverridePath` (0x48, a `vector<wstring>`, in
+`addTextureFolder` order): `folder + L"/" + name`; the first that
+`Path::fileExists(…, false)` prints `"SKINNED TEXTURE %S FOUND,
+OVERRIDING"` and is returned; none → `L""`. Callers of `addTextureFolder`:
+`CarLodManager::loadLod` (`content/cars/<car>/skins/<CarAvatar::
+getCurrentSkin>`), `PitCrew::PitCrew`, `DriverModel::DriverModel`,
+`LollipopCrew::LollipopCrew`; the track's folder (`ADDED TRACK SKIN
+OVERRIDE: default` in log.txt) comes from `TrackAvatar::init3D`
+(`system/cfg/track_skins.ini`, not read yet).
+
+### `Path` (ksCommon)
+
+* `getPath(p)` (0x140231bc0): `p` up to its last `/` or `\` (without it);
+  **the whole string when there is none**.
+* `getFileName(p)` (0x140230910): after the last `/` or `\`; the whole
+  string when there is none.
+* `fileExists(p, noAcd)` (0x1402305e0): `getPlatformSpecificPath(p)`; unless
+  `noAcd`, `FolderEncrypter::fileExists(getPath(p) + L".acd",
+  getFileName(p))` true → true; else an `ifstream` opened for reading. No
+  texture folder of the install has an `.acd` beside it (only the cars'
+  `data.acd`: `find content -name '*.acd' ! -name data.acd` is empty), so
+  for textures only the file is checked.
 
 ### `loadBinaryV2` (0x140215aa0) — one node, then its children
 
@@ -646,7 +718,10 @@ Fields: `name` 0x0, `shader` 0x20, `doubleFace` 0x28, `wireFrame` 0x29,
   Material::getBufferFromSlot, Buffer not found! slot:%d" otherwise), a
   `ShaderVariable(name, buffer, offset, size)` on it (`shaderVars`) and a
   `MaterialVar` over that (`vars`); with `keep` the old vars' values copied
-  by name.
+  by name. Then the resources from the shader's (name, slot) list; with
+  `keep`, every old resource is visited and one with **the same name or
+  the same slot** gives its Texture (`kid`, `fileName`) — the last such
+  wins (0x14020b14b).
 * `apply(ctx)` (0x14020a6e0): blend mode, cull mode; **in the opaque pass
   only** the depth mode; `doubleFace` → cull none; each resource's texture
   at its slot (`GraphicsManager::setTexture`); the shader; every CBuffer
@@ -693,10 +768,8 @@ Fields: `name` 0x0, `shader` 0x20, `doubleFace` 0x28, `wireFrame` 0x29,
 * `MaterialVar::set` (0x14005d880) writes the value of the variable's
   type. KN5IO stores each property into the four value fields and calls
   it; a texture mapping's resource is found by name
-  (`getResourceIndex` 0x14020aa40, −1 when none) and its texture taken
-  from the resource store by name ("ERROR [%S] couldn't set texture %S for
-  mat: %S res:%S" otherwise). `Material::initShaderVars` builds the
-  resources from the shader's (name, slot) list.
+  (`getResourceIndex` 0x14020aa40, −1 when none) and its texture resolved
+  as in "Texture mappings" above.
 * `Shader::reflectVars` (0x14021a550) keeps only the program's own
   constant buffers (a system one by name is not pushed: 0x14021a62d) but
   makes a variable for every one, system buffers included; so
@@ -708,17 +781,26 @@ Fields: `name` 0x0, `shader` 0x20, `doubleFace` 0x28, `wireFrame` 0x29,
 ### The port (2026-11-22): `render/scene.h`, `render/scene_kn5.h`, `tools/scene_probe`
 
 `Material`, `MaterialVar`, `MaterialFilter`, `CameraMeshFilter`, `Node`,
-`Mesh`, `traverseWorldMatrices`, and the kn5 → scene build (textures from
-the file's own bytes, materials, nodes, meshes compiled). Not ported:
-`SkinnedMesh` (skipped and counted), skin overrides, the resource store's
-sharing, `BoundingFrustum::intersect` (it only drops what lies outside the
-view), `sphere::transform`'s radius. `scene_probe <install> <kn5> <out.bmp>`
-draws one kn5 (opaque pass, then transparent with depth no-write) from a
-fixed viewing direction: **lotus_elise_sc.kn5 draws whole with its own
-shaders and textures** — 52 materials, 64 textures, 2 skinned meshes
-skipped, 10 texture mappings unresolved (`leather*.dds`: from the skin
-folder, not ported), 3 DDS files kgl cannot decode yet. The picture is
-dark: the lighting buffer is still zero (stage 4).
+`Mesh`, `traverseWorldMatrices`, and the kn5 → scene build (materials,
+nodes, meshes compiled), with `ResourceStore` (`render/resource_store.h`)
+and the skin folders. Not ported: `SkinnedMesh` (skipped and counted),
+`BoundingFrustum::intersect` (it only drops what lies outside the view),
+`sphere::transform`'s radius. `scene_probe <install> <kn5> <out.bmp>
+[--skin <folder>]... [--pre <kn5>]...` draws one kn5 (opaque pass, then
+transparent with depth no-write) from a fixed viewing direction; `--pre`
+files go through the same GraphicsManager first (the store's sharing).
+**lotus_elise_sc.kn5 draws whole with its own shaders and textures** — 52
+materials, 67 textures, 2 skinned meshes skipped. The picture is dark: the
+lighting buffer is still zero (stage 4).
+
+Measured against `captures/scene_pp_off/log.txt` (2026-11-22): the
+`LOADING MODEL` / `SKINNED TEXTURE` / `Assign texture override` / `ERROR
+[…] couldn't set texture` lines of ours equal the original's line for line
+for lotus_elise_sc.kn5 then LOD_001.kn5 with `skins/solid_yellow` (the skin
+the original picked: `Skin Racing_Green_Stripe not available, selecting
+random skin`), and for magione.kn5 with `skins/default`. Before the store's
+key and the silent `-1` resource, ours printed 10 errors the original does
+not (`leather*.dds`) and LOD_001 alone 54.
 
 ### What is to read and port, by stage
 

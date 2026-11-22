@@ -54,9 +54,13 @@ core::mat44f inverse(const core::mat44f& m) {
 } // namespace
 
 GraphicsManager::GraphicsManager(const VideoSettings& video, const RendererFlags& flags, std::filesystem::path root)
-    : videoSettings(video), renderFlags(flags), shaderManager(this, std::move(root)) {
+    : videoSettings(video), renderFlags(flags), shaderManager(this, root) {
     initCBuffers();
     initSamplerStates();
+    // resourceStore = new ResourceStore(this) (operator new(0x20)), after
+    // setShadowMapBias in the ctor (0x140201620). Paths resolve against the
+    // install root.
+    resourceStore = std::make_unique<ResourceStore>(std::move(root));
     // gl = GLRenderer(this, 32 (0x20), true): the full-screen quad's
     // initFullScreenQuad (0x1401feb30) is not ported.
     gl = new GLRenderer(this, 32, false);

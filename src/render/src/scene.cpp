@@ -40,7 +40,7 @@ void Material::createCBuffers() {
 // For each shader variable: the material's buffer with the variable's
 // slot, a ShaderVariable(name, buffer, offset, size) on it and a
 // MaterialVar over that; with `keep`, the old values by name. Then the
-// resources from the shader's (name, slot), a kept texture by name.
+// resources from the shader's (name, slot), a kept texture by name or slot.
 void Material::initShaderVars(bool keep) {
     std::vector<std::unique_ptr<MaterialVar>> old = std::move(vars);
     vars.clear();
@@ -82,8 +82,14 @@ void Material::initShaderVars(bool keep) {
         m.slot = r.slot;
         m.name = r.name;
         if (keep) {
+            // Every old resource is visited; one with the same name or the
+            // same slot gives its Texture (kid and fileName), the last such
+            // wins (initShaderVars, 0x14020b14b: `name == || slot ==`).
             for (const auto& o : oldRes) {
-                if (o.name == r.name) m.texture = o.texture;
+                if (o.name == r.name || o.slot == r.slot) {
+                    m.texture = o.texture;
+                    m.fileName = o.fileName;
+                }
             }
         }
         resources.push_back(m);

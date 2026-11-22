@@ -200,8 +200,21 @@ int main() {
         CHECK(meshPtr->matrixWS.M41 == 0.0f && meshPtr->matrixWS.M42 == 0.0f); // untouched: needsMatrixWS 0, no children
 
         Material m("m", &gm);
-        m.resources.push_back({5, nullptr, "txDiffuse"});
+        m.resources.push_back({5, nullptr, "", "txDiffuse"});
         CHECK(m.getResourceIndex("txDiffuse") == 0 && m.getResourceIndex("txNormal") == -1);
+    }
+
+    // Path::getPath / getFileName (0x140231bc0, 0x140230910): the last '/'
+    // or '\\' splits; none, the whole string for both.
+    {
+        CHECK(pathGetPath("content/cars/x/x.kn5") == "content/cars/x");
+        CHECK(pathGetFileName("content/cars/x\\skins/a.dds") == "a.dds");
+        CHECK(pathGetPath("a.dds") == "a.dds" && pathGetFileName("a.dds") == "a.dds");
+        // ResourceStore::getTexture: a missing file gives an empty Texture
+        // and stores nothing.
+        ResourceStore store(std::filesystem::temp_directory_path());
+        const Texture t = store.getTexture("content/cars/x::missing.dds");
+        CHECK(t.kid == nullptr && t.fileName.empty() && store.size() == 0);
     }
 
     return CHECK_RESULT();

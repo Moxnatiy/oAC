@@ -40,6 +40,7 @@ struct MaterialVar {
 struct MaterialResource {
     int slot = 0;                       // 0x0
     kgl::KGLTexture* texture = nullptr; // 0x8 (Texture's kid)
+    std::string fileName;               // 0x10 (Texture's fileName)
     std::string name;                   // 0x30
 };
 

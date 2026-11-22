@@ -1,6 +1,6 @@
 # render: KunosSim's renderer over kgl (docs/functions/KunosSim.md) — the
 # constant buffers, the shaders, GraphicsManager, GLRenderer.
 add_library(oac_render STATIC src/cbuffer.cpp src/shader.cpp src/shader_manager.cpp src/graphics_manager.cpp src/gl_renderer.cpp
-  src/scene.cpp src/scene_kn5.cpp)
+  src/scene.cpp src/scene_kn5.cpp src/resource_store.cpp)
 target_include_directories(oac_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(oac_render PUBLIC oac_kgl oac_core oac_model oac_flags oac_fp)
