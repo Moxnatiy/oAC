@@ -78,6 +78,20 @@ inline vec3f transformPoint(const vec3f& p, const mat44f& m) {
             p.x * m.M13 + p.y * m.M23 + p.z * m.M33 + m.M43};
 }
 
+// transform(p, m, divideW) (acs.exe 0x1400243c0): x = ((y·M21 + x·M11) +
+// z·M31) + M41, y and z likewise (the same bits as transformPoint: the
+// first sum only swaps its operands); with divideW, each divided by w =
+// ((x·M14 + y·M24) + z·M34) + M44 (DIVSS).
+inline vec3f transform(const vec3f& p, const mat44f& m, bool divideW) {
+    vec3f r{p.y * m.M21 + p.x * m.M11 + p.z * m.M31 + m.M41, p.x * m.M12 + p.y * m.M22 + p.z * m.M32 + m.M42,
+            p.x * m.M13 + p.y * m.M23 + p.z * m.M33 + m.M43};
+    if (divideW) {
+        const float w = p.x * m.M14 + p.y * m.M24 + p.z * m.M34 + m.M44;
+        r = {r.x / w, r.y / w, r.z / w};
+    }
+    return r;
+}
+
 // v * M with w = 0.
 inline vec3f transformVector(const vec3f& v, const mat44f& m) {
     return {v.x * m.M11 + v.y * m.M21 + v.z * m.M31, v.x * m.M12 + v.y * m.M22 + v.z * m.M32,

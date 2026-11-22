@@ -63,19 +63,22 @@ void Shader::reflectVars() {
             cBuffers.push_back(std::make_unique<CBuffer>(static_cast<int>(d.slot), static_cast<int>(d.size)));
         }
     }
-    // 2. Every variable: its buffer by the buffer's name, else the
-    //    program's own buffer with the variable's slot (null when none); a
-    //    name already in `vars` is skipped.
+    // 2. Every variable **of a buffer that is not a system one** (the whole
+    //    block is under getCBuffer(cBufferName) == null in reflectVars,
+    //    0x14021a550):
+    //    the program's own buffer with the variable's slot (null when
+    //    none); a name already in `vars` is skipped. A system buffer's
+    //    variables get no ShaderVariable — so no material ever writes into
+    //    a system buffer, and initShaderVars never misses a buffer.
     const unsigned nVars = kgl::kglShaderGetVarsCount(kid);
     for (unsigned i = 0; i < nVars; ++i) {
         const kgl::ShaderVarDesc d = kgl::kglShaderGetVarDescAtIndex(kid, i);
-        CBuffer* cb = graphics->getCBuffer(d.cBufferName);
-        if (cb == nullptr) {
-            for (const auto& own : cBuffers) {
-                if (own->slot == static_cast<int>(d.cBufferSlot)) {
-                    cb = own.get();
-                    break;
-                }
+        if (graphics->getCBuffer(d.cBufferName) != nullptr) continue;
+        CBuffer* cb = nullptr;
+        for (const auto& own : cBuffers) {
+            if (own->slot == static_cast<int>(d.cBufferSlot)) {
+                cb = own.get();
+                break;
             }
         }
         if (getVar(d.name) != nullptr) continue;

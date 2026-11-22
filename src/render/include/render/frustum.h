@@ -19,9 +19,8 @@ public:
     // BoundingFrustum(m) (0x1402289c0): everything zeroed, then setMatrix.
     explicit BoundingFrustum(const core::mat44f& viewProj) { setMatrix(viewProj); }
     // setMatrix(m) (0x140229290): matViewProj = m; invViewProj =
-    // XMMatrixInverse(m) (0x14006c280 — not ported: only getCorners reads
-    // it, and getCorners is not ported); the six planes from m's columns,
-    // each normalised.
+    // XMMatrixInverse(m) (0x14006c280, core/xm_inverse.h); the six planes
+    // from m's columns, each normalised.
     void setMatrix(const core::mat44f& viewProj);
     // intersect(s) (0x140229220): false as soon as a plane's
     // ((cx·nx + cy·ny) + cz·nz) + d exceeds the radius.
@@ -29,7 +28,7 @@ public:
 
     core::mat44f matViewProj;  // 0x8
     plane4f planes[6];         // 0x48
-    core::mat44f invViewProj;  // 0xa8: not computed (XMMatrixInverse not ported)
+    core::mat44f invViewProj;  // 0xa8
 };
 
 // mat44f::getScale (0x1401f9b80): the length of each of the first three

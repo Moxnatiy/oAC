@@ -8,7 +8,11 @@ target_link_libraries(oac_crt PRIVATE oac_flags oac_fp oac_musl)
 add_library(oac_sse STATIC src/sse_approx.cpp)
 target_include_directories(oac_sse PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(oac_sse PRIVATE oac_flags oac_fp)
-target_link_libraries(oac_core INTERFACE oac_flags oac_fp oac_crt oac_musl oac_sse)
+# core/xm_inverse.h: DirectX::XMMatrixInverse as acs.exe has it.
+add_library(oac_xm STATIC src/xm_inverse.cpp)
+target_include_directories(oac_xm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(oac_xm PRIVATE oac_flags oac_fp)
+target_link_libraries(oac_core INTERFACE oac_flags oac_fp oac_crt oac_musl oac_sse oac_xm)
 # core/paths.h, core/log_tee.h: the user's folders, stdout into a log file.
 add_library(oac_os STATIC src/paths.cpp src/log_tee.cpp)
 target_include_directories(oac_os PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

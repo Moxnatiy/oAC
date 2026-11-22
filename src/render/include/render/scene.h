@@ -12,6 +12,7 @@
 #include "render/graphics_manager.h"
 #include "render/shader.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -24,6 +25,11 @@ enum RenderPassID { Opaque = 0, Transparent = 1, Shadowgen = 2 };
 // MaterialVar (acs.pdb, 0x90): the values by type and the variable on the
 // material's own constant buffer.
 struct MaterialVar {
+    // MaterialVar(var) (0x140209c60): the variable's name, every value 0
+    // (mValue too — not the identity), then set(): the zero of the
+    // variable's type written into its buffer.
+    explicit MaterialVar(ShaderVariable* v);
+
     std::string name;            // 0x0
     float fValue = 0.0f;         // 0x20
     core::vec2f fValue2;         // 0x24
@@ -34,6 +40,20 @@ struct MaterialVar {
     // MaterialVar::set (0x14005d880): the value of the variable's type into
     // its buffer.
     void set();
+    // setFloat(v) (0x14005d8d0): fValue = v, then set().
+    void setFloat(float v) {
+        fValue = v;
+        set();
+    }
+    // setFloat3(v) (0x1400e03c0): fValue3 = v, then set().
+    void setFloat3(const core::vec3f& v) {
+        fValue3 = v;
+        set();
+    }
+    // getFloat3 (0x1400ddff0).
+    core::vec3f getFloat3() const { return fValue3; }
+    // copyValues(other) (0x14020a850): all five values, then set().
+    void copyValues(const MaterialVar& o);
 };
 
 // MaterialResource (acs.pdb, 0x50): a shader resource's slot, its texture
@@ -52,6 +72,21 @@ class Material {
 public:
     // Material(name, graphics) (0x140209970).
     Material(std::string name, GraphicsManager* graphics);
+    // Material(const Material*) (0x140209a40): name, blend mode, doubleFace;
+    // the same shader by name (createCBuffers, initShaderVars(true)); the
+    // resources copied; each var's values copied (copyValues, by index); a
+    // new guid; depth mode, doubleFaceShadow.
+    explicit Material(const Material* other);
+    // setTexture(resource, texture) (0x14020b740): the first resource of
+    // that name gets the texture's kid and fileName; none → "ERROR:
+    // Material::setTexture CANT FIND Resource %S for shader %S".
+    void setTexture(const std::string& resource, const Texture& texture);
+    // setVar(name, v) (0x14020b870 vec3f, 0x14020b910 vec4f, 0x14020b9b0
+    // float): the var of that name (none: nothing) gets fValue3 / fValue4 /
+    // fValue, then set().
+    void setVar(const std::string& n, const core::vec3f& v);
+    void setVar(const std::string& n, const core::vec4f& v);
+    void setVar(const std::string& n, float v);
     // setShader(name) (0x14020b700): the shader by name; when it changed
     // and exists, createCBuffers and initShaderVars(false).
     void setShader(const std::string& shaderName);
@@ -85,6 +120,9 @@ private:
     void createCBuffers();
     // initShaderVars(keep) (0x14020ac30).
     void initShaderVars(bool keep);
+    // resetVars (0x14020b540): each var's name emptied and the list
+    // cleared (the original leaks the vars; ours frees them).
+    void resetVars();
 };
 
 class Renderable;
@@ -136,12 +174,49 @@ struct RenderContext {
 // Node (acs.pdb, 0xe0).
 class Node {
 public:
+    // Node(name) (0x14020db10): active, identity matrices, needsMatrixWS 1.
     explicit Node(std::string name) : name(std::move(name)) {}
+    // Node(const Node&) (0x14020d9c0): name, isActive, matrix, isWSIdentity,
+    // matrixWS, priority, needsMatrixWS — no children, no parent.
+    Node(const Node& o);
+    Node& operator=(const Node&) = delete;
     virtual ~Node() = default;
+    // addChild (0x14020dd80; vtable +8).
+    virtual void addChild(std::unique_ptr<Node> child);
+    // compile(ctx) (0x14020ddd0; vtable +0x10): each child's compile.
+    virtual void compile(GraphicsManager* graphics);
     // render(ctx) (0x14020e510; vtable +0x18).
     virtual void render(const RenderContext& ctx);
-    // addChild (0x14020dd80).
-    void addChild(std::unique_ptr<Node> child);
+    // removeChild(node) (0x14020e4a0; vtable +0x20): taken out of the list
+    // (order kept), its parent cleared; ours hands it back.
+    std::unique_ptr<Node> removeChild(Node* child);
+    // findChildrenByName(name, out) (0x14020df50; vtable +0x30): this node
+    // when its name equals, then each child's search.
+    virtual void findChildrenByName(const std::string& name, std::vector<Node*>& out);
+    // findChildrenByPrefix(prefix, out) (0x14020e050; vtable +0x38): this
+    // node when wcsstr(name, prefix) is the name's start (the first
+    // occurrence at 0), then each child's search.
+    virtual void findChildrenByPrefix(const std::string& prefix, std::vector<Node*>& out);
+    // getWorldMatrix (0x14020e190; vtable +0x40): matrix, times the
+    // parent's getWorldMatrix (XMMatrixMultiply(matrix, parent's)) — a walk
+    // up the tree, not matrixWS.
+    virtual core::mat44f getWorldMatrix() const;
+    // localToWorld(p) (0x14020e230): transform(p, getWorldMatrix(), false).
+    core::vec3f localToWorld(const core::vec3f& p) const;
+    // worldToLocal(p) (0x14020e730): p through XMMatrixInverse(world),
+    // ((y·i21 + x·i11) + z·i31) + i41 per component.
+    core::vec3f worldToLocal(const core::vec3f& p) const;
+    // worldToLocalNormal(n) (0x14020e8d0): the same without the
+    // translation.
+    core::vec3f worldToLocalNormal(const core::vec3f& n) const;
+    // visit(onVisit, onPostVisit) (0x14020e610): onVisit(this) true → each
+    // child's visit, then onPostVisit(this) when it is set.
+    void visit(const std::function<bool(Node*)>& onVisit, const std::function<void(Node*)>& onPostVisit);
+    // getActive (0x1400663c0), setActive (0x1400a44f0), getParent
+    // (0x14020e180).
+    bool getActive() const { return isActive; }
+    void setActive(bool a) { isActive = a; }
+    Node* getParent() const { return parent; }
     // findChildByName(name, recursive) (0x14020de40; vtable +0x28): each
     // child in order — its name equal → it; else, when `recursive`, the
     // child's own search — depth first, pre-order. Null when none.
@@ -158,11 +233,24 @@ public:
     bool isActive = true;                       // 0xd8
 };
 
+// Triangle (acs.pdb, 0x40: vtable, points 0x8, plane 0x2c).
+// Triangle(a, b, c) (0x14020ba60): e1 = a − b and e2 = a − c, each scaled
+// by 1/√((y² + x²) + z²) unless that root is 0 (UCOMISS/JZ); the normal
+// e2 × e1 = (e2.z·e1.y − e2.y·e1.z, e2.x·e1.z − e2.z·e1.x, e2.y·e1.x −
+// e2.x·e1.y), normalised the same way; d = −((n.x·a.x + n.y·a.y) + n.z·a.z).
+struct Triangle {
+    Triangle(const core::vec3f& a, const core::vec3f& b, const core::vec3f& c);
+    core::vec3f points[3];
+    plane4f plane;
+};
+
 // Renderable (acs.pdb, 0x108): what CameraMeshFilter reads of a mesh.
+// Renderable(name) (0x14021c260): castShadows and isVisible true, the rest
+// 0 (the sphere zeroed).
 class Renderable : public Node {
 public:
     explicit Renderable(std::string name) : Node(std::move(name)) {}
-    bool castShadows = false;      // 0xe0
+    bool castShadows = true;       // 0xe0
     bool isVisible = true;         // 0xe1
     bool isTransparent = false;    // 0xe2
     bool noCull = false;           // 0xe3
@@ -180,11 +268,17 @@ public:
     // drawn with its parent node's world matrix (Node::render sets it).
     explicit Mesh(std::string name) : Renderable(std::move(name)) { needsMatrixWS = false; }
     ~Mesh() override;
+    // addChild (0x140225ee0): "ERROR:  Mesh::addChild is not allowed" and
+    // ksGenerateCrash.
+    void addChild(std::unique_ptr<Node> child) override;
     // render(ctx) (0x1402261a0).
     void render(const RenderContext& ctx) override;
     // compile (0x140225f00): the vertex and index buffers, the bounding
     // sphere, the compiled counts.
-    void compile();
+    void compile(GraphicsManager* graphics) override;
+    // getTriangle(i) (0x140226120): Triangle(the positions of indices 3i,
+    // 3i+1, 3i+2).
+    Triangle getTriangle(int i) const;
 
     struct Vertex {
         float pos[3], normal[3], uv[2], tangent[3];
@@ -222,7 +316,7 @@ public:
     void render(const RenderContext& ctx) override;
     // compile(ctx) (0x14022c910): the buffers, the bounding sphere, the
     // bones buffer, the compiled counts — all only when there are indices.
-    void compile(GraphicsManager* graphics);
+    void compile(GraphicsManager* graphics) override;
     // addBone(node, offset) (0x14022c7a0): {node, offset, node's name}
     // appended.
     void addBone(Node* bone, const core::mat44f& offset);
@@ -248,6 +342,15 @@ private:
     void initBonesBuffer();
     // updateBonesBuffer(ctx) (0x14022ce90).
     void updateBonesBuffer();
+};
+
+// Model (acs.pdb, 0x100): a node with the file it was loaded from;
+// Model::load is render/scene_kn5.h's loadModel.
+class Model : public Node {
+public:
+    // Model(name) (0x140217c20).
+    explicit Model(std::string name) : Node(std::move(name)) {}
+    std::string fileName; // 0xe0
 };
 
 // WorldMatrixTraverser::traverse (0x14021abf0): for an active node that

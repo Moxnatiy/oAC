@@ -1,5 +1,6 @@
 #include "render/frustum.h"
 
+#include "core/xm_inverse.h"
 #include "render/graphics_manager.h"
 
 #include <cmath>
@@ -45,6 +46,7 @@ float rowLength(float a, float b, float c) {
 // Inside is n · p + d ≤ 0.
 void BoundingFrustum::setMatrix(const core::mat44f& m) {
     matViewProj = m;
+    invViewProj = core::xmMatrixInverse(m);
     planes[2] = {{-m.M14 - m.M11, -m.M24 - m.M21, -m.M34 - m.M31}, -m.M44 - m.M41};
     planes[3] = {{m.M11 - m.M14, m.M21 - m.M24, m.M31 - m.M34}, m.M41 - m.M44};
     planes[4] = {{m.M12 - m.M14, m.M22 - m.M24, m.M32 - m.M34}, m.M42 - m.M44};

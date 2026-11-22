@@ -8,17 +8,22 @@
 //   frustum_oracle cmp <dir>       every case's result against ours
 //
 // The functions (docs/functions/KunosSim.md "BoundingFrustum"):
-//   BoundingFrustum::setMatrix 0x140229290 — the frustum's bytes 0x8..0xa8
-//     (matViewProj, planes); invViewProj (XMMatrixInverse) is not ported
-//     and not compared;
+//   BoundingFrustum::setMatrix 0x140229290 — the frustum's bytes 0x8..0xe8
+//     (matViewProj, planes, invViewProj: XMMatrixInverse 0x14006c280);
 //   BoundingFrustum::intersect 0x140229220 — the bool in AL;
 //   sphere::transform 0x140218c00 — the returned sphere;
-//   mat44f::getScale 0x1401f9b80 — the returned vec3f.
+//   mat44f::getScale 0x1401f9b80 — the returned vec3f;
+//   Triangle::Triangle 0x14020ba60 — points and plane;
+//   transform(p, m, true) 0x1400243c0 — the returned vec3f;
+//   Node::worldToLocal 0x14020e730, worldToLocalNormal 0x14020e8d0 (and
+//     with them XMMatrixInverse) — the returned vec3f.
 // Inputs: perspective · rigid view matrices as Camera::renderCamera makes
 // them, and random matrices and spheres (a fixed-seed generator).
 
 #include "call_case.h"
+#include "core/xm_inverse.h"
 #include "render/frustum.h"
+#include "render/scene.h"
 
 #include <ode/ode.h>
 
@@ -40,6 +45,11 @@ constexpr std::uint32_t kIntersect = 0x229220;
 constexpr std::uint32_t kSphereTransform = 0x218c00;
 constexpr std::uint32_t kGetScale = 0x1f9b80;
 constexpr std::uint32_t kVtableFrustum = 0x4edee8; // ??_7BoundingFrustum@@6B@
+constexpr std::uint32_t kTriangle = 0x20ba60;      // Triangle::Triangle(a, b, c) (writes its own vtable)
+constexpr std::uint32_t kTransform = 0x243c0;      // transform(p, m, divideW)
+constexpr std::uint32_t kWorldToLocal = 0x20e730;  // Node::worldToLocal
+constexpr std::uint32_t kWorldToLocalNormal = 0x20e8d0;
+constexpr std::uint32_t kVtableNode = 0x4eb558;    // ??_7Node@@6B@
 
 std::vector<std::uint8_t> bytesOf(const void* p, std::size_t n) {
     std::vector<std::uint8_t> v(n);
@@ -173,6 +183,59 @@ int gen(const std::string& dir, int n) {
             q.after = {{}, bytesOf(&sc, 0xc)};
             all.push_back(std::move(q));
         }
+        // Triangle(a, b, c): points and plane (a tenth degenerate: b = a).
+        {
+            const core::vec3f a{g.u(-100, 100), g.u(-100, 100), g.u(-100, 100)};
+            const core::vec3f b = i % 10 == 0 ? a : core::vec3f{g.u(-100, 100), g.u(-100, 100), g.u(-100, 100)};
+            const core::vec3f c{g.u(-100, 100), g.u(-100, 100), g.u(-100, 100)};
+            Pending p;
+            p.name = "tri_" + std::to_string(i);
+            const int tb = p.c.addBlock(std::vector<std::uint8_t>(0x40, 0));
+            const int ab = p.c.addBlock(bytesOf(&a, 0xc)), bb = p.c.addBlock(bytesOf(&b, 0xc)),
+                      cb = p.c.addBlock(bytesOf(&c, 0xc));
+            p.c.setCall(kTriangle, 0, {{0, tb}, {0, ab}, {0, bb}, {0, cb}});
+            const render::Triangle t(a, b, c);
+            std::vector<std::uint8_t> img(0x40, 0);
+            std::memcpy(img.data() + 0x8, t.points, 0x24);
+            std::memcpy(img.data() + 0x2c, &t.plane, 0x10);
+            p.after = {img, {}, {}, {}};
+            all.push_back(std::move(p));
+        }
+        // transform(p, m, true): with the divide by w.
+        {
+            const core::mat44f m = i % 2 == 0 ? g.viewProj() : g.randomMatrix(10.0f);
+            const core::vec3f pt{g.u(-300, 300), g.u(-30, 30), g.u(-300, 300)};
+            Pending p;
+            p.name = "xfm_" + std::to_string(i);
+            const core::vec3f z{};
+            const int ob = p.c.addBlock(bytesOf(&z, 0xc));
+            const int pb = p.c.addBlock(bytesOf(&pt, 0xc));
+            const int mb = p.c.addBlock(bytesOf(&m, 0x40));
+            p.c.setCall(kTransform, 0, {{0, ob}, {0, pb}, {0, mb}, {2, 1}});
+            const core::vec3f r = core::transform(pt, m, true);
+            p.after = {bytesOf(&r, 0xc), {}, {}};
+            all.push_back(std::move(p));
+        }
+        // Node::worldToLocal / worldToLocalNormal on a parentless node
+        // (getWorldMatrix = its matrix: a rigid one or a random one).
+        for (int k = 0; k < 2; ++k) {
+            render::Node node("n");
+            node.matrix = i % 2 == 0 ? g.randomMatrix(3.0f) : core::xmMatrixInverse(g.viewProj());
+            const core::vec3f pt{g.u(-300, 300), g.u(-30, 30), g.u(-300, 300)};
+            Pending p;
+            p.name = std::string(k == 0 ? "w2l_" : "w2n_") + std::to_string(i);
+            std::vector<std::uint8_t> img(0xe0, 0);
+            std::memcpy(img.data() + 0x8, &node.matrix, 0x40);
+            const int nb = p.c.addBlock(img);
+            p.c.pointToVA(nb, 0, kVtableNode);
+            const core::vec3f z{};
+            const int ob = p.c.addBlock(bytesOf(&z, 0xc));
+            const int pb = p.c.addBlock(bytesOf(&pt, 0xc));
+            p.c.setCall(k == 0 ? kWorldToLocal : kWorldToLocalNormal, 0, {{0, nb}, {0, ob}, {0, pb}});
+            const core::vec3f r = k == 0 ? node.worldToLocal(pt) : node.worldToLocalNormal(pt);
+            p.after = {{}, bytesOf(&r, 0xc), {}};
+            all.push_back(std::move(p));
+        }
     }
     std::FILE* list = std::fopen((dir + "/list.txt").c_str(), "w");
     if (!list) return 1;
@@ -195,7 +258,7 @@ int gen(const std::string& dir, int n) {
     return 0;
 }
 
-// The words compared per kind: set_ the frustum block's 0x8..0xa8;
+// The words compared per kind: set_ the frustum block's 0x8..0xe8;
 // int_ the result's low byte (AL); sph_ the returned sphere; scl_ the
 // returned vec3f.
 int cmp(const std::string& dir) {
@@ -227,9 +290,12 @@ int cmp(const std::string& dir) {
                 }
             }
         };
-        if (name.rfind("set_", 0) == 0) range(0, 0x8 / 4, 0xa8 / 4);
+        if (name.rfind("set_", 0) == 0) range(0, 0x8 / 4, 0xe8 / 4);
         else if (name.rfind("sph_", 0) == 0) range(1, 0, 4);
         else if (name.rfind("scl_", 0) == 0) range(1, 0, 3);
+        else if (name.rfind("tri_", 0) == 0) range(0, 0x8 / 4, 0x3c / 4);
+        else if (name.rfind("xfm_", 0) == 0) range(0, 0, 3);
+        else if (name.rfind("w2l_", 0) == 0 || name.rfind("w2n_", 0) == 0) range(1, 0, 3);
         else if (name.rfind("int_", 0) == 0) {
             const std::uint32_t a = word(ours, ours.arrays.size() - 1, 1) & 0xff;
             const std::uint32_t b = word(theirs, theirs.arrays.size() - 1, 1) & 0xff;

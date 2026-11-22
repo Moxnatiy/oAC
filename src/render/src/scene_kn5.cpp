@@ -159,12 +159,6 @@ struct Builder {
     }
 };
 
-void compileAll(Node& n, GraphicsManager& graphics) {
-    if (auto* m = dynamic_cast<Mesh*>(&n)) m->compile();
-    if (auto* s = dynamic_cast<SkinnedMesh*>(&n)) s->compile(&graphics);
-    for (auto& c : n.nodes) compileAll(*c, graphics);
-}
-
 } // namespace
 
 Kn5Scene buildKn5Scene(const model::Kn5File& file, std::span<const std::uint8_t> bytes, GraphicsManager& graphics,
@@ -260,12 +254,21 @@ Kn5Scene buildKn5Scene(const model::Kn5File& file, std::span<const std::uint8_t>
     Builder b{file, graphics, out, file.version, loadRoot, {}};
     b.node(file.root, loadRoot);
     b.solveBones();
-    if (!loadRoot.nodes.empty()) out.root = std::move(loadRoot.nodes.front());
-    if (out.root) {
-        out.root->parent = nullptr;
-        compileAll(*out.root, graphics);
-    }
+    if (!loadRoot.nodes.empty()) out.root = loadRoot.removeChild(loadRoot.nodes.front().get());
+    // Compiling is the caller's in the original (KN5IO::load does not);
+    // done here so a scene comes out drawable: Node::compile down the tree.
+    if (out.root) out.root->compile(&graphics);
     return out;
+}
+
+void loadModel(Model& model, const model::Kn5File& file, std::span<const std::uint8_t> bytes, GraphicsManager& graphics,
+               const std::string& fileName, std::vector<std::string> skinFolders) {
+    model.fileName = fileName;
+    // importer->addTextureFolder(Path::getPath(file) + L"/texture") before
+    // importer->load(file).
+    skinFolders.push_back(pathGetPath(fileName) + "/texture");
+    Kn5Scene scene = buildKn5Scene(file, bytes, graphics, fileName, skinFolders);
+    if (scene.root) model.addChild(std::move(scene.root));
 }
 
 } // namespace oac::render

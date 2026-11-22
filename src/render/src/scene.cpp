@@ -1,7 +1,10 @@
 #include "render/scene.h"
 
+#include "core/xm_inverse.h"
+
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 namespace oac::render {
 
@@ -19,9 +22,70 @@ void MaterialVar::set() {
     }
 }
 
+MaterialVar::MaterialVar(ShaderVariable* v) : name(v->name), var(v) {
+    mValue.M11 = mValue.M22 = mValue.M33 = mValue.M44 = 0.0f;
+    set();
+}
+
+void MaterialVar::copyValues(const MaterialVar& o) {
+    fValue = o.fValue;
+    fValue4 = o.fValue4;
+    fValue2 = o.fValue2;
+    fValue3 = o.fValue3;
+    mValue = o.mValue;
+    set();
+}
+
 Material::Material(std::string n, GraphicsManager* g) : name(std::move(n)), graphics(g) {
     guid = guidCount++;
 }
+
+Material::Material(const Material* o) : name(o->name), graphics(o->graphics) {
+    blendMode = o->blendMode;
+    doubleFace = o->doubleFace;
+    Shader* s = o->shader != nullptr ? graphics->getShader(o->shader->name) : nullptr;
+    if (s != shader) {
+        shader = s;
+        if (shader != nullptr) {
+            createCBuffers();
+            initShaderVars(true);
+        }
+    }
+    resources = o->resources;
+    for (std::size_t i = 0; i < vars.size(); ++i) vars[i]->copyValues(*o->vars[i]);
+    guid = guidCount++;
+    depthMode = o->depthMode;
+    doubleFaceShadow = o->doubleFaceShadow;
+}
+
+void Material::setTexture(const std::string& resource, const Texture& texture) {
+    for (MaterialResource& r : resources) {
+        if (r.name == resource) {
+            r.texture = texture.kid;
+            r.fileName = texture.fileName;
+            return;
+        }
+    }
+    std::printf("ERROR: Material::setTexture CANT FIND Resource %s for shader %s\n", resource.c_str(),
+                shader != nullptr ? shader->name.c_str() : "");
+}
+
+void Material::setVar(const std::string& n, const core::vec3f& v) {
+    if (MaterialVar* m = getVar(n)) m->setFloat3(v);
+}
+
+void Material::setVar(const std::string& n, const core::vec4f& v) {
+    if (MaterialVar* m = getVar(n)) {
+        m->fValue4 = v;
+        m->set();
+    }
+}
+
+void Material::setVar(const std::string& n, float v) {
+    if (MaterialVar* m = getVar(n)) m->setFloat(v);
+}
+
+void Material::resetVars() { vars.clear(); }
 
 void Material::setShader(const std::string& shaderName) {
     Shader* s = graphics->getShader(shaderName);
@@ -58,19 +122,13 @@ void Material::initShaderVars(bool keep) {
             buffer = sv->buffer;
         }
         shaderVars.push_back(std::make_unique<ShaderVariable>(sv->name, buffer, sv->offset, sv->size));
-        auto mv = std::make_unique<MaterialVar>();
-        mv->name = sv->name;
-        mv->var = shaderVars.back().get();
+        auto mv = std::make_unique<MaterialVar>(shaderVars.back().get());
+        // Every old var of the same name: copyValues (which writes the
+        // buffer) — no break, the last wins (initShaderVars' loop over the
+        // old vars, 0x14020ac30).
         if (keep) {
             for (const auto& o : old) {
-                if (o->name == mv->name) {
-                    mv->fValue = o->fValue;
-                    mv->fValue2 = o->fValue2;
-                    mv->fValue3 = o->fValue3;
-                    mv->fValue4 = o->fValue4;
-                    mv->mValue = o->mValue;
-                    break;
-                }
+                if (o->name == mv->name) mv->copyValues(*o);
             }
         }
         vars.push_back(std::move(mv));
@@ -185,6 +243,97 @@ void Node::render(const RenderContext& ctx) {
     for (auto& c : nodes) {
         if (c->isActive) c->render(ctx);
     }
+}
+
+Node::Node(const Node& o)
+    : matrix(o.matrix), matrixWS(o.matrixWS), isWSIdentity(o.isWSIdentity), priority(o.priority),
+      needsMatrixWS(o.needsMatrixWS), name(o.name), isActive(o.isActive) {}
+
+void Node::compile(GraphicsManager* graphics) {
+    for (auto& c : nodes) c->compile(graphics);
+}
+
+std::unique_ptr<Node> Node::removeChild(Node* child) {
+    for (auto it = nodes.begin(); it != nodes.end(); ++it) {
+        if (it->get() == child) {
+            std::unique_ptr<Node> out = std::move(*it);
+            nodes.erase(it);
+            out->parent = nullptr;
+            return out;
+        }
+    }
+    return nullptr;
+}
+
+void Node::findChildrenByName(const std::string& n, std::vector<Node*>& out) {
+    if (name == n) out.push_back(this);
+    for (auto& c : nodes) c->findChildrenByName(n, out);
+}
+
+void Node::findChildrenByPrefix(const std::string& prefix, std::vector<Node*>& out) {
+    if (name.find(prefix) == 0) out.push_back(this);
+    for (auto& c : nodes) c->findChildrenByPrefix(prefix, out);
+}
+
+core::mat44f Node::getWorldMatrix() const {
+    if (parent == nullptr) return matrix;
+    return core::mulXM(matrix, parent->getWorldMatrix()); // CALL 0x140056cf0 at 0x14020e206
+}
+
+core::vec3f Node::localToWorld(const core::vec3f& p) const { return core::transformPoint(p, getWorldMatrix()); }
+
+core::vec3f Node::worldToLocal(const core::vec3f& p) const {
+    const core::mat44f i = core::xmMatrixInverse(getWorldMatrix());
+    return {p.y * i.M21 + p.x * i.M11 + p.z * i.M31 + i.M41, p.y * i.M22 + p.x * i.M12 + p.z * i.M32 + i.M42,
+            p.y * i.M23 + p.x * i.M13 + p.z * i.M33 + i.M43};
+}
+
+core::vec3f Node::worldToLocalNormal(const core::vec3f& n) const {
+    const core::mat44f i = core::xmMatrixInverse(getWorldMatrix());
+    return {n.y * i.M21 + n.x * i.M11 + n.z * i.M31, n.y * i.M22 + n.x * i.M12 + n.z * i.M32,
+            n.y * i.M23 + n.x * i.M13 + n.z * i.M33};
+}
+
+void Node::visit(const std::function<bool(Node*)>& onVisit, const std::function<void(Node*)>& onPostVisit) {
+    if (!onVisit(this)) return;
+    for (auto& c : nodes) c->visit(onVisit, onPostVisit);
+    if (onPostVisit) onPostVisit(this);
+}
+
+namespace {
+
+// 1/√((y² + x²) + z²) scaling unless the root is 0 or a NaN (UCOMISS/JZ).
+void normaliseTri(core::vec3f& v) {
+    const float l = std::sqrt(v.y * v.y + v.x * v.x + v.z * v.z);
+    if (!(l < 0.0f) && !(l > 0.0f)) return;
+    const float inv = 1.0f / l;
+    v = {v.x * inv, v.y * inv, v.z * inv};
+}
+
+} // namespace
+
+Triangle::Triangle(const core::vec3f& a, const core::vec3f& b, const core::vec3f& c) : points{a, b, c} {
+    core::vec3f e1{a.x - b.x, a.y - b.y, a.z - b.z};
+    core::vec3f e2{a.x - c.x, a.y - c.y, a.z - c.z};
+    normaliseTri(e1);
+    normaliseTri(e2);
+    core::vec3f n{e2.z * e1.y - e2.y * e1.z, e2.x * e1.z - e2.z * e1.x, e2.y * e1.x - e2.x * e1.y};
+    normaliseTri(n);
+    plane.normal = n;
+    plane.d = -(n.x * a.x + n.y * a.y + n.z * a.z);
+}
+
+Triangle Mesh::getTriangle(int i) const {
+    auto p = [&](int k) {
+        const Vertex& v = vertices[indices[static_cast<std::size_t>(i * 3 + k)]];
+        return core::vec3f{v.pos[0], v.pos[1], v.pos[2]};
+    };
+    return Triangle(p(0), p(1), p(2));
+}
+
+void Mesh::addChild(std::unique_ptr<Node>) {
+    std::printf("ERROR:  Mesh::addChild is not allowed\n");
+    std::abort(); // ksGenerateCrash
 }
 
 Node* Node::findChildByName(const std::string& n, bool recursive) {
@@ -308,7 +457,7 @@ void Mesh::render(const RenderContext& ctx) {
     kgl::kglDrawIndexed(compiledIndicesCount, 0, 0);
 }
 
-void Mesh::compile() {
+void Mesh::compile(GraphicsManager*) {
     if (ib != nullptr || vb != nullptr) {
         std::printf("WARNING: Mesh %s is already compiled, recompiling\n", name.c_str());
         boundingSphere.radius = 0.0f;

@@ -430,10 +430,13 @@ own), `options` 0x70 (nothing read fills it), `isAlphaTested` 0x88, `ilType`
   (filename)`, `guid = ++guidCount`, `reflectVars`.
 * **`reflectVars`** 0x14021a550: (1) each constant buffer the program
   declares: `GraphicsManager::getCBuffer(name)`; when null, a new
-  `CBuffer(slot, size)` into `cBuffers`. (2) each variable: its buffer by the
-  buffer's name, else the own buffer whose slot is the variable's (else
-  null); a name already in `vars` is skipped; else `new ShaderVariable(name,
-  buffer, offset, size)`. (3) each texture: `ShaderResource(name, slot)`.
+  `CBuffer(slot, size)` into `cBuffers`. (2) each variable **whose buffer is
+  not a system one** (`getCBuffer(cBufferName)` null — the whole block is
+  under that test; corrected 2026-11-22, the first reading had every
+  variable): the own buffer whose slot is the variable's (else null); a
+  name already in `vars` is skipped; else `new ShaderVariable(name, buffer,
+  offset, size)`. A system buffer's variables get none. (3) each texture:
+  `ShaderResource(name, slot)`.
 * `apply` 0x14021a3b0: `kglSetShader(kid)`. `getVar(name)` 0x14021a3c0: the
   first with that name, else null.
 * `~Shader` 0x140219ef0: the own CBuffers deleted, `kglDestroyShader(kid)`.
@@ -774,13 +777,80 @@ Fields: `name` 0x0, `shader` 0x20, `doubleFace` 0x28, `wireFrame` 0x29,
   it; a texture mapping's resource is found by name
   (`getResourceIndex` 0x14020aa40, −1 when none) and its texture resolved
   as in "Texture mappings" above.
-* `Shader::reflectVars` (0x14021a550) keeps only the program's own
-  constant buffers (a system one by name is not pushed: 0x14021a62d) but
-  makes a variable for every one, system buffers included; so
-  `initShaderVars` should print "Buffer not found" for every system
-  variable — **the original's log.txt has none** (captures/scene_pp_off,
-  52 models loaded). Why is not established; ours prints them and falls
-  back to the variable's own buffer, as the code read does.
+* **"Buffer not found" — solved (2026-11-22).** The original's log.txt
+  never prints `Material::getBufferFromSlot, Buffer not found!`
+  (captures/scene_pp_off, 52 models). The first reading of
+  `Shader::reflectVars` had a variable for every constant buffer, system
+  ones included, so ours printed it for every system variable and fell
+  back to writing into the system buffer. The binary makes **no variable
+  for a system buffer** (above); with that, ours prints none either
+  (lotus_elise_sc, magione), and no material writes into a system buffer.
+  It mattered once `MaterialVar`'s ctor wrote its zero (next item): the
+  fallback zeroed the camera/lighting buffers and the car drew black.
+* `MaterialVar(var)` 0x140209c60: the variable's name; every value 0,
+  **`mValue` too** (not the identity); then `ShaderVariable::set` of the
+  type's value — the zero is written into the material's buffer. `set`
+  0x14005d880, `setFloat` 0x14005d8d0, `setFloat3` 0x1400e03c0 (assign,
+  then `set`), `getFloat3` 0x1400ddff0, `copyValues` 0x14020a850 (all five
+  values, then `set`). In `initShaderVars(keep)` **every** old var of the
+  same name is `copyValues`d — no break, the last wins.
+* `Material(const Material*)` 0x140209a40: name, blend mode, doubleFace;
+  `getShader(other's shader name)` — when it differs, `createCBuffers`,
+  `initShaderVars(true)`; resources copied; `vars[i].copyValues(other's
+  vars[i])` by index; `guid = guidCount++`; depth mode,
+  doubleFaceShadow. `setTexture(resource, Texture)` 0x14020b740: the first
+  resource of that name gets kid and fileName, none → "ERROR:
+  Material::setTexture CANT FIND Resource %S for shader %S". `setVar`
+  0x14020b870 (vec3f → fValue3), 0x14020b910 (vec4f → fValue4),
+  0x14020b9b0 (float → fValue), each then `set`; no var: nothing.
+  `resetVars` 0x14020b540: each var's name emptied, the list cleared (the
+  vars leak).
+* `Node(name)` 0x14020db10: active, identity `matrix` and `matrixWS`,
+  `isWSIdentity` 0, `priority` 0, `needsMatrixWS` 1. `Node(const Node&)`
+  0x14020d9c0: name, isActive, matrix, isWSIdentity, matrixWS, priority,
+  needsMatrixWS — no children, no parent. `compile` 0x14020ddd0: each
+  child's (vtable +0x10). `removeChild` 0x14020e4a0: erased (order kept),
+  parent null. `findChildrenByName` 0x14020df50: this when the name equals,
+  then every child's. `findChildrenByPrefix` 0x14020e050: this when
+  `wcsstr(name, prefix) == name`, then every child's. `getWorldMatrix`
+  0x14020e190: `matrix`, with a parent `XMMatrixMultiply(matrix,
+  parent->getWorldMatrix())` — walks up, does not read `matrixWS`.
+  `localToWorld` 0x14020e230: `transform(p, getWorldMatrix(), false)`.
+  `worldToLocal` 0x14020e730 / `worldToLocalNormal` 0x14020e8d0: `i =
+  XMMatrixInverse(world)`, `((y·i2k + x·i1k) + z·i3k) (+ i4k)`. `visit`
+  0x14020e610: `onVisit(this)` true → each child's visit, then
+  `onPostVisit(this)` when set. `getActive` 0x1400663c0, `setActive`
+  0x1400a44f0, `getParent` 0x14020e180.
+* `transform(p, m, divideW)` 0x1400243c0: `x = ((y·M21 + x·M11) + z·M31) +
+  M41`, `y`, `z` likewise; with `divideW` each `/ w`, `w = ((x·M14 + y·M24)
+  + z·M34) + M44`.
+* `XMMatrixInverse` 0x14006c280: DirectXMath's SSE path, 105 packed
+  instructions, `1/det` by DIVPS (g_XMOne 0x141417640) — ported as a
+  lane-by-lane model of each instruction (`core/xm_inverse.h`).
+* `Renderable(name)` 0x14021c260: **`castShadows` true**, `isVisible`
+  true, the rest 0. `Mesh(const Mesh&)` 0x140225ab0: Renderable's copy,
+  flags, material, isRenderable, vertices, indices; no buffers.
+  `Mesh::addChild` 0x140225ee0: "ERROR:  Mesh::addChild is not allowed" and
+  `ksGenerateCrash`. `Mesh::getTriangle(i)` 0x140226120: `Triangle(the
+  positions of indices 3i, 3i+1, 3i+2)`.
+* `Triangle(a, b, c)` 0x14020ba60 (0x40: vtable, points 0x8, plane 0x2c):
+  `e1 = a − b`, `e2 = a − c`, each times `1/√((y² + x²) + z²)` unless the
+  root is 0 (UCOMISS/JZ); normal `e2 × e1 = (e2.z·e1.y − e2.y·e1.z,
+  e2.x·e1.z − e2.z·e1.x, e2.y·e1.x − e2.x·e1.y)` normalised alike; `d =
+  −((n.x·a.x + n.y·a.y) + n.z·a.z)`.
+* `Model(name)` 0x140217c20; `Model::load(file, graphics, importer)`
+  0x140217d30: `fileName = file`; `importer->addTextureFolder(
+  Path::getPath(file) + L"/texture")` (vtable +0) **before**
+  `importer->load(file)` (vtable +8), whose node (when not null) is added
+  as the model's child. Callers: `TrackAvatar::init3D`, `PitStop::PitStop`
+  — cars (`CarLodManager::loadLod`), the driver and the crews call
+  `KN5IO::load` directly, without the `/texture` folder.
+
+**Measured** (2026-11-22, `tools/frustum_oracle`, op 9, 500 cases each):
+`Triangle` (a tenth degenerate), `transform(p, m, true)`,
+`Node::worldToLocal` and `worldToLocalNormal` (random and camera
+matrices, so `XMMatrixInverse` too), and `setMatrix`'s `invViewProj` —
+with the frustum's cases, **4000 of 4000 identical**.
 
 ### `BoundingFrustum` (acs.pdb 0xe8), `sphere::transform`, and `isVisible` whole — read 2026-11-22
 
@@ -790,8 +860,8 @@ Layout: vtable; `matViewProj` 0x8; `planes` (`plane4f[6]`: normal vec3, d)
 
 * `BoundingFrustum(m)` 0x1402289c0: all zeroed, `setMatrix(m)`.
 * `setMatrix(m)` 0x140229290: `matViewProj = m`; `invViewProj =
-  XMMatrixInverse(m)` (0x14006c280 — **not ported**: only `getCorners`
-  0x140228ac0 reads it, the shadows' business); the planes from m's
+  XMMatrixInverse(m)` (0x14006c280, `core/xm_inverse.h`; `getCorners`
+  0x140228ac0 reads it — the shadows' business); the planes from m's
   columns, "−a" a sign flip (XORPS with 0x1414197a0) then SUBSS:
   0 `(−M13, −M23, −M33, −M43)`; 1 `M·3 − M·4`; 2 `−M·4 − M·1`; 3 `M·1 −
   M·4`; 4 `M·2 − M·4`; 5 `−M·4 − M·2`. Each normalised: `l = (x² + y²) +
@@ -827,7 +897,8 @@ Layout: vtable; `matViewProj` 0x8; `planes` (`plane4f[6]`: normal vec3, d)
 
 **Measured** (2026-11-22, `tools/frustum_oracle`, acs.exe's own functions
 through `ode_oracle.exe --batch`, op 9): 500 cases each of `setMatrix`
-(camera and random matrices; planes and matViewProj), `intersect` (144 true),
+(camera and random matrices; matViewProj, planes and, since XMMatrixInverse
+was ported, invViewProj), `intersect` (144 true),
 `sphere::transform` (a quarter with a unit row) and `getScale` — **2000 of
 2000 identical bit for bit**.
 

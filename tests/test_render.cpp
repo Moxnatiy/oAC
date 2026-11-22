@@ -168,9 +168,10 @@ int main() {
         CameraMeshFilter op(nullptr, Opaque, 0), tr(nullptr, Transparent, 0), sh(nullptr, Shadowgen, 0);
         CHECK(op.isVisible(opaqueMesh, id) && !op.isVisible(transparentMesh, id));
         CHECK(!tr.isVisible(opaqueMesh, id) && tr.isVisible(transparentMesh, id));
-        CHECK(!sh.isVisible(opaqueMesh, id)); // not a shadow caster
+        CHECK(sh.isVisible(opaqueMesh, id)); // Renderable(name) makes a caster (0x14021c260)
+        opaqueMesh.castShadows = false;
+        CHECK(!sh.isVisible(opaqueMesh, id));
         opaqueMesh.castShadows = true;
-        CHECK(sh.isVisible(opaqueMesh, id));
         opaqueMesh.layer = 1;
         CHECK(!op.isVisible(opaqueMesh, id));
         opaqueMesh.layer = 0;
