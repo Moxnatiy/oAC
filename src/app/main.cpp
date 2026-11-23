@@ -47,6 +47,8 @@
 #include <array>
 #include "skin_choice.h"
 #include "physics_race_cars.h"
+#include "telemetry/recorded_driver.h"
+#include "telemetry/shm_log.h"
 #include "physics_session.h"
 #include "splash_screen.h"
 #include "sun_animator.h"
@@ -107,6 +109,21 @@ struct Options {
     // --shot-at-step <n>: the screenshot at the first frame whose physics has
     // run n steps (PhysicsEngine::stepCounter) — ac_camera_probe's `# step`.
     long shotAtStep = -1;
+    // --drive <capture.oacshm> <respawn packet> [<startTimeMS> <physicsTime> <step>]:
+    // car 0 driven by a capture of the original (ac_shm_log /
+    // ac_transponder_probe's lap_case.sh): after `packet + 300` steps it is
+    // put back on its PIT spot (the original's respawn, tools/ac_command.py
+    // pit), then each step takes the page's gas, brake, steer
+    // (telemetry::RecordedDriver) — rest_probe --inputs in the app. With the
+    // three numbers, the original's race start as ac_transponder_probe
+    // printed it, moved onto our physics clock (rest_probe --race-start).
+    // The rear toe-link anchors are not injected (rest_probe --inject-anchors
+    // is a tools-only measurement), so the run is not bit-exact.
+    std::string driveCapture;
+    long driveRespawnPacket = -1;
+    bool driveRaceStart = false;
+    double driveStartTimeMS = 0.0, drivePhysicsTime = 0.0;
+    long driveStartStep = 0;
     // --clouds <file>: the sky's clouds of an ac_camera_probe file (`#
     // cloud θ φ r speed texture` — the original's, which its rand seeded by
     // the clock made) put in place of ours after the load, each φ taken
@@ -260,6 +277,16 @@ int main(int argc, char** argv) {
         else if (a == "--shot-after" && i + 1 < argc) opt.shotAfter = std::atof(argv[++i]);
         else if (a == "--shot-at-step" && i + 1 < argc) opt.shotAtStep = std::atol(argv[++i]);
         else if (a == "--clouds" && i + 1 < argc) opt.cloudsFile = argv[++i];
+        else if (a == "--drive" && i + 2 < argc) {
+            opt.driveCapture = argv[++i];
+            opt.driveRespawnPacket = std::atol(argv[++i]);
+            if (i + 3 < argc && argv[i + 1][0] != '-') {
+                opt.driveRaceStart = true;
+                opt.driveStartTimeMS = std::strtod(argv[++i], nullptr);
+                opt.drivePhysicsTime = std::strtod(argv[++i], nullptr);
+                opt.driveStartStep = std::atol(argv[++i]);
+            }
+        }
         else if (a == "--screenshot" && i + 1 < argc) opt.screenshot = argv[++i];
         else if (a == "--frames" && i + 1 < argc) opt.frames = std::atoi(argv[++i]);
         else if (a == "--splash-screenshot" && i + 1 < argc) opt.splashScreenshot = argv[++i];
@@ -584,6 +611,10 @@ int main(int argc, char** argv) {
     app::WeatherManager weatherManager; // Sim::Sim's WEATHER_MANAGER game object
     std::unique_ptr<app::PhysicsSession> physicsSession;
     std::optional<app::PhysicsRaceCars> raceCars; // what RaceManager reads of car 0
+    std::optional<telemetry::ShmLog> driveLog;     // --drive
+    std::optional<telemetry::RecordedControls> driveInputs;
+    std::optional<telemetry::RecordedDriver> driveDriver;
+    double driveStart = 0.0;
     std::optional<app::CameraModeStart> startCamera;
     std::optional<app::StartCameraOut> startCameraOut;
     std::optional<app::CarAnimations> carAnimations;
@@ -770,6 +801,37 @@ int main(int argc, char** argv) {
                                     nowMS());
         }
         raceManager->setCurrentSession(0);
+        // --drive: a capture's inputs from its respawn on (Options).
+        if (physicsSession && !opt.driveCapture.empty()) {
+            std::string err;
+            driveLog = telemetry::ShmLog::load(opt.driveCapture, &err);
+            if (!driveLog) {
+                std::printf("ERROR: --drive: %s\n", err.c_str());
+                return false;
+            }
+            driveInputs.emplace(*driveLog);
+            driveDriver.emplace(*driveInputs);
+            const std::uint32_t pre = static_cast<std::uint32_t>(opt.driveRespawnPacket + 300);
+            // The original's start on our clock (rest_probe --race-start):
+            // physicsTime of step n is the clock's start + 3 ms · n
+            // (PhysicsDriveThread::run), the start known at step 1.
+            if (opt.driveRaceStart)
+                driveStart = opt.driveStartTimeMS - opt.drivePhysicsTime + 3.0 * static_cast<double>(opt.driveStartStep);
+            std::printf("--drive: %s, respawn at step %u, inputs from packet %ld\n", opt.driveCapture.c_str(), pre + 1,
+                        opt.driveRespawnPacket);
+            physicsSession->beforeStep = [&, pre](std::uint32_t step, double physicsTime) {
+                if (step == 1 && opt.driveRaceStart) {
+                    // The clock's origin is known once the first step runs.
+                    physicsSession->engine().setCurrentSessionStartTime(driveStart + (physicsTime - 3.0));
+                }
+                if (step <= pre) return;
+                if (step == pre + 1) {
+                    std::printf("--drive: respawn at step %u\n", step);
+                    physicsSession->goToSpawnPosition("PIT");
+                }
+                driveDriver->apply(physicsSession->car(), static_cast<std::int32_t>(opt.driveRespawnPacket + (step - pre - 1)));
+            };
+        }
         startingLights.emplace(guiTextures, mainRng);
         raceControl.restartCurrentSession = [&] { raceManager->restartCurrentSession(); };
         raceControl.skipCurrentSession = [&] { raceManager->skipCurrentSession(); };
@@ -916,9 +978,20 @@ int main(int argc, char** argv) {
         // Where CarAvatar stands among the tree's game objects against
         // RaceManager is not read: before it here.
         if (raceManager && physicsSession && dt > 0.0f) {
-            for (const auto& e : physicsSession->takeLaps()) raceManager->onLapCompleted(e);
-            for (const auto& e : physicsSession->takeSplits())
+            const auto laps = physicsSession->takeLaps();
+            const auto splits = physicsSession->takeSplits();
+            for (const auto& e : laps) raceManager->onLapCompleted(e);
+            for (const auto& e : splits)
                 if (raceManager->rts) raceManager->rts->onSectorSplit(e);
+            // The page's lap fields after them (an instrument line).
+            if (raceManager->rts && (!laps.empty() || !splits.empty())) {
+                const auto f = app::pageLapFields(*raceManager->rts, 0);
+                const auto& t = physicsSession->car().transponder();
+                std::printf("RACE step %u: %zu lap(s), %zu split(s) — completedLaps %d currentSectorIndex %d lastSectorTime %u "
+                            "iLastTime %u iBestTime %u position %d\n",
+                            physicsSession->stepCounter(), laps.size(), splits.size(), f.completedLaps, f.currentSectorIndex,
+                            f.lastSectorTime, t.lastLap, t.bestLap, raceManager->getCarLeaderboardPosition(0));
+            }
         }
         if (raceManager && dt > 0.0f) raceManager->update(dt);
         if (raceManager) {

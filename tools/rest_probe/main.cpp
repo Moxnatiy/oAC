@@ -29,6 +29,7 @@
 #include "physics/track_surfaces.h"
 #include "telemetry/pages.h"
 #include "telemetry/recorded_controls.h"
+#include "telemetry/recorded_driver.h"
 #include "telemetry/shm_log_format.h"
 #include "vfs/car_data.h"
 #include "vfs/dlc.h"
@@ -875,8 +876,8 @@ int main(int argc, char** argv) {
         inputs.emplace(*log);
         std::printf("--inputs: %zu pages, step 0 = packet %ld\n", inputs->size(), inputsOffset);
     }
-    long missedInputs = 0, heldGas = 0, heldMismatch = 0;
-    float providerGas = 0.0f;
+    std::optional<telemetry::RecordedDriver> driver;
+    if (inputs) driver.emplace(*inputs);
     if (!injectCase.empty()) {
         oracle::Blob b;
         if (!oracle::readBlob(injectCase, b) || b.arrays.size() < 2) {
@@ -907,57 +908,8 @@ int main(int argc, char** argv) {
     if (tr) std::fprintf(tr, "step\ttyre\tslipRatio\tslipAngle\tFx\tFy\troadVx\tslideVx\tslideVy\tfeedback\tomega\tload\tbodyX\tbodyY\tbodyZ\n");
     const long steps = static_cast<long>(seconds * 1000.0 / 3.0);
     for (long s = 0; s < steps; ++s) {
-        // A missed page keeps the previous step's controls (counted).
-        if (inputs) {
-            if (const auto rc = inputs->at(static_cast<std::int32_t>(inputsOffset + s))) {
-                // The page's gas is written after AutoShifter::step, which
-                // zeroes controls.gas while its gasCutoff runs (0x1402ba7f0)
-                // — after Autoclutch::step has read the provider's gas. A
-                // released key gives 0 at once too (KeyboardCarControl::
-                // acquireControls, 0x14010f2e0). A drop to 0 is the cutoff
-                // when ours' cutoff is running (gasCutoff > 0: the original's
-                // is the same while the two agree), or when it starts here:
-                // the shifter starts it only with an upshift and the gas
-                // above 0.2f (0x1402ba7f0), so the recorded gear must rise
-                // above the one before this step within the cutoff's length
-                // (GAS_CUTOFF_TIME / 3 ms + 1 steps; a downshift, which
-                // cuts nothing, ends lower). Then the provider's gas is held
-                // (06-driven-case.md). A key released inside a cutoff is not
-                // seen: counted.
-                auto cutoff = [&]() {
-                    if (rc->gas != 0.0f || !(0.0f < providerGas)) return false;
-                    if (0.0f < c.autoShift().gasCutoff) return true;
-                    if (!(0.2f < providerGas)) return false;
-                    const auto before = inputs->at(static_cast<std::int32_t>(inputsOffset + s - 1));
-                    if (!before) return false;
-                    const long n = static_cast<long>(c.autoShift().gasCutoffTime / 0.003f) + 1;
-                    for (long k = 0; k <= n; ++k) {
-                        const auto ahead = inputs->at(static_cast<std::int32_t>(inputsOffset + s + k));
-                        if (ahead && ahead->gear > before->gear) return true;
-                    }
-                    return false;
-                };
-                if (cutoff()) {
-                    c.controls.gas = providerGas;
-                    ++heldGas;
-                } else {
-                    if (heldGas > 0 && rc->gas != providerGas && 0.0121f < std::fabs(rc->gas - providerGas)) ++heldMismatch;
-                    providerGas = rc->gas;
-                    c.controls.gas = rc->gas;
-                }
-                c.controls.brake = rc->brake;
-                c.controls.steer = rc->steer;
-                // The keyboard provider writes the paddles from the keys every
-                // step (KeyboardCarControl::acquireControls, 0x14010f2e0): none
-                // pressed in these cases — false. AutoShifter::step returns
-                // early while either is set (0x1402ba7f0), so a request it
-                // made must not outlive the step.
-                c.controls.gearUp = false;
-                c.controls.gearDn = false;
-            } else {
-                ++missedInputs;
-            }
-        }
+        // The recorded inputs (telemetry::RecordedDriver).
+        if (driver) driver->apply(c, static_cast<std::int32_t>(inputsOffset + s));
         t += 3.0;
         engine.step(0.003f, t, t);
         if (tr) {
@@ -1090,9 +1042,10 @@ int main(int argc, char** argv) {
         }
     }
     std::fclose(f);
-    if (inputs) {
-        std::printf("--inputs: %ld steps without a recorded page (previous controls kept)\n", missedInputs);
-        std::printf("--inputs: gas held through a cutoff on %ld steps; %ld returns not matching the held gas\n", heldGas, heldMismatch);
+    if (driver) {
+        std::printf("--inputs: %ld steps without a recorded page (previous controls kept)\n", driver->missedInputs);
+        std::printf("--inputs: gas held through a cutoff on %ld steps; %ld returns not matching the held gas\n", driver->heldGas,
+                    driver->heldMismatch);
     }
     if (tr) std::fclose(tr);
     std::printf("wrote %s (%ld steps)\n", out.c_str(), steps);

@@ -173,6 +173,32 @@ its counter names — or torn: each field from one of the two).
   isOutsideLimits both 0 and 1. lap_case7 and 8 (the pits only): 3941 and
   3854 samples, 0 differ.
 
+## A lap in the app (2026-11-23): `openasetto --drive`
+
+`openasetto --race-ini <race.ini> --drive <capture> <respawn packet>
+[<startTimeMS> <physicsTime> <step>]` drives car 0 from a capture: the
+physics runs in real time, at step `packet + 301` the car goes back to its
+PIT spot (the original's respawn), then every step takes the page's inputs
+(`telemetry::RecordedDriver`, moved out of rest_probe — rest_probe still
+gives lap_case5's events and its 676436-element diff unchanged). The
+transponder's events reach RaceManager through the app's frame
+(physics_session's queues → onLapCompleted / onSectorSplit), and the app
+prints the page's lap fields after them (`RACE step …`).
+
+lap_case10 (respawn packet 13656, the race start 28414.666086914061 at
+physicsTime 52294.404399999999 on step 14049):
+
+| | the original's graphics page | the app |
+|---|---|---|
+| after the sector line | currentSectorIndex 1, lastSectorTime 116928, completedLaps 0 | the same (the split on step 45066, drained by the frame at 45069) |
+| after the lap | currentSectorIndex 0, lastSectorTime 67454, completedLaps 1, iLastTime 184382 | not reached |
+
+The lap is not reached: the app does not inject the rear toe-link anchors
+(rest_probe --inject-anchors reads a world dump with tools/ode_oracle's
+code), and the capture lost the packet at 45965 (rest_probe diverges there
+too); the open-loop replay then leaves the line. A capture without losses
+before the finish and the anchors in the app are what is missing.
+
 ## Fourth pass (2026-10-31): a lap of magione driven by a bot
 
 **The case.** `tools/ac_drive` (`ac_drive.exe <fast_lane.ai> <s> --pit

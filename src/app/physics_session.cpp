@@ -101,7 +101,10 @@ void PhysicsSession::update(double nowMs) {
         loop_.setCurrentTime(nowMs);
         started_ = true;
     }
-    loop_.run(nowMs, [this](float dt, double physicsTime, double gameTime) { engine_.step(dt, physicsTime, gameTime); });
+    loop_.run(nowMs, [this](float dt, double physicsTime, double gameTime) {
+        if (beforeStep) beforeStep(engine_.stepCounter() + 1, physicsTime);
+        engine_.step(dt, physicsTime, gameTime);
+    });
 }
 
 std::optional<config::Ini> PhysicsSession::carDataIni(const std::string& name) const {

@@ -57,6 +57,9 @@ public:
     // nullopt when it is absent.
     std::optional<config::Ini> carDataIni(const std::string& name) const;
     physics::PhysicsEngine& engine() { return engine_; }
+    // An instrument: called before every physics step with the counter the
+    // step will have and its physicsTime (the app's --drive).
+    std::function<void(std::uint32_t, double)> beforeStep;
     // CarAvatar::goToSpawnPosition(set): entry 0 of the track's set (the
     // car's index, 0), as the physics thread's queued lambda does it.
     void goToSpawnPosition(const std::string& set);
