@@ -245,6 +245,13 @@ void Node::render(const RenderContext& ctx) {
     }
 }
 
+void NodeEvent::render(const RenderContext& ctx) {
+    if (isActive) {
+        for (auto& h : evOnRender) h(ctx);
+    }
+    Node::render(ctx);
+}
+
 Node::Node(const Node& o)
     : matrix(o.matrix), matrixWS(o.matrixWS), isWSIdentity(o.isWSIdentity), priority(o.priority),
       needsMatrixWS(o.needsMatrixWS), name(o.name), isActive(o.isActive) {}

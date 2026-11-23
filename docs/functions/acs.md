@@ -1524,7 +1524,7 @@ The SunAnimator's pause (0x1401adc35) is `sim->pauseMenu` (Sim +0x110,
 the in-race PauseMenu) visible — ours paused it on the ESCMenu shown after
 loading, wrongly; fixed.
 
-## The car's fake shadows — `CarFakeShadow` (acs.pdb 0x158), read 2026-11-23 (`ghidra_projects/decomp/fakeshadow.c`) — not ported yet
+## The car's fake shadows — `CarFakeShadow` (acs.pdb 0x158), read 2026-11-23 (`ghidra_projects/decomp/fakeshadow.c`)
 
 Fields: `width` 0x58, `length` 0x5c, `car` 0x60, `sim` 0x68, `txBody`
 (Texture) 0x70, `txWheels[4]` 0x98, `tyreSideSize` 0x138, `bodyRefHeight`
@@ -1563,11 +1563,41 @@ Fields: `width` 0x58, `length` 0x5c, `car` 0x60, `sim` 0x68, `txBody`
   (0, 1), (−s, +s) (0, 0), (+s, +s) (1, 0), (+s, −s) (1, 1); end. After
   the four: depth normal, cull front.
 
-To read before porting: `physicsState.groundPlane` (Car::getPhysicsState
-0x140270d70, its first lines), `CarAvatar::isConnected`, where
-`carFakeShadowsNode` sits in the scene graph, the ksFakeCarShadows shader's
-inputs (what the colour (3, 0, 3) means to it), and the float grouping of
-the corner transform from the disassembly.
+Read afterwards (`fs_deps.c`, `fs_deps.asm`, `fakeshadow_render.asm`,
+`isconn.asm`, `nodeevent.asm`):
+
+* `physicsState.groundPlane` (+0x774): `Car::getPhysicsState` builds
+  `plane4f(tyres[0], [1], [2].unmodifiedContactPoint)`; `plane4f(a, b, c)`
+  0x140117ed0: n = (c − a) × (b − a) as (cz·by − cy·bz, cx·bz − cz·bx,
+  cy·bx − cx·by), l² = (ny² + nx²) + nz², l² ≤ 0 or NaN → n 0, d 0; else
+  n · (1/√l²), d = −((n.y·a.y + n.x·a.x) + n.z·a.z).
+* `tyreContactPoint`/`tyreContactNormal` are `Tyre::contactPoint` (+0x3f4)
+  and `contactNormal` (+0x400).
+* `CarAvatar::isConnected` 0x1400d8b40: `carNode->isActive` (+0x210 →
+  +0xd8).
+* The corner transform: `((x·M1j + M2j·0) + z·M3j) + M4j`, the ground
+  height `((((n.x·x + n.y·y) + n.z·z) + d) · (−1/denom)) · −1 + y` with
+  denom = `(n.x·0 + n.y·−1) + n.z·0` — 0 → 0 (not y) — then + 0.01. The
+  wheel heading: `dot = ((hx·nx) + hy·ny) + hz·nz`, `h − dot·n`,
+  normalised by `1/√((y² + x²) + z²)` unless 0.
+* **The scene graph** — `Sim::initSceneGraph` 0x140199d70: ROOT →
+  BLURRED (TRACK, SKIDMARKS, **CAR_SHADOWS** — a NodeEvent) and UNBLURRED
+  (BEFORE_CARS_NODE — NodeEvent, CARS — a CarNodeSorter, PARTICLES_NODE,
+  RENDER FINISHED — NodeEvent), added in that order. Meshes draw during the
+  traversal (`Mesh::render`; KunosSim.md: the PvsProcessor is fed by
+  nothing), so the shadows land after the track and before the cars.
+  `NodeEvent::render` 0x14021e5c0: when isActive (+0xd8) each evOnRender
+  handler, then `Node::render`.
+* ksFakeCarShadows: the pixel shader's alpha = `tex.r · 1.2`
+  (0x3f99999a), its colour the fog's (`cbLighting[6].yzw` by the vertex
+  shader's fog factor); the vertex colour (3, 0, 3) is not read by it.
+
+Ported: `app/car_fake_shadow`, `render::NodeEvent`, our scene now the
+Sim's graph (`app/session_view`: the track's Model under TRACK, the car
+under CARS; the ideal line and the pit indicator under TRACK, as
+`sim->trackNode->addChild`). Not ported: `generateFakeShadow` (cars
+without body_shadow.png). Measured (`captures/camshot6`, step 3380): the
+road around the car — pixels > 8/255 from 0.56 % to 0.044 %.
 
 ## The wheels — `SuspensionAvatar` (acs.pdb 0xe0), read 2026-11-23 (`ghidra_projects/decomp/susavatar.c`, `addmodel.asm`, `noderadius.c`)
 

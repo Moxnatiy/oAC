@@ -297,6 +297,24 @@ core::mat44f Car::physicsStateTyreMatrix(int i) const {
     return m;
 }
 
+Car::Plane Car::physicsStateGroundPlane() const {
+    const core::vec3f& a = tyres_[0]->unmodifiedContactPoint();
+    const core::vec3f& b = tyres_[1]->unmodifiedContactPoint();
+    const core::vec3f& c = tyres_[2]->unmodifiedContactPoint();
+    const float cy = c.y - a.y, cz = c.z - a.z, cx = c.x - a.x;
+    const float bx = b.x - a.x, by = b.y - a.y, bz = b.z - a.z;
+    const float nx = cz * by - cy * bz;
+    const float ny = cx * bz - cz * bx;
+    const float nz = cy * bx - cx * by;
+    const float l2 = (ny * ny + nx * nx) + nz * nz;
+    Plane p;
+    if (!(l2 > 0.0f)) return p;
+    const float inv = 1.0f / std::sqrt(l2);
+    p.normal = {inv * nx, inv * ny, inv * nz};
+    p.d = -((p.normal.y * a.y + p.normal.x * a.x) + p.normal.z * a.z);
+    return p;
+}
+
 float Car::getCGHeight() const {
     float s = 0.0f;
     for (const auto& t : tyres_) s = s + t->contactPoint().y;

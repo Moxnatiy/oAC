@@ -160,10 +160,21 @@ public:
     // with the hub matrix's translation (M41..M43) and the rotation's M44.
     core::mat44f physicsStateSuspensionMatrix(int i) const;
     core::mat44f physicsStateTyreMatrix(int i) const;
+    // physicsState.groundPlane: plane4f(tyres[0..2].unmodifiedContactPoint)
+    // (plane4f::plane4f(a, b, c) 0x140117ed0, from the disassembly): n =
+    // (c − a) × (b − a) as (cz·by − cy·bz, cx·bz − cz·bx, cy·bx − cx·by);
+    // l² = (ny² + nx²) + nz²; l² ≤ 0 (or a NaN: COMISS/JBE) → normal 0,
+    // d 0; else n · (1/√l²) and d = −((n.y·a.y + n.x·a.x) + n.z·a.z).
+    struct Plane {
+        core::vec3f normal;
+        float d = 0.0f;
+    };
+    Plane physicsStateGroundPlane() const;
 
     RigidBody& body() { return *body_; }
     Suspension& suspension(int i) { return *suspensions_[i]; }
     Tyre& tyre(int i) { return *tyres_[i]; }
+    const Tyre& tyre(int i) const { return *tyres_[i]; }
     const AntirollBar& antirollBar(int i) const { return antirollBars_[i]; }
     RigidBody& fuelTankBody() { return *fuelTankBody_; }
 

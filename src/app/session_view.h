@@ -35,7 +35,11 @@ struct SessionView {
     // GraphicsManager: the track's Model (TrackAvatar::init3D) and the car
     // (CarLodManager::loadLod's LOD A) under a node at the spawn (the debug
     // placement: the physics' isn't wired to the renderer yet).
-    std::unique_ptr<render::Node> scene;
+    std::unique_ptr<render::Node> scene;   // Sim::rootNode ("ROOT")
+    render::Node* blurredNode = nullptr;   // Sim::blurredNode ("BLURRED")
+    render::Node* trackNode = nullptr;     // Sim::trackNode ("TRACK"): the track's Model, the ideal line, the pit indicator
+    render::NodeEvent* carFakeShadowsNode = nullptr; // Sim::carFakeShadowsNode ("CAR_SHADOWS")
+    render::Node* carsNode = nullptr;      // Sim::carsNode ("CARS")
     render::Node* carNode = nullptr; // CarAvatar's body node in `scene` (BODYTR; its matrix: the body matrix)
     render::Node* carRootNode = nullptr; // CarAvatar::carNode ("CARNODE", identity): BODYTR's parent
     model::FlatGeometry geometry;

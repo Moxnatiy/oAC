@@ -238,6 +238,18 @@ public:
     bool isActive = true;                       // 0xd8
 };
 
+// NodeEvent (acs.pdb 0xf8: Node, evOnRender 0xe0 — Event<OnNodeRenderEvent>):
+// a node whose render hands the context to its handlers first.
+class NodeEvent : public Node {
+public:
+    // NodeEvent(name) (0x14021e4c0): Node(name), no handlers.
+    explicit NodeEvent(std::string name) : Node(std::move(name)) {}
+    // render(ctx) (0x14021e5c0): when isActive (+0xd8), every handler with
+    // {this, ctx} in order; then Node::render.
+    void render(const RenderContext& ctx) override;
+    std::vector<std::function<void(const RenderContext&)>> evOnRender; // 0xe0
+};
+
 // Triangle (acs.pdb, 0x40: vtable, points 0x8, plane 0x2c).
 // Triangle(a, b, c) (0x14020ba60): e1 = a − b and e2 = a − c, each scaled
 // by 1/√((y² + x²) + z²) unless that root is 0 (UCOMISS/JZ); the normal

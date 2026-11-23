@@ -89,6 +89,7 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
     // ("ADDED TRACK SKIN OVERRIDE: %S"); then Model::load per model into the
     // track's one Model.
     std::unique_ptr<render::Model> trackModel;
+    std::unique_ptr<render::Node> carRootOwned; // car 0's CARNODE until the graph is built
     std::vector<std::string> trackFolders;
     if (r.graphics != nullptr) {
         trackModel = std::make_unique<render::Model>("TRACK");
@@ -204,11 +205,43 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
             s.carNode = body.get();
             carRoot->addChild(std::move(body));
             s.carRootNode = carRoot.get();
-            trackModel->addChild(std::move(carRoot));
+            carRootOwned = std::move(carRoot);
         }
     }
     if (trackModel) {
-        s.scene = std::move(trackModel);
+        // Sim::initSceneGraph (0x140199d70): ROOT → BLURRED (TRACK,
+        // SKIDMARKS, CAR_SHADOWS — a NodeEvent) and UNBLURRED
+        // (BEFORE_CARS_NODE — a NodeEvent, CARS — a CarNodeSorter here a
+        // plain Node, PARTICLES_NODE, RENDER FINISHED — a NodeEvent), each
+        // added in that order. Every mesh draws during the traversal
+        // (Mesh::render), so this order is the draw order. The track's Model
+        // goes under TRACK (TrackAvatar), the car's CARNODE under CARS.
+        auto root = std::make_unique<render::Node>("ROOT");
+        auto blurred = std::make_unique<render::Node>("BLURRED");
+        auto unblurred = std::make_unique<render::Node>("UNBLURRED");
+        auto trackNode = std::make_unique<render::Node>("TRACK");
+        auto skid = std::make_unique<render::Node>("SKIDMARKS");
+        auto shadows = std::make_unique<render::NodeEvent>("CAR_SHADOWS");
+        auto cars = std::make_unique<render::Node>("CARS");
+        auto beforeCars = std::make_unique<render::NodeEvent>("BEFORE_CARS_NODE");
+        auto particles = std::make_unique<render::Node>("PARTICLES_NODE");
+        auto finished = std::make_unique<render::NodeEvent>("RENDER FINISHED");
+        s.blurredNode = blurred.get();
+        s.trackNode = trackNode.get();
+        s.carFakeShadowsNode = shadows.get();
+        s.carsNode = cars.get();
+        trackNode->addChild(std::move(trackModel));
+        if (carRootOwned) cars->addChild(std::move(carRootOwned));
+        blurred->addChild(std::move(trackNode));
+        blurred->addChild(std::move(skid));
+        blurred->addChild(std::move(shadows));
+        unblurred->addChild(std::move(beforeCars));
+        unblurred->addChild(std::move(cars));
+        unblurred->addChild(std::move(particles));
+        unblurred->addChild(std::move(finished));
+        root->addChild(std::move(blurred));
+        root->addChild(std::move(unblurred));
+        s.scene = std::move(root);
         if (!s.haveSpawn) std::printf("WARNING: no AC_PIT_0 node; the car is at the origin\n");
         return s;
     }

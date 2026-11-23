@@ -33,6 +33,7 @@
 #include "start_game.h"
 #include "starting_lights.h"
 #include "session_view.h"
+#include "car_fake_shadow.h"
 #include "game_time.h"
 #include "sim_cubemaps.h"
 #include "suspension_avatar.h"
@@ -542,6 +543,7 @@ int main(int argc, char** argv) {
     std::optional<app::CarBrakeLights> brakeLights;
     std::optional<app::PitStop> pitStop;
     std::optional<app::SuspensionAvatar> suspensionAvatar; // CarAvatar::suspensionAvatar
+    std::optional<app::CarFakeShadow> fakeShadow;          // the car's CarFakeShadow
     render::Node* idealLine = nullptr; // TrackAvatar::idealLine (owned by the track node)
     bool assistIdealLine = false;      // DrivingAssistManager::idealLine (+0x60)
     // CarAvatar::updateInPitlaneState's input: each tyre's last copied
@@ -629,6 +631,10 @@ int main(int argc, char** argv) {
                 std::printf("USING ANIMATED SUSPENSIONS\n");
                 std::printf("WARNING: SuspensionAnimator is not ported\n");
             }
+            // CarAvatar's CarFakeShadow on the Sim's CAR_SHADOWS node.
+            const auto ambientIni = physicsSession->carDataIni("ambient_shadows.ini");
+            fakeShadow.emplace(opt.root, car, *screen.graphics(), *session->carFakeShadowsNode, *session->carRootNode,
+                               *session->carNode, physicsSession->car(), ambientIni ? &*ambientIni : nullptr);
         }
         // ACCameraManager::setMode(eStart) (DISABLE_SHOW_MODE 0): the start
         // camera around car 0.
@@ -644,7 +650,7 @@ int main(int argc, char** argv) {
         // as loadTrackLighting takes it.
         if (physicsSession && screen.graphics())
             idealLine = app::addIdealLine(opt.root, "content/tracks/" + track, *screen.graphics(),
-                                          physicsSession->trackSurfaces(), *session->scene);
+                                          physicsSession->trackSurfaces(), *session->trackNode);
         // DrivingAssistManager (0x1400fbd90): Documents' cfg/assists.ini
         // [ASSISTS] IDEAL_LINE ≠ 0 (getInt: a missing key is 0).
         if (const auto assists = config::Ini::load((documents / "cfg" / "assists.ini").string()))
@@ -662,7 +668,7 @@ int main(int argc, char** argv) {
             // 0's PIT spawn (getSpawnPositionIndex: the map's default 0 →
             // AC_PIT_0) under the track node.
             const auto gameplayIni = config::Ini::load((documents / "cfg" / "gameplay.ini").string());
-            pitStop.emplace(opt.root, *screen.graphics(), *session->scene, physicsSession->pitPosition(),
+            pitStop.emplace(opt.root, *screen.graphics(), *session->trackNode, physicsSession->pitPosition(),
                             gameplayIni ? &*gameplayIni : nullptr);
         }
         if (!session->scene && !view.init(*device, session->geometry, &error)) {
@@ -979,12 +985,8 @@ int main(int argc, char** argv) {
                     }
                     shadowMaps->shadowMapPass(pass, cam.matrix, cam.nearPlane, *session->scene);
                     // CameraForward::render (0x14021fc40): after the shadow
-                    // maps, CubeMapRenderer::render(cubeMap, blurredNode, this)
-                    // — blurredNode is the scene here (Sim's blurred/
-                    // unblurred split is not ported; with video.ini's
-                    // FACES_PER_FRAME 0 no face is drawn and the node is not
-                    // read).
-                    if (sceneCube) sceneCube->renderer.render(*sceneCube->cubeMap, *session->scene, cam.matrix, pass.skyBox);
+                    // maps, CubeMapRenderer::render(cubeMap, blurredNode, this).
+                    if (sceneCube) sceneCube->renderer.render(*sceneCube->cubeMap, *session->blurredNode, cam.matrix, pass.skyBox);
                     kgl::kglSetRenderTargets(kgl::kglGetScreenRenderTarget(), kgl::kglGetScreenDepthTarget());
                     gm.setViewport(0, 0, gm.videoSettings.width, gm.videoSettings.height);
                     std::vector<kgl::KGLRenderTarget*> shadowRT;
