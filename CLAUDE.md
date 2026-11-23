@@ -485,6 +485,25 @@ never for control flow.
 | `tools/coverage.py <acs.pdb> [--classes LIB] [--top N]` | per engine library and per class: functions and code size read (docs/ cites them) and ported (src/ cites them) — a lower bound; generates the tables of docs/coverage.md | works |
 | `tools/pdb_struct.py <pdb> <Type>...` | a C++ struct from a PDB type with every offset `static_assert`ed, plus a field table | works (generates `src/telemetry/include/telemetry/pages.h`) |
 | live rig: the original Linux `acServer` in Docker (it is i386: a `linux/386` image) + a packet capture | the multiplayer from both ends | when the network starts |
+| `tools/helper/helper.py` — `extract`/`ask`/`funcs`/`who` | a second, cheaper model (the maintainer's OpenAI-compatible endpoint; URL, key, model in `~/.config/openasetto/helper.env`, never in git) reads big decompilations and logs so the main session does not: `extract` takes a task (`tools/helper/tasks/*.md`) and one function or many (`--func`, `--each`: one request per function, resumable, in the background), demands a verbatim `quote` per claim and **drops every claim whose quote is not in the text**; `who <dir>` turns `fields.md` inventories into "who writes / reads each field" | works: `RaceManager::startRace` 21/21 claims true; `RaceTimingServices::onLapCompleted` (295 lines) 152 steps, all quotes found, ~4 min |
+
+### The helper is a reader, not a source
+
+The helper's output is a candidate, like a forum post (rule 4): nothing it
+says is cited in `docs/` or ported to `src/` until it is checked.
+
+* Give it **reading jobs with a checkable answer**: field inventories, lists
+  of calls and constants, which functions touch a field, a first step list
+  of a long function. The quote check makes it ground every claim in a real
+  line; it does not make the sentence about that line right — open the line
+  for every step you use.
+* Never take from it: float grouping (rule 14: the disassembly), what a
+  value means, what the original does at run time (rule 13), anything with
+  no quote.
+* Big batches run in the background (`--each`), and their output stays in
+  `ghidra_projects/helper/` (not in git). The main session reads the result
+  — a few lines per function — instead of the decompilation, then goes to
+  the source for exactly the lines it needs.
 
 ## Working fast without guessing
 
