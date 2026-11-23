@@ -920,6 +920,27 @@ numberOfClouds) 0x3c, `cloudTextures` 0x50, `clouds` 0x68.
 Ported: `render/shape_builder.h`, `render/sky_box.h`; the session draws the
 sky in renderPass's sky step. Not ported: the clouds.
 
+**The clouds — reading started 2026-11-23** (`ghidra_projects/decomp/
+clouds.c`, `clouds.asm`; `CloudBillboard` 0x38: `theta_rad` 0x0,
+`phi_rad` 0x4, `radius_mt` 0x8, `speedMult` 0xc, `texture` 0x10;
+`CloudSettings` 0x14: `cloudWidth`, `cloudHeight`, `cloudRadius`,
+`baseSpeedMult`, `numberOfClouds`). `updateCloudsGeneration(name)`
+0x14021db00 so far: "Update Clouds Generation to %ls"; clouds and
+cloudTextures cleared; `content/weather/<name>/weather.ini` with a
+`[CLOUDS]` section → HEIGHT, WIDTH, RADIUS, NUMBER (`numberOfClouds =
+(int)(NUMBER · worldDetail · 0.2)`), BASE_SPEED_MULT; every file of
+`content/texture/clouds/*.dds` (Path::getFiles) through the store into
+cloudTextures; then per cloud **several CRT `rand()` calls** (phi from a
+rand and 360/number · i, theta from two rands and i % 5, `cosf`, radius
+`(1 − cos θ)·4 + cloudRadius`, speed from a rand clamped to [0.0005, 1]
+unless baseSpeedMult is 0, the texture index from a rand). Called by the
+SkyBox ctor and by Sim::applyCustomWeather — so the main thread's rand
+sequence the original continues with (skin choice, start camera, brake
+lights' ksRand…) passes through it; ours skips it. To finish: the
+loop's tail and float grouping from the disassembly, `renderClouds`
+0x14021d4b0 (drawn in SkyBox::render after the sky — into the cube map
+too), `updateCloudsAnimation` 0x14021dad0.
+
 The cube-map branch (read 2026-11-23 from the decompilation): the whole
 `lightingSettings` is kept (the decompilation's 8-byte copies cover the
 `.x` of lightColor, horizonHigh, skyHigh, sunHigh and fogColor too) and
