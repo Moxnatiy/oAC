@@ -214,9 +214,10 @@ videoSettings width/height (+0x14/+0x18):
 Sim(game)`** synchronously (the whole session load of the next section runs
 inside this call, on the main thread); the Sim added to the root, its
 `isActive = true` (+0x30), `gui +8 = 1`, graphics' vSync back to `oldVSync`;
-**`Sim::onPostLoad`** (0x14019e020: the static cubemap unless a flag at Sim
-+0x270, `CarAvatar::onPostLoad` per car, the replay's start when one is
-loaded); `loadedSim = true`; `messages` cleared; `isSuppressingAudioUpdate =
+**`Sim::onPostLoad`** (0x14019e020: the static cubemap unless the game is
+closing — `game->isClosing`, Game +0x270, read through the GameObject's
+game pointer —, `CarAvatar::onPostLoad` per car, the replay's start when
+one is loaded; "The cube map" below); `loadedSim = true`; `messages` cleared; `isSuppressingAudioUpdate =
 false`; a lambda queued with `Sim::executeOnMainThread` (body not read);
 **`TIME TO INIT: %f`** = `ksGetTime() − t0` in ms (log.txt: `7266.369200`).
 
@@ -1446,3 +1447,45 @@ the mesh added as the node's child.
 (0x1400fcb00) both.
 
 Ported: `app/ideal_line`.
+
+## The cube map — `Sim::initCubemaps`, `Sim::initStaticCubemap` (read 2026-11-23, `ghidra_projects/decomp/cubemap_users.c`, `cubemap_lambdas.c`)
+
+The renderer's side (CubeMap, CubeMapRenderer, Camera::render) is in
+KunosSim.md, "Cube maps".
+
+* **`Sim::initCubemaps`** 0x1401997a0, called from `Sim::Sim`
+  (0x14019451d): `INIReaderDocuments(L"cfg/video.ini")`; when it is ready:
+  `[CUBEMAP] SIZE` (getInt — a missing key is 0), `[CUBEMAP]
+  FACES_PER_FRAME` (getInt; ≥ 7 → 6, < 0 → 0) into `sceneCamera->
+  cubeMapRenderer.facesPerFrame`, `[CUBEMAP] FARPLANE` (getFloat; ≠ 0 →
+  `setCameraNearFarPlanes(0.01 (0x3c23d70a), far)`), and two handlers on
+  the renderer's events: evOnRenderBegin → `TrackAvatar::
+  setDynamicGrooveVisibility(trackAvatar (Sim +0x150), false)` (lambda
+  0x1401969f0), evOnRenderEnd → `(…, true)` (0x140196bc0). Then
+  `CameraForward::setCubemapSize(SIZE)` — 512 (0x200) when the file was not
+  read. The install's video.ini: SIZE 512, FACES_PER_FRAME 0, FARPLANE 500.
+* **`Sim::initStaticCubemap`** 0x14019a2a0, from `Sim::onPostLoad`: a
+  `KN5IO(graphics)`; `content/tracks/<track name (Track +0x0)>/
+  cubemap_model.kn5` when `Path::fileExists`, else
+  `content/objects3D/cubemap_model.kn5` (no track of the install has its
+  own); `KN5IO::load` (its LOADING MODEL / VERSION / Loading N textures
+  lines), `GraphicsManager::compile`; facesPerFrame kept, set to 6;
+  `CubeMapRenderer::render(sceneCamera->cubeMapRenderer, sceneCamera->
+  cubeMap, the model, sceneCamera)`; facesPerFrame back; the model deleted
+  (vtable +0, flag 1). With FACES_PER_FRAME 0 these six faces are the only
+  ones the cube ever gets: the reflections are of that model and the sky,
+  never of the track.
+* `content/objects3D/cubemap_model.kn5` (kn5_info): version 5, 6
+  textures, materials `grass-temp` (ksMultilayer) and `trees-cub`
+  (ksPerPixelAT, alpha tested), meshes `Plane009` (9 vertices) and
+  `Line263` (72) under `FBX: cube.FBX`.
+
+Ported: `app/sim_cubemaps` (SceneCubeMap = CameraForward's renderer and
+cube, initCubemaps, the static cube's load and draw), drawn by the session
+each frame after the shadow maps. Differences: the static cube's six
+faces are drawn at our first scene frame (ours draws only inside a frame)
+from the scene camera of that frame — the original draws them inside
+onPostLoad from the scene camera as it is then (not measured); the groove
+handlers are not added (the groove is not ported); the per-frame call
+gets the whole scene for `blurredNode` (with 0 faces a frame it is not
+read).

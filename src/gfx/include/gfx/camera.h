@@ -6,6 +6,7 @@
 
 #include "core/math.h"
 #include "core/transform.h"
+#include "render/camera.h"
 
 namespace oac::gfx {
 
@@ -44,26 +45,8 @@ core::mat44f lerpMatrix(const core::mat44f& a, const core::mat44f& b, float t);
 // aid, not a function of the original.
 core::mat44f inverseRigid(const core::mat44f& m);
 
-// KunosSim Camera (acs.pdb, 0x210): the parts the projection and the view use.
-struct Camera {
-    float fov = 0.0f;          // vertical, degrees
-    core::mat44f matrix;       // the camera's world matrix; row 3 = −forward, row 4 = position
-    float nearPlane = 0.0f, farPlane = 0.0f;
-    float aspectRatio = -1.0f; // −1: the video mode's width / height
-
-    // Camera::getPerspectiveMatrix (0x14020ef00): t = 1 / tanf(fov · 0.017453292
-    // (0x3c8ef998) · 0.5); M11 = t / aspect, M22 = t, M33 = far / (near − far),
-    // M34 = −1, M43 = near · far / (near − far), M44 = 0.
-    core::mat44f getPerspectiveMatrix(float screenAspect) const;
-    // Camera::getViewMatrix (0x14020eff0): createLookAt(position, position −
-    // row 3, row 2).
-    core::mat44f getViewMatrix() const;
-    // Camera::rotateHeading (0x14020f940) / rotatePitch (0x14020fa80): matrix
-    // = createFromAxisAngle((0,1,0) / (1,0,0), angle) · matrix — the rotation
-    // in the camera's own frame.
-    void rotateHeading(float angle);
-    void rotatePitch(float angle);
-};
+// KunosSim Camera: render/camera.h's.
+using render::Camera;
 
 // What CameraOnBoard::update (0x1400c9ea0) needs from the focused car.
 struct OnBoardInputs {

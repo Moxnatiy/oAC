@@ -171,6 +171,9 @@ struct RenderContext {
     GraphicsManager* graphics = nullptr;
     MaterialFilter* materialFilter = nullptr;
     CameraMeshFilter* meshFilter = nullptr;
+    // The camera rendering (SkyBox::render reads its isCubeMapCamera);
+    // null where a pass has no PassCamera (the shadow maps').
+    const struct PassCamera* camera = nullptr;
 };
 
 // Node (acs.pdb, 0xe0).

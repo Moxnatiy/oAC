@@ -892,7 +892,101 @@ numberOfClouds) 0x3c, `cloudTextures` 0x50, `clouds` 0x68.
   inverse is gone. The pixel shader colours by direction from cbLighting.
 
 Ported: `render/shape_builder.h`, `render/sky_box.h`; the session draws the
-sky in renderPass's sky step. Not ported: the clouds, the cube-map branch.
+sky in renderPass's sky step. Not ported: the clouds.
+
+The cube-map branch (read 2026-11-23 from the decompilation): the whole
+`lightingSettings` is kept (the decompilation's 8-byte copies cover the
+`.x` of lightColor, horizonHigh, skyHigh, sunHigh and fogColor too) and
+restored; scaled are ambientHigh, ambientLow, horizonHigh, horizonLow,
+lightColor, skyLow, skyHigh (gain · component); sunLow/sunHigh are not.
+The mesh's material shader (+0x20) is swapped, not the material.
+
+## Cube maps — `CubeMap`, `CubeMapRenderer`, `Camera::render` (read 2026-11-23; `ghidra_projects/decomp/cubemap.c`, `cubemap_users.c`, `cubemap_ctor.asm`)
+
+**`CubeMap`** (0x10: vtable, `void* kid` 0x8 — a KGLCubeMap): ctor(size,
+format, mips) 0x14022b400 = `kglCreateCubeMap`; dtor 0x14022b440
+`kglDestroyCubeMap`; `apply(slot)` 0x14022b480 `kglSetTextureCubeMap`;
+`beginFace(face)` 0x14022b490 `kglCubeMapBeginFace`; `endFace` 0x14022b4a0
+folded into a bare RET (Ghidra names it `_Wrap_alloc::destroy`);
+`generateMips(level)` 0x14022b4b0 `kglCubeMapGenerateMips`.
+
+**`CubeMapRenderer`** (0x3e0): `facesPerFrame` 0x8, `evOnRenderBegin`
+0x10, `evOnRenderEnd` 0x28 (Event<int>), `graphics` 0x40, `cameraMatrix[6]`
+0x48, `camera` (a Camera) 0x1c8, `currentFace` 0x3d8.
+
+* ctor 0x14021e650: the six matrices zeroed, set to the identity, then rows
+  1–3 written (row 3 = the negated view direction, row 1 = normalize(up ×
+  row 3) with the length folded to `SQRTSS(1)`), the translation row 0:
+
+  | face | row 1 | row 2 | row 3 |
+  |---|---|---|---|
+  | 0 | (0, 0, −1) | (0, 1, 0) | (1, −0, −0) |
+  | 1 | (0, 0, 1) | (0, 1, 0) | (−1, −0, −0) |
+  | 2 | (−1, 0, 0) | (0, 0, −1) | (−0, −1, −0) |
+  | 3 | (−1, 0, 0) | (0, 0, 1) | (−0, 1, −0) |
+  | 4 | (−1, 0, 0) | (0, 1, 0) | (−0, −0, −1) |
+  | 5 | (1, −0, −0) | (0, 1, 0) | (−0, −0, 1) |
+
+  The view looks along −row 3, so face 0 looks down −X and face 1 down +X
+  (D3D's +X/−X slices swapped; Y and Z faces as D3D's) — the world is
+  right-handed, the cube's slice order left-handed; whatever the shaders
+  do with that is theirs. Then `Camera(L"CUBEMAP_RENDERER_CAMERA",
+  graphics)`, `isCubeMapCamera = true` (+0x38c), fov 90 (0x42b40000),
+  near 0.01 (0x3c23d70a), far 350 (0x43af0000), aspectRatio 1
+  (0x3f800000); facesPerFrame 6, currentFace 0. The rest is Camera's ctor:
+  clear mode colour and depth, colour (0, 0, 0, 1), depth 1, maxLayer 5,
+  lodMultiplier 1.
+* `render(cubeMap, root, sceneCamera)` 0x14021edb0: facesPerFrame > 0 →
+  evOnRenderBegin(0); `overrideNoMS = true`; sampler PS 0 =
+  `samplerLinearSimple`; `clearTextureSlot(10)`; `currentCubeMap = null`;
+  facesPerFrame times: `beginFace(currentFace)`, the camera's matrix =
+  `cameraMatrix[currentFace]` with M41..M43 from the scene camera's matrix,
+  its skyBox the scene camera's, **`Camera::render(root, 0)`** (vtable
+  +8), `endFace`, currentFace + 1 (0 after 5); `GPUProfiler::triggerQuery(
+  "CUBEMAP")`; `kglSetRenderTargets(null, null)`; `generateMips(−1)`;
+  `apply(10)`; `currentCubeMap = cubeMap`; sampler PS 0 = `samplerAniso`;
+  the query again; `overrideNoMS = false`; facesPerFrame > 0 →
+  evOnRenderEnd(0). With facesPerFrame 0 nothing is drawn, but the cube
+  still gets its mips and goes to slot 10 every frame.
+* `setCameraNearFarPlanes(near, far)` 0x14021f110: the camera's planes.
+
+**`Camera::render(root, dt)`** 0x14020f160 (Camera's vtable 0x1404eb6a0
+slot +8): a CameraMeshFilter(Opaque, (int)maxLayer), a MaterialFilter, a
+RenderContext {graphics, filters, camera}; `renderCamera`; the clear by
+clearMode; with a skyBox: world identity, depth off, pvs
+begin(Classic, none, none), `SkyBox::render`, end, depth normal; pvs
+begin(Classic, none, none), `root->render` (vtable +0x18), end. No depth
+or cull mode set first, no transparent pass, no shadow maps, no cube map.
+
+**Who calls it**: `CameraForward::render(blurred, unblurred, root, dt)`
+0x14021fc40 — after the shadow-map pass (vtable +0x28, query
+"SHADOW_MAP"), `CubeMapRenderer::render(cubeMapRenderer, cubeMap,
+blurred, this)` when `blurred` is not null; then the screen's targets (or
+HDR::begin), `beginMainRenderPass`, renderPass (or renderBlurred),
+`endMainRenderPass`, slots 5 and 3 cleared. `Sim::renderScene`
+0x14019e570 passes `blurredNode`, `unblurredNode`, `rootNode`. Also
+`CameraForwardYebis::render`, the stereo cameras, `Sim::initStaticCubemap`
+(acs.md). `CameraForward`'s ctor builds its `CubeMapRenderer` and
+`setCubemapSize(512)`; `setCubemapSize(size)` 0x1402201b0 deletes the old
+cube and makes `CubeMap(size, 1, 7)`.
+
+**PvsProcessor::doRenderCalls** binds the cube with
+`kglSetTextureCubeMap(cubeMap->kid, 10)` when begin got one (and the
+materials' own slot-10 textures are then skipped).
+
+Ported: `render/cube_map.h`, `render/cube_map_renderer.h`,
+`render::renderSimple` (camera_pass.h), the slot in `PvsProcessor`, the
+SkyBox branch; `Camera` moved from gfx to `render/camera.h`. Not ported:
+the GPU profiler's queries.
+
+Measured (2026-11-23, `captures/scene_pp_off/`, video.ini SIZE 512,
+FACES_PER_FRAME 0, FARPLANE 500): our log's `LOADING MODEL
+content/objects3D/cubemap_model.kn5` / `VERSION=5` / `Loading 6 textures`
+equal the original's, in the same place (between Sim::Sim and TIME TO
+INIT). The car's paint now reflects the static cube (sky above, the
+model's grass and trees below), as in the original's frames; a pixel
+comparison is **not made**: the start camera of the shots is not ours
+(it draws random targets), so the views differ.
 
 ### `PvsProcessor` (acs.pdb 0x9f030) — read 2026-11-23
 
@@ -1264,7 +1358,8 @@ same view).
    curves × `HDR_OFF_MULT`), the sun from the time and the weather
    (`WeatherManager`), `sysBuffers`, `getLDRColor`/`getLDRScale`.
 5. **The sky** (`SkyBox`, 6 KB) **and the shadows** (`CameraShadowMapped`,
-   5 KB), **the cube map** (`CubeMapRenderer`).
+   5 KB), **the cube map** (`CubeMapRenderer` — ported 2026-11-23, "Cube
+   maps").
 6. **The cars' and the track's own setup in acs**: `CarAvatar` skins and
    material variables, LODs, the driver (`DriverModel`), animations
    (`AnimationPlayer`), the mirror (`VirtualMirrorRenderer`), smoke,

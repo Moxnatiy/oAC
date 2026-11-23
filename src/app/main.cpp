@@ -33,6 +33,7 @@
 #include "start_game.h"
 #include "starting_lights.h"
 #include "session_view.h"
+#include "sim_cubemaps.h"
 #include "camera_mode_start.h"
 #include "car_animations.h"
 #include "car_brake_lights.h"
@@ -480,6 +481,10 @@ int main(int argc, char** argv) {
     std::array<bool, 4> tyrePitlane{};
     std::unique_ptr<render::ShadowMaps> shadowMaps; // the scene camera's (CameraForward ← CameraShadowMapped)
     std::unique_ptr<render::SkyBox> skyBox;
+    // CameraForward's cube map (Sim::initCubemaps), and the static cube
+    // map's model (Sim::initStaticCubemap) until its draw.
+    std::unique_ptr<app::SceneCubeMap> sceneCube;
+    std::optional<render::Kn5Scene> staticCubemapModel;
     gfx::DebugView view;
     core::vec3f eye{}, lo{}, hi{};
     float yaw = 0.0f, pitch = -0.15f;
@@ -533,6 +538,12 @@ int main(int argc, char** argv) {
         // ACCameraManager::setMode(eStart) (DISABLE_SHOW_MODE 0): the start
         // camera around car 0.
         if (physicsSession) startCamera.emplace(opt.root, track, layout);
+        // Sim::Sim: the scene camera (CameraForward: its CubeMapRenderer and
+        // a 512 cube), then Sim::initCubemaps (0x14019451d).
+        if (session->scene && screen.graphics()) {
+            sceneCube = std::make_unique<app::SceneCubeMap>(*screen.graphics());
+            app::initCubemaps(*sceneCube, documents / "cfg" / "video.ini");
+        }
         // TrackAvatar::TrackAvatar's ideal line (0x1401c58de) under the
         // track node, laid on the track by Track::rayCast; the data folder
         // as loadTrackLighting takes it.
@@ -611,6 +622,14 @@ int main(int argc, char** argv) {
         escMenu = new app::EscMenu(&gui, menuIn);
         gui.addControl(escMenu);
         escMenu->setVisible(!bench && disableShowMode == 0.0f);
+        // Sim::onPostLoad (0x14019e020): unless the game is closing,
+        // initStaticCubemap — its model is loaded here (log.txt's LOADING
+        // MODEL before TIME TO INIT); its six faces are drawn at the first
+        // scene frame (ours draws only inside a frame; the original draws
+        // here, from the scene camera as it is at this point — not measured).
+        if (sceneCube && !isClosing) {
+            if (auto m = app::loadStaticCubemapModel(opt.root, track, *screen.graphics())) staticCubemapModel.emplace(std::move(*m));
+        }
         splash.onLoaded();
         std::printf("TIME TO INIT: %f\n", nowMS() - t0);
         return true;
@@ -830,7 +849,20 @@ int main(int argc, char** argv) {
                     // The scene camera's skyBox (Camera +0x98).
                     if (!skyBox) skyBox = std::make_unique<render::SkyBox>(gm);
                     pass.skyBox = [&](const render::RenderContext& ctx) { skyBox->render(ctx); };
+                    // Sim::initStaticCubemap's draw, at the first scene frame
+                    // (see loadSim); the model deleted after it.
+                    if (sceneCube && staticCubemapModel && staticCubemapModel->root) {
+                        app::renderStaticCubemap(*sceneCube, *staticCubemapModel->root, cam.matrix, pass.skyBox);
+                        staticCubemapModel.reset();
+                    }
                     shadowMaps->shadowMapPass(pass, cam.matrix, cam.nearPlane, *session->scene);
+                    // CameraForward::render (0x14021fc40): after the shadow
+                    // maps, CubeMapRenderer::render(cubeMap, blurredNode, this)
+                    // — blurredNode is the scene here (Sim's blurred/
+                    // unblurred split is not ported; with video.ini's
+                    // FACES_PER_FRAME 0 no face is drawn and the node is not
+                    // read).
+                    if (sceneCube) sceneCube->renderer.render(*sceneCube->cubeMap, *session->scene, cam.matrix, pass.skyBox);
                     kgl::kglSetRenderTargets(kgl::kglGetScreenRenderTarget(), kgl::kglGetScreenDepthTarget());
                     gm.setViewport(0, 0, gm.videoSettings.width, gm.videoSettings.height);
                     std::vector<kgl::KGLRenderTarget*> shadowRT;

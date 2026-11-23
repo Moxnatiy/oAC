@@ -21,9 +21,8 @@ public:
     explicit SkyBox(GraphicsManager& graphics);
 
     // render(ctx) (0x14021d0d0): not a cube-map camera → the mesh's render
-    // (vtable +0x18); a cube-map camera (not ported) draws it with
-    // ksSkyCubemap and the lighting colours × skyboxGain. Then renderClouds
-    // (not ported).
+    // (vtable +0x18); a cube-map camera draws it with ksSkyCubemap and the
+    // lighting colours × skyboxGain. Then renderClouds (not ported).
     void render(const RenderContext& ctx);
 
     float skyboxGain() const { return skyboxGain_; }

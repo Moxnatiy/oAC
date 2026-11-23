@@ -1,5 +1,7 @@
 #include "render/pvs_processor.h"
 
+#include "render/cube_map.h"
+
 #include <algorithm>
 
 namespace oac::render {
@@ -28,7 +30,7 @@ PvsProcessor::PvsProcessor()
 
 void PvsProcessor::begin(const RenderContext* rc, const CameraLod* camera, const CameraMeshFilter* meshFilter,
                          PvsRenderMode mode, const std::vector<kgl::KGLRenderTarget*>* shadowMaps,
-                         kgl::KGLTexture* cubeMap) {
+                         const CubeMap* cubeMap) {
     rc_ = rc;
     camera_ = camera;
     meshFilter_ = meshFilter;
@@ -165,7 +167,8 @@ void PvsProcessor::doRenderCalls() {
     }
     const std::size_t nShadow = shadowMaps_ != nullptr ? shadowMaps_->size() : 0;
     for (std::size_t s = 0; s < nShadow; ++s) kgl::kglSetTextureRT(static_cast<unsigned>(s + 6), (*shadowMaps_)[s]);
-    // The cube map at slot 10: kglSetTextureCubeMap (not ported).
+    // The cube map at slot 10 (0x14022ac80: kglSetTextureCubeMap(cubeMap->kid, 10)).
+    if (cubeMap_ != nullptr) cubeMap_->apply(10);
     const DrawCall* prev = nullptr;
     for (int n = 0; n < drawCallCount_; ++n) {
         const DrawCall& d = drawCalls_[static_cast<std::size_t>(n)];

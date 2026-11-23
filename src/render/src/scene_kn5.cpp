@@ -172,6 +172,8 @@ Kn5Scene buildKn5Scene(const model::Kn5File& file, std::span<const std::uint8_t>
     // Path::getPath(loadingFilename) + "::" + its name: the kn5's folder, so
     // the files of one folder (a car's LODs) share their textures.
     const std::string folder = pathGetPath(fileName);
+    // loadMaterialsBinary (0x140216240): the file's texture count first.
+    std::printf("Loading %d textures\n", static_cast<int>(file.textures.size()));
     // loadTexture (0x1402171a0), for each active texture.
     for (const model::Kn5Texture& t : file.textures) {
         if (t.active == 0) continue;

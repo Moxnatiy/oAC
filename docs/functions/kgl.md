@@ -370,7 +370,7 @@ textures are mostly 0 / 255 (the pit indicator's: 171 266 texels at 0,
 `createDeviceAndSwapChain`, `kglInit`, `kglOpenWindow`, `kglResizeBuffers`,
 the render targets (`kglCreateRenderTarget`, `…Depth`, `kglSetRenderTarget(s)`,
 `kglResolveRenderTarget`, `kglCreateTextureFromRT`,
-`kglRenderTargetSaveToFile`), the cube maps, the timestamp queries, the
+`kglRenderTargetSaveToFile`), the timestamp queries, the
 fonts (`kglCreateFont`, `kglBlitStringWide`, `CCollectionLoader` — read in
 acs.md), `kglSaveScreenCapture`, `kglGetVideoModesList`.
 
@@ -473,3 +473,40 @@ acs.md), `kglSaveScreenCapture`, `kglGetVideoModesList`.
   ResolveSubresource(dst texture, 0, src texture, 0, {0x1c, 10, ?, 0x36,
   0x29}[f]) — format 2 leaves the stack slot unset (not established what it
   holds).
+
+### Cube maps (read 2026-11-23, `ghidra_projects/decomp/cubemap.c`)
+
+`KGLCubeMap` (0x58): `size` 0x0, `mips` 0x4, `txDepth` 0x8,
+`dsvDepthSingle` 0x10, `txCube` 0x18, `rtvCubeSingle[6]` 0x20, `srvCube`
+0x50.
+
+* `kglCreateCubeMap(size, format, mips)` 0x140018a30: `new KGLCubeMap(
+  device, size, format, mips)` (ctor 0x140023530):
+  * txDepth: size × size, MipLevels = mips, ArraySize 1, D16_UNORM (0x37),
+    one sample, DEFAULT, DEPTH_STENCIL (0x40) — "ERROR: FAILED TO CREATE
+    CUBE DEPTH %d"; its DSV: D16_UNORM, TEXTURE2D (3), mip 0 — "…CUBE DSV
+    SINGLE";
+  * txCube: format 1 → R16G16B16A16_FLOAT (10), anything else →
+    R8G8B8A8_UNORM (0x1c); MipLevels = mips, ArraySize 6, one sample,
+    DEFAULT, RENDER_TARGET | SHADER_RESOURCE (0x28), MiscFlags
+    GENERATE_MIPS | TEXTURECUBE (5) — "…CUBE TEXTURE";
+  * six RTVs: TEXTURE2DARRAY (5), mip 0, FirstArraySlice i, ArraySize 1 —
+    "…CUBE RTV SINGLE";
+  * the SRV: TEXTURECUBE (9), most detailed mip 0, MipLevels = mips —
+    "…CUBE SRV".
+* `kglDestroyCubeMap` 0x140018b00; the dtor 0x1400237a0 releases the five
+  kinds of object.
+* `kglCubeMapBeginFace(c, face)` 0x140018b30: `OMSetRenderTargets(1,
+  &rtvCubeSingle[face], dsvDepthSingle)` (vtable +0x108); `RSSetViewports`
+  {0, 0, size, size, 0, 1} (+0x160); `activeDepthStencilView` = the DSV.
+  No clear (the camera clears).
+* `kglCubeMapEndFace` 0x140017870: `C2 00 00` — RET 0, nothing.
+* `kglCubeMapGenerateMips(c, level)` 0x140019310: `GenerateMips(srvCube)`
+  (+0x1b0) when mips > 1 and level == 0xffffffff.
+* `kglSetTextureCubeMap(c, slot)` 0x1400192c0: `PSSetShaderResources(slot,
+  1, &srvCube)` (+0x40), a null view for a null cube.
+
+Ported (`kgl/kgl.h`): the cube is one SDL_GPU cube texture; a face's RTV
+is a `KGLRenderTarget` over it with `layer` = the slice (the colour
+target's `layer_or_depth_plane`); GenerateMips is
+`SDL_GenerateMipmapsForGPUTexture`.

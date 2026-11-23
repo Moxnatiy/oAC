@@ -31,6 +31,7 @@ struct PassCamera {
     float nearPlane = 0.0f;                // 0x70 (cbCamera 0xd0)
     float farPlane = 0.0f;                 // 0x74 (cbCamera 0xd4)
     bool isMirror = false;                 // 0x1bc
+    bool isCubeMapCamera = false;          // 0x1c4 (CubeMapRenderer's camera: true)
     // SkyBox::render(ctx) (skyBox 0x98): null → no sky (not ported).
     std::function<void(const RenderContext&)> skyBox;
 };
@@ -54,5 +55,13 @@ void clearBuffers(GraphicsManager& graphics, const PassCamera& camera);
 //     depth normal.
 void renderPass(GraphicsManager& graphics, PassCamera& camera, Node& root,
                 const std::vector<kgl::KGLRenderTarget*>* shadowRT = nullptr);
+
+// Camera::render(root, dt) (0x14020f160) — a plain Camera's draw (the cube
+// map's faces): a CameraMeshFilter(camera, Opaque, (int)maxLayer), a
+// MaterialFilter, a RenderContext; renderCamera; clearBuffers; with a sky
+// the same sky step as renderPass's; pvs begin(Classic, no shadow maps, no
+// cube map), root->render, pvs end. No depth or cull mode of its own, no
+// transparent pass.
+void renderSimple(GraphicsManager& graphics, PassCamera& camera, Node& root);
 
 } // namespace oac::render

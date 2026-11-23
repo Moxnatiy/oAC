@@ -23,6 +23,8 @@
 
 namespace oac::render {
 
+class CubeMap;
+
 // PvsRenderMode (acs.pdb).
 enum class PvsRenderMode { Classic = 0, Default = 1, Shadows = 2 };
 
@@ -37,7 +39,7 @@ public:
     // meshCount = 0. `camera`: what the stages read of rc->camera
     // (matrix's translation, fov, frustum).
     void begin(const RenderContext* rc, const CameraLod* camera, const CameraMeshFilter* meshFilter, PvsRenderMode mode,
-               const std::vector<kgl::KGLRenderTarget*>* shadowMaps, kgl::KGLTexture* cubeMap);
+               const std::vector<kgl::KGLRenderTarget*>* shadowMaps, const CubeMap* cubeMap);
     // submitMesh: absent from the binary (see above).
     void submit(Mesh* mesh);
     // end (0x14022b120): doExclusion, doDistanceAndLod, doFrustumCulling;
@@ -92,7 +94,7 @@ private:
     void prepareDrawCallsDefault();
     // doRenderCalls (0x14022ac80): sort (compareDrawCalls); cbCamera,
     // cbLighting, cbShadowMap touched and committed; shadow maps at slots
-    // 6..; the cube map at 10 (kglSetTextureCubeMap — not ported); then
+    // 6..; the cube map at 10 (kglSetTextureCubeMap(cubeMap->kid, 10)); then
     // each call, setting only what changed from the previous one: shader,
     // the material's textures (not over the shadow maps' and the cube map's
     // slots) and CBuffers, blend, cull, depth, vb, ib; a matrix into
@@ -104,7 +106,7 @@ private:
     const CameraMeshFilter* meshFilter_ = nullptr;                 // rc->meshFilter
     PvsRenderMode renderMode_ = PvsRenderMode::Classic;            // 0x8
     const std::vector<kgl::KGLRenderTarget*>* shadowMaps_ = nullptr; // 0x10
-    kgl::KGLTexture* cubeMap_ = nullptr;                           // 0x18
+    const CubeMap* cubeMap_ = nullptr;                             // 0x18
     int meshCount_ = 0;                                            // 0x20
     std::vector<Mesh*> meshPtrs_;                                  // 0x28
     std::vector<std::uint16_t> flags_;                             // 0x8028

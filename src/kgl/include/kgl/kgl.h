@@ -35,6 +35,7 @@ struct KGLSampler;
 struct KGLVertexBuffer;
 struct KGLIndexBuffer;
 struct KGLRenderTarget;
+struct KGLCubeMap;
 
 // kglInit's part that is ours: the device, the swapchain's format, the
 // video settings' antialiasing samples (the cull state 0's multisample
@@ -144,6 +145,26 @@ void kglSetTextureRT(unsigned slot, KGLRenderTarget* rt);
 KGLTexture* kglCreateTextureFromRT(KGLRenderTarget* rt);
 unsigned kglRenderTargetGetWidth(KGLRenderTarget* rt);
 unsigned kglRenderTargetGetHeight(KGLRenderTarget* rt);
+
+// ---- cube maps (KGLCubeMap.cpp; docs/functions/kgl.md "Cube maps") -----
+// kglCreateCubeMap(size, format, mips) (0x140018a30; KGLCubeMap ctor
+// 0x140023530): a D16 depth buffer of `mips` levels, a cube of `mips`
+// levels — format 1 R16G16B16A16_FLOAT, anything else R8G8B8A8_UNORM —
+// with a target view per face and a cube view.
+KGLCubeMap* kglCreateCubeMap(unsigned size, unsigned format, unsigned mips);
+// kglDestroyCubeMap (0x140018b00).
+void kglDestroyCubeMap(KGLCubeMap* c);
+// kglCubeMapBeginFace(c, face) (0x140018b30): face's target with the cube's
+// depth buffer, the viewport size × size.
+void kglCubeMapBeginFace(KGLCubeMap* c, unsigned face);
+// kglCubeMapEndFace (0x140017870): nothing (a bare RET).
+void kglCubeMapEndFace(KGLCubeMap* c);
+// kglCubeMapGenerateMips(c, level) (0x140019310): the mip chain from level
+// 0, when the cube has more than one level and `level` is 0xffffffff.
+void kglCubeMapGenerateMips(KGLCubeMap* c, unsigned level);
+// kglSetTextureCubeMap(c, slot) (0x1400192c0): the cube view at a pixel
+// slot (null: none).
+void kglSetTextureCubeMap(KGLCubeMap* c, unsigned slot);
 
 // ---- state and drawing (kgl.cpp) --------------------------------------
 void kglSetPrimitiveType(unsigned type); // 0 triangles, 1 lines, 2 line strip, 3 triangle strip

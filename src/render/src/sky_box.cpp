@@ -1,6 +1,8 @@
 #include "render/sky_box.h"
 
 #include "config/ini.h"
+#include "render/camera_pass.h"
+#include "render/graphics_manager.h"
 #include "render/resource_store.h"
 #include "render/shape_builder.h"
 
@@ -24,8 +26,32 @@ SkyBox::SkyBox(GraphicsManager& g) : graphics(g) {
 }
 
 void SkyBox::render(const RenderContext& ctx) {
-    // The cube-map camera branch is not ported (no cube-map camera yet).
-    if (mesh_) mesh_->render(ctx);
+    if (ctx.camera == nullptr || !ctx.camera->isCubeMapCamera) {
+        if (mesh_) mesh_->render(ctx);
+    } else {
+        // A cube-map camera (0x14021d0d0): the whole lightingSettings kept;
+        // ambientHigh, ambientLow, horizonHigh, horizonLow, lightColor,
+        // skyLow, skyHigh each × skyboxGain (gain · component, in that
+        // order); the mesh's material's shader (+0x20) swapped for
+        // ksSkyCubemap; updateLightingSetttings; the mesh (vtable +0x18);
+        // every lighting field restored, updateLightingSetttings, the
+        // shader back. (The mesh is dereferenced without a null check.)
+        LightingSettings& l = graphics.lightingSettings;
+        const LightingSettings saved = l;
+        const float gain = skyboxGain_;
+        for (core::vec3f* c : {&l.ambientHigh, &l.ambientLow, &l.horizonHigh, &l.horizonLow, &l.lightColor, &l.skyLow, &l.skyHigh}) {
+            c->x = gain * c->x;
+            c->y = gain * c->y;
+            c->z = gain * c->z;
+        }
+        Shader* const shader = mesh_->material->shader;
+        mesh_->material->shader = cubemapSkyShader;
+        graphics.updateLightingSetttings();
+        mesh_->render(ctx);
+        l = saved;
+        graphics.updateLightingSetttings();
+        mesh_->material->shader = shader;
+    }
     // renderClouds (0x14021d4b0): not ported.
 }
 

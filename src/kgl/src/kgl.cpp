@@ -162,6 +162,20 @@ struct KGLRenderTarget {
     unsigned width = 0, height = 0;
     int samples = 1;
     int mips = 1;
+    // The array slice a view renders into (a cube map's face: the RTV's
+    // FirstArraySlice); 0 for every other target.
+    unsigned layer = 0;
+};
+
+// KGLCubeMap (acs.pdb, 0x58): size 0x0, mips 0x4, txDepth 0x8,
+// dsvDepthSingle 0x10, txCube 0x18, rtvCubeSingle[6] 0x20, srvCube 0x50.
+// The depth texture with its view is `depth`; the six RTVs are `faces`
+// (views of `cube`, one array slice each); the SRV is `cube` itself.
+struct KGLCubeMap {
+    unsigned size = 0, mips = 0;
+    KGLRenderTarget depth;
+    SDL_GPUTexture* cube = nullptr;
+    KGLRenderTarget faces[6];
 };
 
 namespace {
@@ -260,6 +274,7 @@ SDL_GPURenderPass* beginOn(KGLRenderTarget* color, KGLRenderTarget* depth, const
     SDL_GPUDepthStencilTargetInfo d{};
     if (textureOf(color) != nullptr) {
         c.texture = color->texture;
+        c.layer_or_depth_plane = color->layer;
         c.load_op = clearColor != nullptr ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
         if (clearColor != nullptr) c.clear_color = *clearColor;
         c.store_op = resolveInto != nullptr ? SDL_GPU_STOREOP_RESOLVE_AND_STORE : SDL_GPU_STOREOP_STORE;
@@ -913,6 +928,88 @@ KGLTexture* kglCreateTextureFromRT(KGLRenderTarget* rt) {
 
 unsigned kglRenderTargetGetWidth(KGLRenderTarget* rt) { return rt != nullptr ? rt->width : 0; }
 unsigned kglRenderTargetGetHeight(KGLRenderTarget* rt) { return rt != nullptr ? rt->height : 0; }
+
+// ---- cube maps ------------------------------------------------------------
+
+KGLCubeMap* kglCreateCubeMap(unsigned size, unsigned format, unsigned mips) {
+    auto* c = new KGLCubeMap;
+    c->size = size;
+    c->mips = mips;
+    // txDepth: size × size, `mips` levels, one slice, D16_UNORM (0x37),
+    // DEPTH_STENCIL (0x40); its DSV: TEXTURE2D, mip 0.
+    c->depth.format = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
+    c->depth.depth = true;
+    c->depth.width = c->depth.height = size;
+    c->depth.mips = static_cast<int>(std::max(1u, mips));
+    c->depth.texture = makeTargetTexture(c->depth.format, true, size, size, 1, c->depth.mips);
+    if (c->depth.texture == nullptr) std::printf("ERROR: FAILED TO CREATE CUBE DEPTH %d\n", 0);
+    // txCube: format 1 → R16G16B16A16_FLOAT (10), anything else →
+    // R8G8B8A8_UNORM (0x1c); `mips` levels, 6 slices, RENDER_TARGET |
+    // SHADER_RESOURCE (0x28), GENERATE_MIPS | TEXTURECUBE (5).
+    const SDL_GPUTextureFormat f = format == 1 ? SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    SDL_GPUTextureCreateInfo t{};
+    t.type = SDL_GPU_TEXTURETYPE_CUBE;
+    t.format = f;
+    t.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    t.width = t.height = std::max(1u, size);
+    t.layer_count_or_depth = 6;
+    t.num_levels = std::max(1u, mips);
+    t.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    c->cube = SDL_CreateGPUTexture(g.device, &t);
+    if (c->cube == nullptr) std::printf("ERROR: FAILED TO CREATE CUBE TEXTURE\n");
+    // rtvCubeSingle[i]: TEXTURE2DARRAY, mip 0, FirstArraySlice i, one slice.
+    for (unsigned i = 0; i < 6; ++i) {
+        KGLRenderTarget& r = c->faces[i];
+        r.texture = c->cube;
+        r.format = f;
+        r.width = r.height = size;
+        r.mips = static_cast<int>(t.num_levels);
+        r.layer = i;
+    }
+    return c;
+}
+
+void kglDestroyCubeMap(KGLCubeMap* c) {
+    if (c == nullptr) return;
+    for (KGLRenderTarget* rt : {&c->faces[0], &c->faces[1], &c->faces[2], &c->faces[3], &c->faces[4], &c->faces[5], &c->depth}) {
+        if (g.activeColor == rt || g.activeDepth == rt) {
+            endPass();
+            if (g.activeColor == rt) g.activeColor = nullptr;
+            if (g.activeDepth == rt) g.activeDepth = nullptr;
+        }
+    }
+    for (auto& b : g.textures) {
+        if (b == c->cube) b = nullptr;
+    }
+    if (c->cube != nullptr) SDL_ReleaseGPUTexture(g.device, c->cube);
+    if (c->depth.texture != nullptr) SDL_ReleaseGPUTexture(g.device, c->depth.texture);
+    delete c;
+}
+
+void kglCubeMapBeginFace(KGLCubeMap* c, unsigned face) {
+    // OMSetRenderTargets(1, &rtvCubeSingle[face], dsvDepthSingle); the
+    // viewport {0, 0, size, size, 0, 1}; activeDepthStencilView = the DSV.
+    kglSetRenderTargets(&c->faces[face], &c->depth);
+    kglSetViewport(0.0f, 0.0f, static_cast<float>(c->size), static_cast<float>(c->size));
+}
+
+void kglCubeMapEndFace(KGLCubeMap*) {
+    // 0x140017870 is a bare RET.
+}
+
+void kglCubeMapGenerateMips(KGLCubeMap* c, unsigned level) {
+    // GenerateMips(srvCube) when the cube has more than one level and the
+    // level asked is −1 (0xffffffff).
+    if (c->mips > 1 && level == 0xffffffffu && g.commands != nullptr && c->cube != nullptr) {
+        endPass();
+        SDL_GenerateMipmapsForGPUTexture(g.commands, c->cube);
+    }
+}
+
+void kglSetTextureCubeMap(KGLCubeMap* c, unsigned slot) {
+    // PSSetShaderResources(slot, 1, &srvCube), or a null view.
+    if (slot < g.textures.size()) g.textures[slot] = c != nullptr ? c->cube : nullptr;
+}
 
 KGLSampler* kglCreateSampler(unsigned filter, unsigned address, unsigned maxAnisotropy, float mipLodBias) {
     SDL_GPUSamplerCreateInfo si{};
