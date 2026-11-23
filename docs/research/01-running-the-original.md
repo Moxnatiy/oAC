@@ -194,6 +194,34 @@ the splash's 1 px. `Screen2D::text` now shifts each string by `usWinAscent
 · size − TTF_GetFontAscent`; the splash went from 0.27 % to 0.264 % of
 pixels differing. Not compared: the leaderboard on the right (not ported).
 
+## The scene camera of a shot (2026-11-23)
+
+The start camera picks random targets, so a shot of the original and a
+frame of ours were never of the same view. `tools/ac_camera_probe/run.sh
+<dir> [s]` starts the original, and `s` seconds after TIME TO INIT its
+`ac_camera_probe.exe` posts F8 itself and reads the scene camera
+(ScreenCapturer → sim +0x60 → sceneCamera +0x238: fov, matrix, near, far,
+aspectRatio, the shadow splits) while the shot is pending. The shot is
+saved on the third end of frame after F8 (ScreenCapturer's evOnEndFrame
+lambda 0x140162b60: frameSkip +0x58 counts while readyToCapture +0xb8 is
+set; above 2 → saveScreen, the frame just drawn), so the camera of the
+shot is the last one read with frameSkip 2. Measured twice: two distinct
+matrices with frameSkip 2 (the frame-2 one and the shot's), so the shot's
+is known; the start camera moves less than 1e-5 per frame at 4 s.
+
+`openasetto --camera <dir>/camera.txt` draws from that camera (its shadow
+splits too). First result (`captures/camshot`, solid_red — the skin the
+original drew, set through `--race-ini`; 4 s): the two frames overlay — the
+track, the barrier, the car and the reflections land on the same pixels
+within a few. What still differs (`frame_diff --region`, mean |d| over
+255; the shot is a JPEG): road 7.9, paint 9.5, grass 14.6, rear deck 25.9,
+wheel 68.2. Seen side by side: our specular highlights on the paint are
+smaller and brighter than the original's; the wheels' spokes are at
+another angle (the wheel's rotation is not the original's); the car sits
+a few pixels off (its pose at rest after a session start — not
+bit-reproducible, 02-measuring-the-original.md); the GUI is in ours and
+not in the shot (ScreenCapturer hides it for the shot).
+
 ## Open
 
 * The launcher's UI needs .NET Framework 4.x in the bottle (wine-mono fails, above).

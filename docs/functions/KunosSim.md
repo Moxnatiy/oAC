@@ -984,9 +984,11 @@ FACES_PER_FRAME 0, FARPLANE 500): our log's `LOADING MODEL
 content/objects3D/cubemap_model.kn5` / `VERSION=5` / `Loading 6 textures`
 equal the original's, in the same place (between Sim::Sim and TIME TO
 INIT). The car's paint now reflects the static cube (sky above, the
-model's grass and trees below), as in the original's frames; a pixel
-comparison is **not made**: the start camera of the shots is not ours
-(it draws random targets), so the views differ.
+model's grass and trees below), as in the original's frames. From the
+original's own camera (tools/ac_camera_probe, `captures/camshot`) the
+reflections land where the original's do; our specular highlights are
+smaller and brighter than its (01-running-the-original.md, "The scene
+camera of a shot") — which term of the shader differs is not established.
 
 ### `PvsProcessor` (acs.pdb 0x9f030) — read 2026-11-23
 

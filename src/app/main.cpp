@@ -9,7 +9,7 @@
 //   openasetto [--root <install>] [--race-ini <race.ini>]
 //              [--top] [--screenshot <out.bmp> [--frames N]] [--splash-screenshot <out.bmp>]
 //              [--benchmark <acr> [--replay-frame k] [--onboard-ini <ini>]]
-//              [--size W H]
+//              [--size W H] [--free-camera] [--camera <ac_camera_probe file>]
 //
 // Controls: with the ESC menu shown the mouse is the GUI's (clicks, roll-over);
 // with it hidden the mouse looks. W/A/S/D move, Q/E down/up, Shift faster,
@@ -57,6 +57,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <optional>
@@ -88,7 +89,51 @@ struct Options {
     // --free-camera: the session seen from our free camera (a viewing aid)
     // instead of the game's start camera.
     bool freeCamera = false;
+    // --camera <file>: the scene camera fixed to one the original drew
+    // (tools/ac_camera_probe: fov, near, far, matrix, shadow splits) — a
+    // measuring aid, so a frame of ours compares with the original's shot.
+    fs::path cameraFile;
 };
+
+// tools/ac_camera_probe's file: `fov f`, `near f`, `far f`, `aspect f`,
+// `matrix` 16 floats, `splits` 4 floats; `#` lines are comments.
+struct FixedCamera {
+    float fov = 0, nearPlane = 0, farPlane = 0;
+    core::mat44f matrix;
+    float splits[4] = {};
+};
+
+std::optional<FixedCamera> loadFixedCamera(const fs::path& file) {
+    std::ifstream in(file);
+    if (!in) return std::nullopt;
+    FixedCamera c;
+    int seen = 0;
+    std::string key;
+    while (in >> key) {
+        if (key[0] == '#') {
+            std::getline(in, key);
+        } else if (key == "fov") {
+            in >> c.fov, seen |= 1;
+        } else if (key == "near") {
+            in >> c.nearPlane, seen |= 2;
+        } else if (key == "far") {
+            in >> c.farPlane, seen |= 4;
+        } else if (key == "matrix") {
+            float m[16];
+            for (float& v : m) in >> v;
+            static_assert(sizeof(core::mat44f) == sizeof m);
+            std::memcpy(&c.matrix, m, sizeof m);
+            seen |= 8;
+        } else if (key == "splits") {
+            for (float& s : c.splits) in >> s;
+            seen |= 16;
+        } else {
+            std::getline(in, key); // aspect and anything else: not used
+        }
+    }
+    if (!in.eof() || seen != 31) return std::nullopt;
+    return c;
+}
 
 double nowMS() {
     using namespace std::chrono;
@@ -155,6 +200,7 @@ int main(int argc, char** argv) {
         else if (a == "--race-ini" && i + 1 < argc) opt.raceIni = argv[++i];
         else if (a == "--top") opt.top = true;
         else if (a == "--free-camera") opt.freeCamera = true;
+        else if (a == "--camera" && i + 1 < argc) opt.cameraFile = argv[++i];
         else if (a == "--screenshot" && i + 1 < argc) opt.screenshot = argv[++i];
         else if (a == "--frames" && i + 1 < argc) opt.frames = std::atoi(argv[++i]);
         else if (a == "--splash-screenshot" && i + 1 < argc) opt.splashScreenshot = argv[++i];
@@ -465,6 +511,14 @@ int main(int argc, char** argv) {
     };
 
     std::optional<app::SessionView> session;
+    std::optional<FixedCamera> fixedCamera;
+    if (!opt.cameraFile.empty()) {
+        fixedCamera = loadFixedCamera(opt.cameraFile);
+        if (!fixedCamera) {
+            std::fprintf(stderr, "ERROR: cannot read the camera file %s\n", opt.cameraFile.string().c_str());
+            return 2;
+        }
+    }
     std::optional<app::SunAnimator> sunAnimator;
     std::unique_ptr<app::PhysicsSession> physicsSession;
     std::optional<app::CameraModeStart> startCamera;
@@ -818,8 +872,15 @@ int main(int argc, char** argv) {
                 cam.farPlane = 5000.0f;
                 cam.matrix = gfx::inverseRigid(gfx::createLookAt(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
                 float splits[4] = {0, 0, 0, 0};
-                const bool startCam = startCameraOut && !opt.freeCamera;
-                if (startCam) {
+                const bool startCam = (startCameraOut && !opt.freeCamera) || fixedCamera;
+                if (fixedCamera) {
+                    // --camera: the original's camera of a shot.
+                    cam.matrix = fixedCamera->matrix;
+                    cam.fov = fixedCamera->fov;
+                    cam.nearPlane = fixedCamera->nearPlane;
+                    cam.farPlane = fixedCamera->farPlane;
+                    for (int i = 0; i < 4; ++i) splits[i] = fixedCamera->splits[i];
+                } else if (startCam) {
                     cam.matrix = startCameraOut->matrix;
                     cam.fov = startCameraOut->fov;
                     cam.nearPlane = startCameraOut->nearPlane;
