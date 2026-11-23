@@ -1156,3 +1156,43 @@ The UDP remote telemetry is `RemoteTelemetryUDP` (log.txt: `RemoteTelemetryUDP
 :: creating socket on port 9996`; acs.pdb: ctor 0x1401468e0, `listen`
 0x140146cc0, `onLapUpdateEvent` 0x1401473a0, `update` 0x140147660,
 `updateListeners` 0x140147680, `updateRTCarInfo` 0x1401477c0) — not read yet.
+
+## `CarAnimations` (CarAnimations.obj, acs.pdb 0xa8) — read 2026-11-23
+
+Made by `CarAvatar::initCommonPostPhysics` (0x1400d66ba), a GameObject
+`CAR_ANIMATIONS`. Fields: `car` 0x58, `CarAnimation* shiftUp` 0x60,
+`shiftDown` 0x68, `shift` 0x70, `carSteerExtra` 0x78, `vector<WingAnimation*>
+wings` 0x80, `unique_ptr<CarAnimation> door` 0x98, `float
+doorAnimationTarget` 0xa0 (ctor 0). `CarAnimation` (0x30): `bool active` 0x0,
+`Animation animation` 0x8, `float time` 0x20, `float direction` 0x24,
+`unique_ptr<AnimationPlayer> player` 0x28.
+
+**ctor** (0x140060ba0), in order, each only when `Path::fileExists`:
+`content/cars/<unixName>/animations/car_shift_dw.ksanim` → shiftDown,
+`car_shift_up.ksanim` → shiftUp, `car_shift.ksanim` → shift,
+`car_steer_extra.ksanim` → carSteerExtra — each an `Animation::load` and an
+`AnimationPlayer(animation, car->bodyTransform, eOnlyAnimated)`. Then
+`data/wing_animations.ini` (`CarAvatar::openINI`: data.acd first): `[HEADER]
+VERSION` (1 without the section); `[ANIMATION_i]` from 0 while the section
+exists: a WingAnimation (0x48) with `FILE` (under `animations/`), `MIN`
+(`zero`), `MAX` (`one`), `WING` (`wingIndex`), `INVERTED` (when the key
+exists, ≠ 0), `SPEED` (version > 1 only), its player as above. Last the
+door: `car_door_L.ksanim` (0x1404add48), or `car_door_R.ksanim`
+(0x1404add88) when `0 > driverEyesPosition.x` (COMISS 0x140061a84,
+CarAvatar 0x218); when the file exists, `door` with its player.
+
+**`setDoorOpen(bool)`** (0x140062140): doorAnimationTarget = 1 or 0.
+**Who**: `CarAvatar::update` (0x1400db830): for car guid 0 while the camera
+manager's mode is `eStart`, the active driver model hidden
+(`DriverModel::setVisible(false)`) and `setDoorOpen(true)` (0x1400dbbf2);
+otherwise `setDoorOpen(false)` (0x1400dbc05), then the dash-camera checks.
+
+**`update(dt)`** (0x140062160): carSteerExtra's player at `0.5 −
+(steer / steerLock)·0.5` (physicsState.steer, physicsInfo.steerLock); each
+wing: a value from the car's `wingsStatus[wingIndex]` +0xc (angle) — `(a −
+zero)/one` or, inverted, `|(min(a, one) − zero)/one − 1|` — clamped to
+[0, 1], moved at most `speed·dt` from the player's position when speed > 0;
+shiftUp and shift follow the active driver model's `shiftPlayer` position,
+shiftDown `DriverModel::getShiftDownPlayerCurrentPosition`; the door:
+`d = target − pos`; when `dt ≤ |d|`, pos + sign(d)·dt (sign −1, 0 or 1 by
+the d ≤ 0 / 0 ≤ d tests), else the target itself.

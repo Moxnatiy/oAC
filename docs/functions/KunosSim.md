@@ -1271,3 +1271,62 @@ same view).
    skid marks, flames — each when the frame shows it.
 7. **The camera the shots use**: the start camera (`CameraModeStart`) or a
    fixed one, so the frames compare.
+
+## Animations: `Animation` (`.ksanim`), `AnimationPlayer`, `quatpos` (read 2026-11-23)
+
+**`Animation::load`** (0x140207b30) prints `LOADING ANIMATION: %S` and reads
+the file with `std::ifstream` (binary), no checks:
+
+| field | type | note |
+|---|---|---|
+| version | u32 | printed `VERSION: %d` |
+| setCount | i32 | |
+| per set: nameLength | i32 | |
+| name | `nameLength` bytes | no terminator; `string2wstring` → `AnimationSet::targetName` |
+| frameCount | i32 | `frames.resize(frameCount)` |
+| frames, version < 2 | frameCount × mat44f (64 B) | each through `quatpos(const mat44f&)` |
+| frames, version ≥ 2 | frameCount × quatpos (40 B) | read straight into the vector |
+
+After each set's frames, `isAnimated` is set when any frame's 40 bytes differ
+(`memcmp`) from frame 0's. `AnimationSet` (0x40): targetName 0x0,
+`vector<quatpos> frames` 0x20, `bool isAnimated` 0x38.
+
+**`quatpos`** (0x28): `XMFLOAT4 quat` 0x0, `vec3f pos` 0x10, `vec3f scale` 0x1c.
+`quatpos(const mat44f& m)` (0x140207700): pos = (M41, M42, M43); scale =
+`mat44f::getScale(m)` (0x1401f9b80); quat = `XMQuaternionNormalize(
+XMQuaternionRotationMatrix(m))` (0x1400c4540 — on the matrix as it is, scale
+included), the normalise inlined (`sqrtps` of the length² `x² + (z² + (y² +
+w²))` — the grouping is the disassembly's, see the port — a divide, NaN
+when the length is infinite, 0 when it is 0).
+
+`quatpos::lerp(const quatpos& to, float t)` (0x140208d30): the matrix of
+`XMQuaternionSlerpV(this.quat, to.quat, t)` (0x140107300, with
+`XMVectorATan2` 0x140107420 and `XMVectorSin` 0x140107790) by
+`XMMatrixRotationQuaternion` (inlined), the translation row `(to.pos −
+pos)·t + pos` per component, then `mat44f::setScale` (0x140209210) with
+`(to.scale − scale)·t + scale`.
+
+**`AnimationPlayer`** (0x28): `vector<AnimationPlayerSet> sets` 0x0,
+`timeLength` 0x18 (ctor 2.0), `debug` 0x1c, `loopPosition` 0x20 (0),
+`currentPos` 0x24 (ctor −1). `AnimationPlayerSet` (0x68): `Node* target`
+0x0, `vector<quatpos> frames` 0x8, `mat44f bakedMatrix` 0x20, `bool
+isActive` 0x60.
+
+* ctor `(Animation*, Node* root, AnimationAddingMode)` (0x140208570): for
+  each AnimationSet, `root->findChildrenByName(targetName)` (vtable +0x30)
+  and, for every node found, when the set `isAnimated` or the mode is
+  `eAllNodes`, a set {node, a copy of the frames, bakedMatrix 0, isActive
+  true}.
+* `setCurrentPos(float pos, bool force)` (0x140209040): nothing without
+  sets; p = clamp(pos, 0, 1); when p ≠ currentPos or force: n = the first
+  set's frame count; `f = (float)n · p` (n converted through int); f0 =
+  (int)f, f1 = f0 + 1, blend = clamp(f − f0, 0, 1); when n − 1 ≤ f0 (as
+  unsigned): f0 = f1 = n − 1, blend 0; when p ≤ 0: f0 0, f1 1, blend 0;
+  `debug` prints `pp:%f f0:%d f1:%d blend:%f`; then for each set
+  (`_For_each`, lambda f147815e at 0x140208390): when isActive, bakedMatrix
+  = frames[f0].lerp(frames[f1], blend), and when the target node
+  `isActive` (Node 0xd8) its `matrix` (0x8) = bakedMatrix; currentPos = p.
+* `getCurrentPos` (0x140208cc0) = currentPos; `getSetByNode` (0x140208cd0)
+  the set targeting a node, null unless active; `activateNodes(Node*)`
+  (0x140208b80): every set inactive, then active for the node and its
+  subtree (`activateNodesRec` 0x140208c30).
