@@ -14,83 +14,107 @@ Two measures, kept apart:
 Regenerate the tables:
 
 ```bash
-python3 tools/coverage.py "Game Files/acs.pdb" --top 40 --markdown
+python3 tools/coverage.py "Game Files/acs.pdb" --top 60 --markdown
 ```
 
-## Where it stands (2026-11-21)
+## Where it stands (2026-11-23)
 
 | block (docs/roadmap.md) | code | matched on the original |
 |---|---|---|
-| A — car and track data | `data.acd`, ini/lut readers, kn5, replays (`.acr`), the track's surfaces and AI spline (in part) | 178/178 archives, 1089/1089 kn5 read to the end; `LOCAL INERTIA` bit for bit for lotus_elise_sc |
+| A — car and track data | `data.acd`, ini/lut readers, kn5, `.ksanim`, replays (`.acr`), the track's surfaces and the AI spline | 178/178 archives, 1089/1089 kn5 and 1426/1426 `.ksanim` read to the end; `LOCAL INERTIA` bit for bit for lotus_elise_sc; magione's `fast_lane.ai` length 2455.793701 = the original's `TRACK LENGTH` |
 | B — the physics core | `PhysicsEngine::step` order, `PhysicsCore`, `RigidBodyODE`, ODE 0.13.1 vendored with acs.exe's `/fp:fast` rewrites, `Car::Car`, the CRT as msvcr120 computes it | **bit-exact**: the car at rest after a respawn, eight respawns, 13 300 steps, every published channel, tolerance 0 (03-car-at-rest.md) |
-| C — the instrument | the shared-memory pages (ours publishes the physics page), `ac_shm_log`, `telemetry_diff`, `rest_probe`, `ode_oracle` (any acs.exe function on our state), `ac_car_dump`, `ac_world_dump` | every physics step of the original logged without torn reads; per-function oracle in batch |
+| C — the instrument | the shared-memory pages (ours publishes the physics page), `ac_shm_log`, `telemetry_diff`, `rest_probe`, `ode_oracle` (any acs.exe function on our state), `ac_car_dump`, `ac_world_dump`, `ac_transponder_probe` | every physics step of the original logged without torn reads; per-function oracle in batch — 5610 cases over a step range in ~2 s (06-driven-case.md) |
 | D — the car's components | DWB suspension, anti-roll bars, V10 tyre + SCTM + thermal model, 2WD drivetrain, engine, brakes, setup, ABS, TC, SC, EDL, auto-shifter/clutch/blip, aero map, wings, DRS controller, tyre wear, colliders | **bit-exact over a driven lap**: lotus_elise_sc on magione, 44 975 steps (135 s), curbs, grass, sand (06-driven-case.md). Not ported: AWD, turbo, heave springs, ERS/KERS, strut/axle/ML suspensions, brake temperatures, `finalFF`, `rideHeight` |
-| E — input, session, AI, timing | race.ini session setup, `RaceManager` offline, the starting lights, `LapInvalidator`, `SpeedLimiter`; the original driven by `ac_input`/`ac_drive` | the session's temperatures; the lights' timing in log.txt. Not ported: `DICarControl` (our input), `AIDriver`/`AISpline` beyond the reads, timing (`TimeTransponder`), multiplayer |
-| F — the renderer | `kgl` over SDL_GPU (DXBC → MSL for all 2793 shaders), KunosSim's `GraphicsManager`, `CBuffer`, `Shader`, `ShaderManager`, `GLRenderer` | splash 0.264 % of pixels (glyph edges); ESC menu buttons ≤ 0.033/255. Not ported: the 3D scene (materials, `Model`/`Node` drawing, cameras, shadows, sky, HDR), YEBIS, render targets, cube maps, fonts (FW1) |
-| G — sound, UI, Python, multiplayer | ksGUI core (`GUI`, `Control`, `ActiveButton`, `Spinner` in part), the ESC menu, the race control screen; `UDPCommandListener` read | the menu frame against a capture. Not ported: `SystemApps` (0 of 383 KB), FMOD, Python, `ksNetwork`, `ACClient` |
+| E — input, session, AI, timing | race.ini session setup, `RaceManager` offline, the starting lights, `LapInvalidator`, `SpeedLimiter`, the lap timing (`TimeTransponder`, `RaceTimingServices`, `SplineLocator`); the original driven by `ac_input`/`ac_drive` | the session's temperatures; the lights' timing in log.txt; lap and sector crossings on **the same steps and the same ms** as ours, the locator equal on 14 193 samples (06-driven-case.md). Not ported: `DICarControl` (our input), `AIDriver` beyond the reads, the car cameras (`ksACCamera` 0 %, `CameraDrivableManager` 0.1 %), multiplayer; **no input-driven case compared with the original step for step yet** |
+| F — the renderer | `kgl` over SDL_GPU (DXBC → MSL for all 2793 shaders), KunosSim's `GraphicsManager`, `CBuffer`, `Shader`, `ShaderManager`, `GLRenderer`, the track's and the car's `Model`/`Node` drawing, `Camera`/`CameraForward`/`CameraShadowMapped`, YEBIS's CPU side (`src/yebis` over the `d3d.h` seam) | splash 0.264 % of pixels (glyph edges); ESC menu buttons ≤ 0.033/255; a frame taken by the original's own F8 against ours drawn from the same scene camera — the frames overlay within a few pixels and the car pose at the same step to 0.016 mm (01-running-the-original.md, "The scene camera of a shot"); `yebis_probe` 2475/2475 device-log lines against the oracle. Not ported: `CameraForwardYebis` (read 100 %), `YebisPP`, HDR, the stereo/VR and triple-screen cameras, `StringBlitter3D`; the post-processing is verified on the CPU side only — a GPU frame of the original needs RenderDoc, which is not part of the bottle |
+| G — sound, UI, Python, multiplayer | ksGUI core (`GUI`, `Control`, `ActiveButton`, `Spinner` in part), the ESC menu, the race control screen; `UDPCommandListener` and `RemoteTelemetryUDP` read | the menu frame against a capture. Not ported: `SystemApps` (4.8 % read, 0 % ported of 383 KB), `ksAudioFMOD` (5.2/1.9), Python, `ksNetwork`, `ACClient` (0.1 % of 52 KB) |
 
-**By code size, 19 % of Kunos's code is read and 15.5 % ported** (2026-10-21:
-9 % and 6 %). The physics is the bulk of it: **ksPhysicsAC is half read and
-43 % ported**, `ksPhysicsCoreODE` 64/60 %, `ksTyreModel` 88/88 %. The
-renderer has started: `KunosSim` 21/20 %, `kgl` 31/23 %. The game shell
-`acs` is 16/12 %, almost all of it the race entry chain (`RaceManager`,
-`Sim`, `CarAvatar`, `ReplayRecorder`).
+**By code size, 28.0 % of Kunos's code is read and 22.6 % ported** (2026-11-21:
+19.2 / 15.5; 2026-10-21: 9 / 6). The physics is the bulk of it: **ksPhysicsAC
+52.3 % read, 46.6 % ported**, `ksPhysicsCoreODE` 63.8/60.0 %, `ksTyreModel`
+88/88 %. The renderer: `KunosSim` 53.5/50.8 %, `kgl` 39.3/27.0 %. The game
+shell `acs` is 23.8/19.6 %, the race entry chain (`RaceManager` 70/65 %,
+`Sim` 82/74 %, `CarAvatar` 66/57 %, `ReplayRecorder` 85/85 %).
 
-Largest unread parts, by size:
+Reading runs ahead of porting, and where it does is the cheapest code left:
+`ksCameraYebis` (49.7 % read, 2.3 % ported — all of it
+`CameraForwardYebis`: **23 KB read to 100 %, ported 0 %**, while `YebisPP`'s
+19 KB is unread; our `src/yebis` ports YEBIS's CPU side, which is another
+library), and the classes below whose "read" is high and "ported" is not.
 
-* `acs` (1478 KB, 84 % unread) — `ACClient` (multiplayer), `ReplayInterface`,
-  `NetCarStateProvider`, `SteamInterface`, `DigitalInstruments`,
-  `CarAudioFMOD`, `TimeAttack`, `QuickMenuPitstop`, `PitStop`, `Flames`;
-* `SystemApps` (383 KB, untouched) — the built-in apps: camera, leaderboard,
+Largest unread parts, by size (classes from `--classes <library>`):
+
+* `SystemApps` (383 KB, 95 % unread) — the built-in apps: camera, leaderboard,
   AI, telemetry, chat, tyres, track map…;
-* `ksPhysicsAC` (390 KB, half unread) — `AIDriver`, `AISpline`,
-  `AISplineRecorder`, `Telemetry`, `SuspensionStrut`/`Axle`/`ML`, `RaceEngineer`,
-  `ERS`, `Kers`, `HeaveSpring`, `TyreTester`, `FFPostProcessor`;
-* `KunosSim` (184 KB, four fifths unread) — the cameras (`CameraForward`,
-  `CameraShadowMapped`, stereo/VR), `SkyBox`, `Material`, `Node`, `HDR`;
-* `ksGUI` (84 KB, 88 % unread) — `ListBox`, `Form`, `Slider`, `ScrollBar`,
+* `acs` (1478 KB, 76 % unread) — `ACClient` 52 KB, `ReplayInterface` 23,
+  `NetCarStateProvider` 22, `SteamInterface` 21, `DigitalInstruments` 21,
+  `DigitalItem` 19, `CarAudioFMOD` 18, `TimeAttack` 18, `QuickMenuPitstop` 18,
+  `EscMenuTimeTable` 14, `Flames` 14, `DragMode` 13, `AnalogInstruments` 13,
+  `ComparativeTelemetry` 13, `CameraDrivableManager` 12;
+* `ksPhysicsAC` (390 KB, 48 % unread) — `AIDriver` 33 KB,
+  `CarSetupSerializer` 12, `BrakeTempProxy` 8, `Track` 8, `SuspensionML` 8,
+  `Turbo` 7, `AIDriverController` 6, `SetupWindow` 6, `BrakeSystem` 5,
+  plus `AISplineRecorder`, `Telemetry`, `SuspensionStrut`/`Axle`, `TyreTester`,
+  `FFPostProcessor` (the 60 classes of the table below are the largest, so
+  the small ones are not listed);
+* `ksGUI` (84 KB, 87 % unread) — `ListBox`, `Form`, `Slider`, `ScrollBar`,
   `Taskbar`, `TabBar`;
-* `ksCameraYebis` (50 KB) and YEBIS itself (`ppfx_dx11_x64`, 643 KB, rule 15:
-  measured, not reversed), `ksAudioFMOD`, `ksParticleSystem`, `kml`,
-  `ksNetwork`, `ksPython`.
+* `kgl` (44 KB, 61 % unread);
+* `KunosSim` (184 KB) is now mostly read: what is left is `StereoCameraVive`
+  14 KB, `StereoCameraForward` 9, `StringBlitter3D` 4, `CameraTripleScreen` 3,
+  `HDR` 3;
+* `ksCameraYebis` (50 KB, half read — the game cameras over YEBIS) and YEBIS
+  itself (`ppfx_dx11_x64`, 643 KB, rule 15: measured, not reversed),
+  `ksAudioFMOD` (23 KB, 95 % unread), `ksParticleSystem`, `ksNetwork`,
+  `ksACCamera` (5 KB, unread: `CameraModeStart::draw`, `getAspectRatio`,
+  `ACCameraManager::applyMotionFx`, `CameraTrack::onDeactivate`), `ksPython`.
+
+Read but not ported, the largest across the per-library tables:
+`CameraForwardYebis` (23 KB, read 100 %), `DriverModel` (16 KB, 74.5 %),
+`ERS` (7 KB, 85.6 %), `Kers` (3 KB, 93.0 %), `HeaveSpring` (3 KB, 55.1 %),
+`RemoteTelemetryUDP` (3 KB, 67.5 %), `SlipStream` (1 KB, 84.8 %),
+`UDPCommandListener` (1 KB, 100 %), `PerformanceMeter` — some 55 KB of notes
+that are already written and wait only for code.
 
 ## Generated tables
+
+Regenerated 2026-11-23 with the command above (`--top 60`). Per-library class tables come from `--classes <library>`: the summary above quotes `KunosSim`, `acs`, `ksCameraYebis` and `ksACCamera`.
 
 ## The engine's own code
 
 | library | functions | code | read | read, by size | ported | ported, by size |
 |---|---|---|---|---|---|---|
-| ksPhysicsAC | 1087 | 390 KB | 245 (22.5 %) | 49.4 % | 194 (17.8 %) | 43.0 % |
+| ksPhysicsAC | 1087 | 390 KB | 293 (27.0 %) | 52.3 % | 249 (22.9 %) | 46.6 % |
 | ksTyreModel | 7 | 2 KB | 4 (57.1 %) | 88.0 % | 4 (57.1 %) | 88.0 % |
 | ksPhysicsCoreODE | 114 | 11 KB | 45 (39.5 %) | 63.8 % | 38 (33.3 %) | 60.0 % |
-| KunosSim | 729 | 184 KB | 118 (16.2 %) | 21.2 % | 101 (13.9 %) | 19.6 % |
-| kgl | 431 | 44 KB | 58 (13.5 %) | 31.1 % | 31 (7.2 %) | 23.0 % |
-| ksCameraYebis | 962 | 50 KB | 3 (0.3 %) | 1.9 % | 3 (0.3 %) | 1.9 % |
+| KunosSim | 729 | 184 KB | 261 (35.8 %) | 53.5 % | 237 (32.5 %) | 50.8 % |
+| kgl | 431 | 44 KB | 74 (17.2 %) | 39.3 % | 43 (10.0 %) | 27.0 % |
+| ksCameraYebis | 962 | 50 KB | 21 (2.2 %) | 49.7 % | 4 (0.4 %) | 2.3 % |
 | ksACCamera | 8 | 5 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | ksNetwork | 46 | 5 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | ksGame | 84 | 15 KB | 5 (6.0 %) | 19.3 % | 5 (6.0 %) | 19.3 % |
-| SystemApps | 1202 | 383 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| ksGUI | 450 | 84 KB | 29 (6.4 %) | 12.4 % | 26 (5.8 %) | 9.5 % |
+| SystemApps | 1202 | 383 KB | 2 (0.2 %) | 4.8 % | 0 (0.0 %) | 0.0 % |
+| ksGUI | 450 | 84 KB | 30 (6.7 %) | 13.3 % | 26 (5.8 %) | 9.5 % |
 | ksPython | 8 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| ksAudioFMOD | 107 | 23 KB | 3 (2.8 %) | 3.2 % | 0 (0.0 %) | 0.0 % |
+| ksAudioFMOD | 107 | 23 KB | 5 (4.7 %) | 5.2 % | 2 (1.9 %) | 1.9 % |
 | ksDI | 26 | 4 KB | 1 (3.8 %) | 1.9 % | 0 (0.0 %) | 0.0 % |
 | ksThreads | 23 | 2 KB | 1 (4.3 %) | 4.5 % | 0 (0.0 %) | 0.0 % |
 | ksParticleSystem | 27 | 13 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| kml | 77 | 26 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| ksCommon | 186 | 48 KB | 41 (22.0 %) | 41.3 % | 22 (11.8 %) | 27.2 % |
+| kml | 77 | 26 KB | 26 (33.8 %) | 41.3 % | 24 (31.2 %) | 37.2 % |
+| ksCommon | 186 | 48 KB | 45 (24.2 %) | 49.7 % | 29 (15.6 %) | 37.2 % |
 | ksSecurity | 6 | 2 KB | 5 (83.3 %) | 99.2 % | 1 (16.7 %) | 38.6 % |
-| acs | 5724 | 1478 KB | 215 (3.8 %) | 16.3 % | 131 (2.3 %) | 12.3 % |
-| **all Kunos code** | 11304 | 2780 KB | 773 (6.8 %) | 19.2 % | 556 (4.9 %) | 15.5 % |
+| acs | 5724 | 1478 KB | 374 (6.5 %) | 23.8 % | 286 (5.0 %) | 19.6 % |
+| **all Kunos code** | 11304 | 2780 KB | 1192 (10.5 %) | 28.0 % | 948 (8.4 %) | 22.6 % |
 
 ## Library code (identified, not reversed — rule 15)
 
 | library | functions | code | named or audited in the notes | by size |
 |---|---|---|---|---|
-| ppfx_dx11_x64 | 2173 | 643 KB | 0 (0.0 %) | 0.0 % |
+| ppfx_dx11_x64 | 2173 | 643 KB | 267 (12.3 %) | 22.7 % |
 | ode_single | 596 | 330 KB | 113 (19.0 %) | 9.8 % |
 | EndorFanatecSdk64_VS2013_MD | 273 | 43 KB | 0 (0.0 %) | 0.0 % |
 | FW1FontWrapper | 228 | 37 KB | 0 (0.0 %) | 0.0 % |
-| MSVCRT | 98 | 7 KB | 2 (2.0 %) | 0.1 % |
+| MSVCRT | 98 | 7 KB | 3 (3.1 %) | 0.1 % |
 | acSDK | 59 | 4 KB | 0 (0.0 %) | 0.0 % |
 | libovr | 23 | 3 KB | 0 (0.0 %) | 0.0 % |
 | Delayimp | 2 | 0 KB | 0 (0.0 %) | 0.0 % |
@@ -99,42 +123,42 @@ Largest unread parts, by size:
 | openvr_api | 7 | 0 KB | 0 (0.0 %) | 0.0 % |
 | fmodstudio64_vc | 32 | 0 KB | 0 (0.0 %) | 0.0 % |
 
-## ksPhysicsAC by class (largest 40)
+## ksPhysicsAC by class (largest 60)
 
 | class | functions | code | read | read, by size | ported | ported, by size |
 |---|---|---|---|---|---|---|
-| Car | 72 | 37 KB | 36 (50.0 %) | 76.4 % | 27 (37.5 %) | 64.6 % |
+| Car | 72 | 37 KB | 43 (59.7 %) | 79.1 % | 36 (50.0 %) | 72.9 % |
 | AIDriver | 43 | 33 KB | 5 (11.6 %) | 45.7 % | 5 (11.6 %) | 45.7 % |
-| Tyre | 31 | 30 KB | 21 (67.7 %) | 73.1 % | 20 (64.5 %) | 72.7 % |
+| Tyre | 31 | 30 KB | 24 (77.4 %) | 74.6 % | 23 (74.2 %) | 74.1 % |
 | Drivetrain | 30 | 19 KB | 18 (60.0 %) | 72.2 % | 16 (53.3 %) | 71.3 % |
-| AISpline | 34 | 18 KB | 2 (5.9 %) | 9.5 % | 2 (5.9 %) | 9.5 % |
+| AISpline | 34 | 18 KB | 5 (14.7 %) | 24.4 % | 4 (11.8 %) | 24.2 % |
 | SetupManager | 7 | 15 KB | 3 (42.9 %) | 92.4 % | 3 (42.9 %) | 92.4 % |
 | Telemetry | 5 | 13 KB | 1 (20.0 %) | 7.0 % | 0 (0.0 %) | 0.0 % |
 | SuspensionStrut | 27 | 12 KB | 5 (18.5 %) | 10.4 % | 3 (11.1 %) | 2.0 % |
 | Engine | 26 | 12 KB | 10 (38.5 %) | 87.0 % | 10 (38.5 %) | 87.0 % |
 | Suspension | 26 | 11 KB | 10 (38.5 %) | 78.4 % | 9 (34.6 %) | 78.4 % |
-| RaceEngineer | 39 | 11 KB | 6 (15.4 %) | 9.6 % | 5 (12.8 %) | 9.5 % |
-| AISplineRecorder | 19 | 9 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| PhysicsEngine | 21 | 8 KB | 9 (42.9 %) | 65.4 % | 8 (38.1 %) | 65.3 % |
+| RaceEngineer | 39 | 11 KB | 10 (25.6 %) | 11.3 % | 9 (23.1 %) | 11.2 % |
+| AISplineRecorder | 19 | 9 KB | 3 (15.8 %) | 13.3 % | 3 (15.8 %) | 13.3 % |
+| PhysicsEngine | 21 | 8 KB | 10 (47.6 %) | 65.7 % | 10 (47.6 %) | 65.7 % |
 | SuspensionAxle | 24 | 7 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| ERS | 8 | 7 KB | 2 (25.0 %) | 85.2 % | 0 (0.0 %) | 0.0 % |
+| ERS | 8 | 7 KB | 3 (37.5 %) | 85.6 % | 1 (12.5 %) | 0.4 % |
 | SuspensionML | 27 | 6 KB | 1 (3.7 %) | 4.2 % | 0 (0.0 %) | 0.0 % |
 | Wing | 10 | 6 KB | 6 (60.0 %) | 98.3 % | 6 (60.0 %) | 98.3 % |
 | DynamicController | 8 | 6 KB | 1 (12.5 %) | 5.3 % | 0 (0.0 %) | 0.0 % |
 | AeroMap | 9 | 5 KB | 5 (55.6 %) | 95.1 % | 5 (55.6 %) | 95.1 % |
 | BrakeSystem | 13 | 5 KB | 8 (61.5 %) | 83.7 % | 7 (53.8 %) | 76.7 % |
 | TyreThermalModel | 15 | 5 KB | 13 (86.7 %) | 98.5 % | 13 (86.7 %) | 98.5 % |
-| Track | 14 | 5 KB | 6 (42.9 %) | 58.8 % | 3 (21.4 %) | 37.2 % |
+| Track | 14 | 5 KB | 10 (71.4 %) | 85.1 % | 8 (57.1 %) | 67.2 % |
 | Autoclutch | 9 | 4 KB | 5 (55.6 %) | 91.2 % | 5 (55.6 %) | 91.2 % |
 | TyreTester | 18 | 3 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | AIDriverDrag | 10 | 3 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | HeaveSpring | 5 | 3 KB | 1 (20.0 %) | 55.1 % | 0 (0.0 %) | 0.0 % |
-| Kers | 6 | 3 KB | 2 (33.3 %) | 92.6 % | 0 (0.0 %) | 0.0 % |
+| Kers | 6 | 3 KB | 3 (50.0 %) | 93.0 % | 1 (16.7 %) | 0.4 % |
 | ABS | 6 | 3 KB | 3 (50.0 %) | 89.9 % | 3 (50.0 %) | 89.9 % |
 | DynamicWingController | 6 | 3 KB | 6 (100.0 %) | 100.0 % | 6 (100.0 %) | 100.0 % |
 | (free functions) | 10 | 2 KB | 4 (40.0 %) | 7.4 % | 4 (40.0 %) | 7.4 % |
 | DRS | 2 | 2 KB | 1 (50.0 %) | 10.5 % | 0 (0.0 %) | 0.0 % |
-| TimeTransponder | 15 | 2 KB | 4 (26.7 %) | 27.4 % | 1 (6.7 %) | 0.2 % |
+| TimeTransponder | 15 | 2 KB | 14 (93.3 %) | 93.8 % | 14 (93.3 %) | 93.8 % |
 | AutoShifter | 3 | 2 KB | 3 (100.0 %) | 100.0 % | 3 (100.0 %) | 100.0 % |
 | TractionControl | 5 | 2 KB | 2 (40.0 %) | 88.0 % | 2 (40.0 %) | 88.0 % |
 | EDL | 2 | 2 KB | 2 (100.0 %) | 100.0 % | 1 (50.0 %) | 83.8 % |
@@ -142,4 +166,24 @@ Largest unread parts, by size:
 | DriftModeComponent | 4 | 1 KB | 1 (25.0 %) | 44.7 % | 0 (0.0 %) | 0.0 % |
 | AutoBlip | 4 | 1 KB | 3 (75.0 %) | 99.9 % | 3 (75.0 %) | 99.9 % |
 | FFPostProcessor | 3 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| SplineLocator | 7 | 1 KB | 2 (28.6 %) | 25.9 % | 0 (0.0 %) | 0.0 % |
+| SplineLocator | 7 | 1 KB | 7 (100.0 %) | 100.0 % | 7 (100.0 %) | 100.0 % |
+| SlipStream | 4 | 1 KB | 2 (50.0 %) | 84.8 % | 0 (0.0 %) | 0.0 % |
+| UDynamicControllerStage::?$vector | 9 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| DRSManager | 5 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| UDynamicWingController::?$vector | 8 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree | 12 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| PenaltyManager | 8 | 0 KB | 3 (37.5 %) | 28.3 % | 2 (25.0 %) | 6.6 % |
+| VTimeLine::?$vector | 6 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| PerformanceMeter | 6 | 0 KB | 3 (50.0 %) | 81.9 % | 0 (0.0 %) | 0.0 % |
+| TyreCompoundDef | 3 | 0 KB | 1 (33.3 %) | 34.3 % | 1 (33.3 %) | 34.3 % |
+| VTask::?$vector | 4 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| UAIOpponentData::?$vector | 6 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| VTelemetryChannel::?$vector | 6 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| UTyreCompoundDef::?$vector | 8 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| UCarPhysicsState::?$vector | 5 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| UAISplinePayload::?$vector | 6 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| LapInvalidator | 3 | 0 KB | 3 (100.0 %) | 100.0 % | 2 (66.7 %) | 99.9 % |
+| UWingState::V?$vector::?$vector | 4 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| VSetupItem::?$vector | 6 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| VWing::?$vector | 5 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| UTurboDynamicController::?$vector | 6 | 0 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |

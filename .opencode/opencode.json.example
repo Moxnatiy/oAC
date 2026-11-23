@@ -1,0 +1,26 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "ghidra": {
+        "type": "local",
+        "command": [
+          "/path/to/pyghidra-mcp",
+          "--project-path",
+          "/path/to/OpenAsetto/ghidra_projects/acs.gpr",
+          "-t",
+          "stdio"
+        ],
+        "cwd": "/path/to/OpenAsetto",
+        "environment": {
+          "GHIDRA_INSTALL_DIR": "/path/to/ghidra/libexec",
+          "JAVA_HOME": "/path/to/jdk-21"
+        },
+        "timeout": {
+          "startup": 180000,
+          "catalog": 60000
+        }
+      }
+    }
+  }
+}

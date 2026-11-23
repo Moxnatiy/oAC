@@ -7,6 +7,11 @@
 # Ghidra projects, dossiers, decompilations
 /ghidra_projects/
 
+# The OpenCode configuration of this machine (absolute paths of its Ghidra,
+# JDK and pyghidra-mcp). Copy `.opencode/opencode.json.example` and fill in
+# your own; the example is what stays in git.
+/.opencode/opencode.json
+
 # Captures of the running original: logs, telemetry, frames
 /captures/
 
