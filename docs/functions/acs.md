@@ -1524,6 +1524,51 @@ The SunAnimator's pause (0x1401adc35) is `sim->pauseMenu` (Sim +0x110,
 the in-race PauseMenu) visible — ours paused it on the ESCMenu shown after
 loading, wrongly; fixed.
 
+## The car's fake shadows — `CarFakeShadow` (acs.pdb 0x158), read 2026-11-23 (`ghidra_projects/decomp/fakeshadow.c`) — not ported yet
+
+Fields: `width` 0x58, `length` 0x5c, `car` 0x60, `sim` 0x68, `txBody`
+(Texture) 0x70, `txWheels[4]` 0x98, `tyreSideSize` 0x138, `bodyRefHeight`
+0x13c, `heightGain` 0x140, `ambientGain` 0x144, `shFakeCarShadows` 0x148,
+`localGL` 0x150.
+
+* ctor 0x1400e0d80: GameObject "CAR_FAKE_SHADOW"; `localGL =
+  graphics->createGLRenderer(6)`; a handler (lambda 9221bd8e →
+  onNodeRenderEvent) on **`sim->carFakeShadowsNode->evOnRender`** (a
+  NodeEvent in the Sim's scene graph — where, not read: Sim::initSceneGraph);
+  `shFakeCarShadows = getShader("ksFakeCarShadows")`; INIReader on
+  `content/cars/<unixName>/data/ambient_shadows.ini` (data.acd through
+  INIReader); `tyreSideSize = 0.3`; not ready → width 2, length 4; else
+  `[SETTINGS] WIDTH`, `LENGTH` (getFloat); `ambientGain = 0.5`,
+  `bodyRefHeight = 0`, `heightGain = 0`; `content/cars/<car>/
+  body_shadow.png` exists → `loadShadows`, else `generateFakeShadow`
+  (0x1400e1430, not read).
+* `loadShadows` 0x1400e1eb0: `txBody = resourceStore->getTexture(
+  content/cars/<car>/body_shadow.png, false)`; `txWheels[i]` likewise from
+  `content/cars/<car>/tyre_<i>_shadow.png`, i = 0..3.
+* `onNodeRenderEvent(e)` 0x1400e22b0: only in the Opaque pass, the car
+  `isConnected`, and the camera not a cube-map camera. `localGL.begin(
+  eQuads, shFakeCarShadows)`; `color3f(3, 0, 3)` (0x40400000); world
+  identity; texture slot 0 = txBody; depth no-write; alpha blend; cull
+  front. The body quad: the four corners (∓width, 0, ∓length) — (−w, −l),
+  (−w, +l), (+w, +l), (+w, −l) — through bodyTransform's matrix (row
+  vectors: `x·M1j + M2j·0 + z·M3j + M4j`), each corner's y then set on
+  `physicsState.groundPlane`: `y = (n·p + d) · (−1 / (n·(0, −1, 0))) · −1
+  + y` (0 when n·(0,−1,0) = 0), plus 0.01 (0x3c23d70a); uvs (0, 1), (0,
+  0), (1, 0), (1, 1); end. Then per wheel i: begin; texture 0 =
+  txWheels[i]; m = suspensionMatrix[i]; heading = −row 3 minus its
+  projection on the contact normal n (`h − (h·n)·n`), normalised (unless
+  the length is 0); `setFromHeadingUp(m, heading, n)`; translation
+  (suspensionMatrix[i].M41, tyreContactPoint[i].y, suspensionMatrix[i].M43);
+  world = m; the quad (∓s, 0.01, ∓s) with s = tyreSideSize: (−s, −s) uv
+  (0, 1), (−s, +s) (0, 0), (+s, +s) (1, 0), (+s, −s) (1, 1); end. After
+  the four: depth normal, cull front.
+
+To read before porting: `physicsState.groundPlane` (Car::getPhysicsState
+0x140270d70, its first lines), `CarAvatar::isConnected`, where
+`carFakeShadowsNode` sits in the scene graph, the ksFakeCarShadows shader's
+inputs (what the colour (3, 0, 3) means to it), and the float grouping of
+the corner transform from the disassembly.
+
 ## The wheels — `SuspensionAvatar` (acs.pdb 0xe0), read 2026-11-23 (`ghidra_projects/decomp/susavatar.c`, `addmodel.asm`, `noderadius.c`)
 
 `CarAvatar`'s ctor (0x1400cddc0) makes `carNode` "CARNODE" (a
