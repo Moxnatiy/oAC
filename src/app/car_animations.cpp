@@ -50,7 +50,11 @@ CarAnimations::CarAnimations(const std::filesystem::path& root, const std::strin
     door = loadIfExists(root, dir + doorFile, bodyTransform);
 }
 
-void CarAnimations::update(float dt) {
+void CarAnimations::update(float dt, float steer, float steerLock) {
+    // car_steer_extra first (0x14006219b): 0.5 − (steer / steerLock) · 0.5,
+    // DIVSS then MULSS by 0.5 (0x1414196ec) then SUBSS from 0.5; not forced.
+    if (carSteerExtra) carSteerExtra->player->setCurrentPos(0.5f - steer / steerLock * 0.5f, false);
+    // (The wings and the shifter: not ported — see the header.)
     if (!door) return;
     const float pos = door->player->getCurrentPos();
     float next = doorAnimationTarget;

@@ -624,7 +624,10 @@ int main(int argc, char** argv) {
         // game objects) is not read.
         if (carAnimations) {
             carAnimations->setDoorOpen(startCamera.has_value());
-            carAnimations->update(dt);
+            // physicsState / physicsInfo: car 0's state this frame
+            // (CarAvatar::setNewPhysicsState once per frame).
+            physics::Car& c = physicsSession->car();
+            carAnimations->update(dt, c.physicsStateSteer(), c.steerLock());
         }
         {
             int ww = 0, wh = 0;

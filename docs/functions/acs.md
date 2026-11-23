@@ -1188,7 +1188,14 @@ manager's mode is `eStart`, the active driver model hidden
 otherwise `setDoorOpen(false)` (0x1400dbc05), then the dash-camera checks.
 
 **`update(dt)`** (0x140062160): carSteerExtra's player at `0.5 −
-(steer / steerLock)·0.5` (physicsState.steer, physicsInfo.steerLock); each
+(steer / steerLock)·0.5` (physicsState.steer, physicsInfo.steerLock; DIVSS
+CarAvatar +0x4c4 by +0xe40, MULSS 0.5 (0x1414196ec), SUBSS from 0.5,
+`setCurrentPos(p, false)`). `physicsState.steer` = `controls.steer ·
+steerLock` (`Car::getPhysicsState` 0x140270d70); `physicsInfo.steerLock` =
+`Car::steerLock` (`CarAvatar::initPhysics` 0x1400d7660) — car.ini
+`[CONTROLS] STEER_LOCK`. Ported (`app/car_animations`); in the install 6
+cars have the file (bmw_z4*, ks_porsche_911_gt3_r_2016) — not checked on a
+frame of the original yet. Each
 wing: a value from the car's `wingsStatus[wingIndex]` +0xc (angle) — `(a −
 zero)/one` or, inverted, `|(min(a, one) − zero)/one − 1|` — clamped to
 [0, 1], moved at most `speed·dt` from the player's position when speed > 0;

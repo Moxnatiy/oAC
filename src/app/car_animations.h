@@ -5,11 +5,10 @@
 // car_shift), car_steer_extra, the wings (data/wing_animations.ini) and the
 // door (car_door_L, or car_door_R when driverEyesPosition.x < 0), each an
 // Animation with an AnimationPlayer on the car's bodyTransform
-// (eOnlyAnimated). Ported: the loading whole, the door's update and
-// setDoorOpen. Loaded but not updated: the shifter's players (they follow
-// DriverModel's shiftPlayer — not ported), car_steer_extra
-// (physicsState.steer's source is not read), the wings (CarAvatar's
-// wingsStatus — not ported).
+// (eOnlyAnimated). Ported: the loading whole, car_steer_extra's and the
+// door's update, setDoorOpen. Loaded but not updated: the shifter's players
+// (they follow DriverModel's shiftPlayer — not ported), the wings
+// (CarAvatar's wingsStatus — not ported).
 
 #include "config/ini.h"
 #include "render/animation.h"
@@ -52,10 +51,12 @@ public:
 
     // setDoorOpen (0x140062140): the door's target 1 or 0.
     void setDoorOpen(bool open) { doorAnimationTarget = open ? 1.0f : 0.0f; }
-    // update(dt) (0x140062160), the door's part: d = target − position;
+    // update(dt) (0x140062160): car_steer_extra's player at 0.5 −
+    // (steer / steerLock)·0.5 (CarAvatar's physicsState.steer +0x4c4,
+    // physicsInfo.steerLock +0xe40); then the door: d = target − position;
     // when dt ≤ |d| the position moves by sign(d)·dt, else it takes the
     // target.
-    void update(float dt);
+    void update(float dt, float steer, float steerLock);
 
     std::unique_ptr<CarAnimation> shiftUp, shiftDown, shift, carSteerExtra; // 0x60..0x78
     std::vector<std::unique_ptr<WingAnimation>> wings;                      // 0x80

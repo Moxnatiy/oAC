@@ -144,6 +144,12 @@ public:
     CarControls controls;
     // Car::getSpeed (0x140272160): valueCache.speed, set by stepPreCacheValues.
     float getSpeed() const { return speed_; }
+    // Car::steerLock: car.ini [CONTROLS] STEER_LOCK (Car::initData).
+    // CarAvatar::initPhysics (0x1400d7660) copies it into physicsInfo.steerLock.
+    float steerLock() const { return steerLock_; }
+    // Car::getPhysicsState (0x140270d70): physicsState.steer =
+    // controls.steer · steerLock — degrees of steering wheel.
+    float physicsStateSteer() const { return controls.steer * steerLock_; }
 
     RigidBody& body() { return *body_; }
     Suspension& suspension(int i) { return *suspensions_[i]; }
