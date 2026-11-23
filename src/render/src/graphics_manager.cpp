@@ -283,11 +283,13 @@ core::vec3f GraphicsManager::getLDRColor(const core::vec3f& c) const {
 
 float GraphicsManager::getLDRScale(const core::vec3f& c) const {
     if (videoSettings.ppHDREnabled) return 1.0f;
-    const float yz = c.z < c.y ? c.y : c.z;
-    const float m = c.x <= yz ? yz : c.x;
-    if (!(1.0f <= m)) return 1.0f;
-    if (yz < c.x) return c.x;
-    return yz;
+    // COMISS y, z; JBE (0x140202bc9): y when y > z, else z (a NaN: z).
+    const float yz = c.y > c.z ? c.y : c.z;
+    // COMISS x, yz; JBE (0x140202bda): x when x > yz, else yz (a NaN: yz).
+    const float m = c.x > yz ? c.x : yz;
+    // COMISS m, 1; JC (0x140202bf9): below 1 or unordered → 1.
+    if (!(m >= 1.0f)) return 1.0f;
+    return m;
 }
 
 void GraphicsManager::setViewport(int x, int y, int width, int height) {

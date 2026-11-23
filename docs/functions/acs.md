@@ -1203,3 +1203,147 @@ shiftUp and shift follow the active driver model's `shiftPlayer` position,
 shiftDown `DriverModel::getShiftDownPlayerCurrentPosition`; the door:
 `d = target − pos`; when `dt ≤ |d|`, pos + sign(d)·dt (sign −1, 0 or 1 by
 the d ≤ 0 / 0 ≤ d tests), else the target itself.
+
+## `CarBrakeLights` (CarBrakeLights.obj, acs.pdb 0xf0) — read 2026-11-23
+
+A GameObject `CAR_BRAKE_LIGHTS`, made by `CarAvatar::initCommonPostPhysics`
+(0x1400d674e — after CarAnimations, 0x1400d66ba). The car's emissive lights
+from `data/lights.ini`: brake lights, head lights, flashing, pit-lane and
+KERS lights, each a mesh whose own copy of its material gets its
+`ksEmissive` set every frame.
+
+Fields: `car` 0x58, `vector<CarLightsVars> vars` 0x60, `frontLightsOn` 0x78,
+`frontFlashLightsOn` 0x79, `lightTriggerCount` 0x7c (0; not read further),
+`Trigger frontLightsTrigger` 0x80 (not used by the functions read),
+`lockedLights` 0x8c, `flashingTime` 0x90, `flashingBlink` 0x94,
+`flashingCount` 0x98, `flashingRepeat` 0x9c (int), `hasPitLights` 0xa0,
+`pitLightsOn` 0xa1, `pitLightTime` 0xa4, `pitLightBlink` 0xa8,
+`hasKersLights` 0xac, `kersLightsOn` 0xad, `kersLightTime` 0xb0,
+`kersLightBlink` 0xb4, `observeINI` 0xb8 (float, the ctor's 0: the
+reload-on-change branch never runs), `FileChangeObserver observer` 0xc0
+(on `content/cars/<car>/data/lights.ini`). `CarLightsVars` (0x30): `mesh`
+0x0, `matvar` 0x8, `colors` 0x10, `colorsOff` 0x1c, flags `brake` 0x28,
+`normal` 0x29, `pitline` 0x2a, `kers` 0x2b, `flash` 0x2c.
+
+**ctor** (0x1400ddbb0): every field 0 / false, the observer, `car`, then
+`loadLights`.
+
+**`getVars(mesh)`** (0x1400de020): the index of the entry for that mesh,
+−1 when none.
+
+**`loadLights`** (0x1400de0b0): `CarAvatar::openINI(data/lights.ini)`
+(data.acd first), `setVerboseMode(true)`. When the file is not ready only
+the last step (the ksRand) runs. Else, `version` = 1;
+when `[HEADER]` exists: `VERSION` (getInt), and, each only when the key
+exists, `FLASHING_BLINK_TIME` → flashingBlink, `FLASHING_REPEAT` →
+flashingRepeat (`(int)getFloat`); then `pitLightBlink = kersLightBlink =
+flashingBlink`, then `PITLINE_BLINK_TIME` → pitLightBlink,
+`KERS_BLINK_TIME` → kersLightBlink, `NO_LIGHT_SWITCH` → lockedLights
+(getInt ≠ 0), each when the key exists.
+
+Then `[BRAKE_i]`, i from 0 while the section has `NAME`: every node the
+car's `bodyTransform` finds by that name (`findChildrenByName`, vtable
++0x30) that is a Mesh:
+* `printf("ADDING BRAKE LIGHT: %S\n", mesh name)`;
+* the mesh's material replaced by a new copy of it (`Material(const
+  Material*)`, a fresh shared_ptr) — every time a section names the mesh;
+* no `ksEmissive` var on the copy: `printf("ERROR MATERIAL BRAKE SHADER:
+  %S\n", shader name)` and the console line `ERROR: BRAKE LIGHT <NAME>
+  CAN'T FIND ksEmissive var` — no entry;
+* else the entry (`getVars`, or a new zeroed one at the end): `mesh`,
+  `colors = getFloat3(COLOR)`; `colorsOff` = 0 when version < 2, else
+  `getFloat3(OFF_COLOR)` (zeros when the key is missing); `brake = true`;
+* `a = getLDRScale(colorsOff)`, `b = getLDRScale(colors)`, `f = a ≤ b ? b :
+  a`; when `1 < f`: `printf("Scaling down brake colors for PP off, factor:
+  %f\n", f)`, `printf("%s: (%f , %f , %f)\n", "COLOR", colors)`, `s = 1/f`
+  (DIVSS), each of colors and colorsOff multiplied by s, then the same print
+  with `"COLOR scaled"`.
+
+Then `[LIGHT_i]`, i from 0 while the section has `NAME`: every Mesh found
+by that name: `printf("ADDING LIGHT OBJECT %S\n", NAME)` (the section's
+name string, not the mesh's), the material copied as above, no
+`ksEmissive` → `printf("ERROR MATERIAL LIGHT SHADER: %S\n", shader name)`
+and `ERROR: LIGHT LIGHT <NAME> CAN'T FIND ksEmissive var`. Else four
+independent checks in order, each on the entry `getVars` finds (or a new
+one): `FLASH` (key exists and getInt ≠ 0) → `flash`; `PITLINE` (same) →
+`hasPitLights` and `pitline`; `KERS` (same) → `hasKersLights` and `kers`;
+no `SPECIAL` key → `normal`. Each of them sets `mesh`, `colors =
+getFloat3(COLOR)`, `colorsOff = getFloat3(OFF_COLOR)` when the key exists
+and version > 2, else the material var's current value (`MaterialVar::
+getFloat3`, the kn5's ksEmissive), its flag, then the scale: `f =
+std::max(getLDRScale(colors), getLDRScale(colorsOff))`; when `1 < f`:
+`printf("Scaling down light colors for PP off, factor: %f\n", f)`,
+`vec3f::print(colors, "COLOR")`, `colors /= f`, `colorsOff /= f`,
+`vec3f::print(colors, "COLOR scaled")`. `vec3f::operator/=` (0x1400dde00)
+is `r = 1/f` (DIVSS) and three MULSS; `vec3f::print` (0x1400e02a0) is
+`printf("%s: (%f , %f , %f)\n", label, x, y, z)` (0x1404c03c0).
+
+Last, ready or not, `pitLightTime = ksRand(2, 3)` — a draw of the main
+random sequence.
+
+**`GraphicsManager::getLDRScale(v)`** (0x140202bb0): 1 when
+`videoSettings.ppHDREnabled` (+0x48 — `[POST_PROCESS] ENABLED`); else `m =
+x > yz ? x : yz` with `yz = y > z ? y : z` (COMISS, JBE: a NaN takes the
+second), and `m` when `m ≥ 1`, else 1 (JC: NaN → 1).
+
+**`update(dt)`** (0x1400e0450):
+1. in a replay, `dt · replayManager.timeMult`;
+2. `observeINI ≠ 0` and the file changed → reload (never: observeINI 0);
+3. when `vars` is not empty and `vars[0].matvar` is null: every entry's
+   `matvar = mesh->material->getVar("ksEmissive")` (the copy's);
+4. `frontLightsOn = !lockedLights && (physicsState.statusBytes & 1)`
+   (`Car::lightsOn`, `Car::getPhysicsState`);
+5. flashing: when `actionsState.state` bit 10 (the controls provider's
+   action 10, 0 while the controls are locked), flashingTime 0,
+   flashingCount 0, flashingRepeat ≠ 0 and flashingBlink ≠ 0:
+   `frontFlashLightsOn = !frontLightsOn`, `flashingTime = flashingBlink`,
+   `flashingCount = (float)flashingRepeat`. While flashingTime ≠ 0: it
+   becomes `max(flashingTime − dt, 0)` (`t − dt ≤ 0 → 0`); at 0, when
+   frontFlashLightsOn ≠ frontLightsOn, or else when `--flashingCount` (−1.0f)
+   is ≠ 0: frontFlashLightsOn flips and flashingTime = flashingBlink;
+6. `inPit = CarAvatar::isInPitlane()`. With hasPitLights: inPit and
+   pitLightTime 0 → pitLightsOn, pitLightTime = pitLightBlink; while
+   pitLightTime ≠ 0 it counts down the same way, and at 0 with pitLightsOn
+   → off, pitLightTime = pitLightBlink. With hasKersLights: the same with
+   `!inPit && physicsState.kersIsCharging` (the ERS's isCharging) for
+   kersLightsOn / kersLightTime / kersLightBlink;
+7. each entry, in order, writing `matvar.fValue3` and `ShaderVariable::set`
+   by the var's type:
+   * `brake`: `physicsState.brake > 0.01` (0x3c23d70a; `controls.brake`) →
+     colors; else colorsOff when frontLightsOn, else (0, 0, 0);
+   * in the pit lane: `kers` → colorsOff; then `pitline` → on =
+     pitLightsOn; or else `flash` with flashingCount ≠ 0 → on =
+     frontFlashLightsOn; or else `normal` → on = frontLightsOn;
+   * outside it: `pitline` → colorsOff; then `kers` → on = kersLightsOn; or
+     else the same flash / normal choice;
+   * `on` → colors, else colorsOff.
+
+**`CarAvatar::isInPitlane`** (0x1400d8c30) reads the byte at **+0x129c**,
+which acs.pdb names the low byte of `float pitLaneExitTime`: here the
+compiled CarAvatar does not match acs.pdb's layout. The writer
+`updateInPitlaneState` (0x1400dd6d0) uses +0x129c / +0x129d / +0x12a0 /
++0x12a4 the way acs.pdb's `inPitlane` 0x1294 / `wasInPitlane` 0x1295 /
+`pitLaneEntryTime` 0x1298 / `pitLaneExitTime` 0x129c read — the fields lie 8
+bytes further than acs.pdb says (from where is not measured). It sets
+`inPitlane` = any of the four `physicsState.tyreSurfaceDef[i].isPitlane`
+(+0x640 + 0xc8·i = physicsState 0x268 + 0x328 + 0xb0), then the entry /
+exit times and `RaceManager::checkMandatoryPit`. `Car::getPhysicsState`
+copies a tyre's SurfaceDef only when its `surfaceDef` is not null, so a
+tyre off any surface keeps the last copy.
+
+The rest of `lights.ini`'s keys the install uses (`INTENSITY` in
+lotus_elise_sc's `[BRAKE_1]`) are not read by acs.exe.
+
+**Ported** (`app/car_brake_lights`, `GraphicsManager::getLDRScale`
+regrouped to the COMISS order). Measured 2026-11-23 against the original
+with `[POST_PROCESS] ENABLED=0` (`session_shot.sh captures/startcam_orig
+4`): the log's `ADDING BRAKE LIGHT` / `Scaling down …` / `COLOR` /
+`COLOR scaled` / `ADDING LIGHT OBJECT` lines are the original's, text and
+order, but each name finds one mesh in ours and three in the original
+(`LIGHT_BRAKE` ×3, `F_lights_anabbaglianti` ×3, `LIGHTS_DASH` ×1): the
+original's `bodyTransform` also holds the LOD models' nodes, ours only
+LOD A — not ported. On the frame (start camera, controls locked: brake 1)
+the rear lights are lit (1, 0, 0) as in the original's shot. Inputs not
+ported: `Car::lightsOn` stays false (no controls provider), action 10 is 0
+(the controls locked), `kersIsCharging` false (no ERS); `isInPitlane`
+from each tyre's last surface, sampled per frame (the original per step).

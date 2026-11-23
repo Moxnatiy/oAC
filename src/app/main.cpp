@@ -35,6 +35,9 @@
 #include "session_view.h"
 #include "camera_mode_start.h"
 #include "car_animations.h"
+#include "car_brake_lights.h"
+
+#include <array>
 #include "skin_choice.h"
 #include "physics_session.h"
 #include "splash_screen.h"
@@ -464,6 +467,12 @@ int main(int argc, char** argv) {
     std::optional<app::CameraModeStart> startCamera;
     std::optional<app::StartCameraOut> startCameraOut;
     std::optional<app::CarAnimations> carAnimations;
+    std::optional<app::CarBrakeLights> brakeLights;
+    // CarAvatar::updateInPitlaneState's input: each tyre's last copied
+    // SurfaceDef isPitlane (Car::getPhysicsState copies it only when the
+    // tyre's surfaceDef is not null). Sampled once per frame here, the
+    // original once per physics step.
+    std::array<bool, 4> tyrePitlane{};
     std::unique_ptr<render::ShadowMaps> shadowMaps; // the scene camera's (CameraForward ← CameraShadowMapped)
     std::unique_ptr<render::SkyBox> skyBox;
     gfx::DebugView view;
@@ -525,6 +534,9 @@ int main(int argc, char** argv) {
             const auto wingIni = physicsSession->carDataIni("wing_animations.ini");
             carAnimations.emplace(opt.root, car, physicsSession->driverEyesPosition(), session->carNode,
                                   wingIni ? &*wingIni : nullptr);
+            // Then CarBrakeLights (0x1400d674e) on data/lights.ini.
+            const auto lightsIni = physicsSession->carDataIni("lights.ini");
+            brakeLights.emplace(lightsIni ? &*lightsIni : nullptr, session->carNode, *screen.graphics(), mainRng);
         }
         if (!session->scene && !view.init(*device, session->geometry, &error)) {
             std::printf("ERROR: %s\n", error.c_str());
@@ -628,6 +640,20 @@ int main(int argc, char** argv) {
             // (CarAvatar::setNewPhysicsState once per frame).
             physics::Car& c = physicsSession->car();
             carAnimations->update(dt, c.physicsStateSteer(), c.steerLock());
+        }
+        // CarBrakeLights::update (a game object after CarAnimations).
+        if (brakeLights && physicsSession) {
+            physics::Car& c = physicsSession->car();
+            app::CarLightsInput in;
+            in.brake = c.controls.brake;
+            in.lightsOn = c.lightsOn;
+            // actionsState bit 10: 0 while the controls are locked; the
+            // controls provider is not ported. kersIsCharging: ERS not
+            // ported.
+            for (int i = 0; i < 4; ++i)
+                if (const physics::SurfaceDef* s = c.tyre(i).surfaceDef()) tyrePitlane[i] = s->isPitlane;
+            in.inPitlane = tyrePitlane[0] || tyrePitlane[1] || tyrePitlane[2] || tyrePitlane[3];
+            brakeLights->update(dt, in);
         }
         {
             int ww = 0, wh = 0;

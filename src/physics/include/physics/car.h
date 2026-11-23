@@ -144,6 +144,10 @@ public:
     CarControls controls;
     // Car::getSpeed (0x140272160): valueCache.speed, set by stepPreCacheValues.
     float getSpeed() const { return speed_; }
+    // Car::lightsOn (+0x3c7c): false from Car::Car; Car::step (0x140275da0)
+    // flips it on the controls provider's action 4 — not ported (no
+    // provider). getPhysicsState: statusBytes bit 0.
+    bool lightsOn = false;
     // Car::steerLock: car.ini [CONTROLS] STEER_LOCK (Car::initData).
     // CarAvatar::initPhysics (0x1400d7660) copies it into physicsInfo.steerLock.
     float steerLock() const { return steerLock_; }
