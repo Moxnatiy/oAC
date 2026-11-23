@@ -1,5 +1,6 @@
 #include "race_timing_services.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace oac::app {
@@ -18,8 +19,102 @@ void LapDB::reset(double now) {
     hasCompletedLastLap = false;
 }
 
-RaceTimingServices::RaceTimingServices(int carCount, double now) : carCount_(carCount), now_(now) {
+bool LeaderboardEntry::operator<(const LeaderboardEntry& o) const {
+    if (o.isBlackFlagged) return false;
+    if (!isRaceMode) {
+        if (0.0 < bestLap && 0.0 < o.bestLap) return bestLap < o.bestLap;
+        return o.bestLap == 0.0;
+    }
+    if (laps != o.laps) return o.laps < laps;
+    if (laps == 0) return startSpawnIndex < o.startSpawnIndex;
+    return totalTime < o.totalTime;
+}
+
+RaceTimingServices::RaceTimingServices(int carCount, double now, std::function<RaceCarInfo(int)> cars,
+                                       std::function<bool()> isRace)
+    : carCount_(carCount), now_(now), cars_(std::move(cars)), isRace_(std::move(isRace)) {
     for (int i = 0; i < carCount; ++i) getLapDB(i);
+    updateLeaderboard();
+}
+
+std::uint32_t RaceTimingServices::getBestSplit(int i, bool global, int carIndex, int sectorCount) {
+    if (i < sectorCount) {
+        if (!global) {
+            const LapDB* db = getLapDB(carIndex);
+            if (db && static_cast<std::size_t>(i) < db->personalBestSplits.size())
+                return db->personalBestSplits[static_cast<std::size_t>(i)];
+        } else if (static_cast<std::size_t>(i) < bestSplits.size()) {
+            return bestSplits[static_cast<std::size_t>(i)];
+        }
+    }
+    return 0;
+}
+
+std::vector<Lap> RaceTimingServices::getLaps(int carIndex) {
+    const LapDB* db = getLapDB(carIndex);
+    return db ? db->laps : std::vector<Lap>{};
+}
+
+std::uint32_t RaceTimingServices::getLastSplit(int carIndex, int i) {
+    const LapDB* db = getLapDB(carIndex);
+    if (!db || db->laps.empty()) return 0;
+    const Lap& last = db->laps.back();
+    return static_cast<std::size_t>(i) < last.splits.size() ? last.splits[static_cast<std::size_t>(i)] : 0u;
+}
+
+std::uint32_t RaceTimingServices::getSplit(int carIndex, int i) {
+    const LapDB* db = getLapDB(carIndex);
+    if (!db || static_cast<std::size_t>(i) >= db->currentSplits.size()) return 0;
+    return db->currentSplits[static_cast<std::size_t>(i)];
+}
+
+int RaceTimingServices::getSplit(int carIndex) {
+    const LapDB* db = getLapDB(carIndex);
+    return db ? db->bestLapSplit : 0;
+}
+
+double RaceTimingServices::getTotalTime(int carIndex) {
+    const LapDB* db = getLapDB(carIndex);
+    return db ? db->totalTime : 0.0;
+}
+
+bool RaceTimingServices::isBestSplit(int i, int t, bool global, int carIndex) {
+    if (t == 0) return false;
+    if (global) return static_cast<int>(bestSplits[static_cast<std::size_t>(i)]) == t;
+    const LapDB* db = getLapDB(carIndex);
+    return static_cast<int>(db->personalBestSplits[static_cast<std::size_t>(i)]) == t;
+}
+
+void RaceTimingServices::update() {
+    leaderboard_.clear();
+    updateLeaderboard();
+}
+
+void RaceTimingServices::updateLeaderboard() {
+    const bool race = isRace_ ? isRace_() : false;
+    for (const LapDB* db : lapDBs_) {
+        LeaderboardEntry e;
+        e.carIndex = db->carIndex;
+        e.totalTime = db->totalTime;
+        e.bestLap = static_cast<double>(db->bestLap.time);
+        e.laps = static_cast<int>(db->laps.size());
+        e.isRaceMode = race;
+        const RaceCarInfo info = cars_ ? cars_(db->carIndex) : RaceCarInfo{};
+        e.isBlackFlagged = info.isBlackFlagged;
+        e.hasCompletedLastLap = db->hasCompletedLastLap;
+        e.startSpawnIndex = info.startSpawnIndex;
+        leaderboard_.push_back(e);
+    }
+    std::sort(leaderboard_.begin(), leaderboard_.end());
+}
+
+int RaceTimingServices::getCarLeaderboardPosition(int carIndex) const {
+    int place = 1;
+    for (const LeaderboardEntry& e : leaderboard_) {
+        if (e.carIndex == carIndex) return place;
+        ++place;
+    }
+    return -1;
 }
 
 LapDB* RaceTimingServices::getLapDB(int carIndex) {
@@ -93,7 +188,7 @@ void RaceTimingServices::onLapCompleted(const physics::OnLapCompletedEvent& ev, 
     }
     db->currentSplits.clear();
     db->lastLapStartTime = static_cast<std::uint32_t>(static_cast<std::int64_t>(ev.eventTime));
-    // updateLeaderboard: not ported.
+    updateLeaderboard();
 }
 
 // RaceTimingServices::onSectorSplit (0x140145940).
@@ -124,6 +219,7 @@ void RaceTimingServices::onNewSession(double now) {
     for (LapDB* db : lapDBs_) db->reset(now);
     lapDBs_.clear();
     for (int i = 0; i < carCount_; ++i) getLapDB(i);
+    updateLeaderboard();
 }
 
 void RaceTimingServices::resetCurrentLaps(int sectorCount) {
