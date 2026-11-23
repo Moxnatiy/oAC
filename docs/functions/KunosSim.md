@@ -1342,8 +1342,9 @@ isActive` 0x60.
   0x1414176e0/d0, ATan2Constants 0x1404c51c0, OneMinusEpsilon 0x1404c4ee0).
   `tools/frustum_oracle` has the cases (`qpm_`, `lrp_`, `ssc_`: quatpos's
   ctor, lerp — which runs SlerpV, ATan2, ATan and Sin — and setScale);
-  **not run yet**: the bottle's wine hung (2026-11-23), the comparison is
-  owed.
+  **identical to acs.exe's own code bit for bit**: 1500 cases of each
+  (`frustum_oracle gen captures/xm_oracle 500`, `ode_oracle.exe --batch`,
+  `frustum_oracle cmp`: 5500 cases, 0 differ — 2026-11-23).
 * `getCurrentPos` (0x140208cc0) = currentPos; `getSetByNode` (0x140208cd0)
   the set targeting a node, null unless active; `activateNodes(Node*)`
   (0x140208b80): every set inactive, then active for the node and its
