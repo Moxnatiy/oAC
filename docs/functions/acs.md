@@ -1407,5 +1407,42 @@ The indicator's texture is a red marker (its opaque texels average RGB
 (235, 40, 47)) on a thin upright panel up to 4 m tall. The green
 triangles on the asphalt in the original's start-camera shots are not it:
 they lie ahead of the car (z < −98), where no PIT spawn is, while the
-indicator sits behind the start camera there. What draws them is not
-established.
+indicator sits behind the start camera there. They are the ideal line
+(below).
+
+## `IdealLine` (IdealLine.obj, acs.pdb 0xe8) — read 2026-11-23
+
+A Node `IDEAL_LINE` holding one Mesh (`idealLineMesh` 0xe0): the driving
+assist's racing line, a strip coloured by the AI line's gas and brake.
+
+**Made by** `TrackAvatar::TrackAvatar` (0x1401c58de): when
+`<data folder>/data/ideal_line.ai` exists — `printf("IDEAL LINE FROM FILE:
+%S\n")`, an AISpline `loadFast` of it, `IdealLine(spline, graphics,
+&physicsTrack)`; else `printf("IDEAL LINE FROM AI LINE\n")` and the AI
+recorder's best-lap spline (fast_lane) (0x1401c594f). Then
+`GraphicsManager::compile` and `sim->trackNode->addChild`.
+
+**ctor** (0x140109d10; `ghidra_projects/decomp/spline.asm`): Node
+"IDEAL_LINE"; a SplineStripBuilder with `textureStep = 4` (0x1404a6868),
+`width = 2` (0x1404a6864); Documents' `cfg/assists.ini` opened (not
+read). For `t = 0; t < 1; t += 5 / spline.length()` (5 0x141419708, COMISS
+JC): `pl = payloadAtPosition(t)`; `g = pl.brake > 0.1` (0x1414196e0) ? 0 :
+`pl.gas > 0.9` (0x1404ae7e8) ? 1 : 0.5; a RayCastResult zeroed; the
+provider's `rayCast(splineToWorld(t), (0, −1, 0), &hit, 100)` (vtable +8 =
+`Track::rayCast` 0x140278bb0; 100 0x1404abb78) — its result not checked;
+`addPoint((hit.pos.x, hit.pos.y + 0.09, hit.pos.z)` (0.09 0x1404c52d8),
+normal `(0, 1, 0)`, colour `((1 − g)·3, g·3, 0)` (3 0x1414196f8), alpha
+1)`. After the loop once more at `t = 5 / length` (closing onto the start).
+`buildMesh`; its material a new `Material("IDEAL_LINE", graphics)` with
+shader `ksIdealLine`, `blendMode = 1` (eAlphaBlend, +0xa0); the mesh's
+`isTransparent` (+0xe2) = true, `castShadows` (+0xe0) = false; `txDiffuse`
+= `ResourceStore::getTexture("content/texture/ideal_line.png", false)`;
+the mesh added as the node's child.
+
+**Shown**: `DrivingAssistManager` (ctor 0x1400fbd90) reads Documents'
+`cfg/assists.ini [ASSISTS] IDEAL_LINE` (getInt ≠ 0) into `idealLine`
+(+0x60) and sets `sim->track->idealLine->isActive` (Node +0xd8) to it; its
+`update` (0x1400fcb20) sets it again every frame; `setIdealLine`
+(0x1400fcb00) both.
+
+Ported: `app/ideal_line`.

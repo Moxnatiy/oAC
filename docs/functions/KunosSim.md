@@ -1349,3 +1349,35 @@ isActive` 0x60.
   the set targeting a node, null unless active; `activateNodes(Node*)`
   (0x140208b80): every set inactive, then active for the node and its
   subtree (`activateNodesRec` 0x140208c30).
+
+## `SplineStripBuilder` (acs.pdb 0x80) — read 2026-11-23
+
+A strip of quads along points, as a Mesh (`ghidra_projects/decomp/
+spline.asm`). Fields: `width` 0x0, `textureStep` 0x4, `lastPoint` 0x8,
+`vector<MeshVertex> vertices` 0x18, `vector<u16> indices` 0x30,
+`firstPoint` 0x48, `hasFirstVertex` 0x49, `vec3f points[4]` 0x4c,
+`currentTexU` 0x7c. **ctor** (0x14021b280): all 0, `width = 1`,
+`textureStep = 0.1` (0x3dcccccd).
+
+**`addPoint(p, normal, color, alpha)`** (0x14021b6b0): the first call only
+sets `firstPoint = hasFirstVertex = true` and `lastPoint = p`. Later: `d =
+p − lastPoint`; `l2 = (dx² + dy²) + dz²`; `u = (l2 == 0 (or NaN) ? 0 :
+SQRTSS l2) / textureStep + currentTexU`; `len = SQRTSS l2`; `len ≠ 0` (not
+NaN) → `inv = 1/len`, d·inv per coordinate; `side = (nz·dy − ny·dz, nx·dz −
+nz·dx, ny·dx − nx·dy)` (cross(d, n)); `points[0] = points[2]`, `points[1] =
+points[3]`; `points[2] = ((side·width)·0.5) + p`, `points[3] = p −
+((side·width)·0.5)` per coordinate (0.5 0x1414196ec); when `firstPoint`:
+`points[0] = points[2]`, `points[1] = points[3]`, `firstPoint = false`.
+Six `addVertex` calls: (points[0], uv (0, currentTexU)), (points[2], (0,
+u)), (points[1], (1, currentTexU)), (points[1], (1, currentTexU)),
+(points[2], (0, u)), (points[3], (1, u)); then `currentTexU = u`; always
+`lastPoint = p`.
+
+**`addVertex(pos, color, uv, alpha)`** (0x14021b9f0): a MeshVertex {pos,
+**normal = color**, uv, **tangent = (alpha, 0, 0)**} pushed, and its index
+`(u16)(count − 1)`.
+
+**`buildMesh`** (0x14021bb20): `new Mesh("NONAME")` (0x1404ec890) with
+the vertices and indices copied (not compiled).
+
+Ported: `render/spline_strip_builder.h`.

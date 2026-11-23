@@ -37,6 +37,7 @@
 #include "car_animations.h"
 #include "car_brake_lights.h"
 #include "pit_stop.h"
+#include "ideal_line.h"
 
 #include <array>
 #include "skin_choice.h"
@@ -470,6 +471,8 @@ int main(int argc, char** argv) {
     std::optional<app::CarAnimations> carAnimations;
     std::optional<app::CarBrakeLights> brakeLights;
     std::optional<app::PitStop> pitStop;
+    render::Node* idealLine = nullptr; // TrackAvatar::idealLine (owned by the track node)
+    bool assistIdealLine = false;      // DrivingAssistManager::idealLine (+0x60)
     // CarAvatar::updateInPitlaneState's input: each tyre's last copied
     // SurfaceDef isPitlane (Car::getPhysicsState copies it only when the
     // tyre's surfaceDef is not null). Sampled once per frame here, the
@@ -530,6 +533,16 @@ int main(int argc, char** argv) {
         // ACCameraManager::setMode(eStart) (DISABLE_SHOW_MODE 0): the start
         // camera around car 0.
         if (physicsSession) startCamera.emplace(opt.root, track, layout);
+        // TrackAvatar::TrackAvatar's ideal line (0x1401c58de) under the
+        // track node, laid on the track by Track::rayCast; the data folder
+        // as loadTrackLighting takes it.
+        if (physicsSession && screen.graphics())
+            idealLine = app::addIdealLine(opt.root, "content/tracks/" + track, *screen.graphics(),
+                                          physicsSession->trackSurfaces(), *session->scene);
+        // DrivingAssistManager (0x1400fbd90): Documents' cfg/assists.ini
+        // [ASSISTS] IDEAL_LINE ≠ 0 (getInt: a missing key is 0).
+        if (const auto assists = config::Ini::load((documents / "cfg" / "assists.ini").string()))
+            assistIdealLine = assists->getInt("ASSISTS", "IDEAL_LINE").value_or(0) != 0;
         // CarAvatar::initCommonPostPhysics: CarAnimations on the car's body
         // node.
         if (physicsSession) {
@@ -663,6 +676,9 @@ int main(int argc, char** argv) {
             in.inPitlane = tyrePitlane[0] || tyrePitlane[1] || tyrePitlane[2] || tyrePitlane[3];
             brakeLights->update(dt, in);
         }
+        // DrivingAssistManager::update (0x1400fcb20): the ideal line's
+        // isActive = the assist, every frame.
+        if (idealLine) idealLine->isActive = assistIdealLine;
         // PitStop::update (a Sim game object; its order against the cars'
         // objects is not read).
         if (pitStop && raceManager) {

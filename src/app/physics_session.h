@@ -41,6 +41,8 @@ public:
     // GRAPHICS_OFFSET, GRAPHICS_PITCH_ROTATION · 0.017453).
     core::mat44f bodyMatrix() const;
     physics::Car& car() { return *car_; }
+    // The track's collision (Track::rayCast's).
+    const physics::TrackSurfaces& trackSurfaces() const { return track_->surfaces; }
     // The body's world matrix (physicsState.worldMatrix).
     core::mat44f worldMatrix() const { return car_->body().getWorldMatrix(); }
     // CarAvatar::pitPosition: the PIT spawn the car was given (entry 0).
