@@ -8,8 +8,9 @@ target_link_libraries(oac_crt PRIVATE oac_flags oac_fp oac_musl)
 add_library(oac_sse STATIC src/sse_approx.cpp)
 target_include_directories(oac_sse PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(oac_sse PRIVATE oac_flags oac_fp)
-# core/xm_inverse.h: DirectX::XMMatrixInverse as acs.exe has it.
-add_library(oac_xm STATIC src/xm_inverse.cpp)
+# core/xm_inverse.h, core/xm_quat.h: DirectXMath's functions as acs.exe
+# has them.
+add_library(oac_xm STATIC src/xm_inverse.cpp src/xm_quat.cpp)
 target_include_directories(oac_xm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(oac_xm PRIVATE oac_flags oac_fp)
 target_link_libraries(oac_core INTERFACE oac_flags oac_fp oac_crt oac_musl oac_sse oac_xm)

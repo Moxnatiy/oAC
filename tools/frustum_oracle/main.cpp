@@ -16,17 +16,25 @@
 //   Triangle::Triangle 0x14020ba60 — points and plane;
 //   transform(p, m, true) 0x1400243c0 — the returned vec3f;
 //   Node::worldToLocal 0x14020e730, worldToLocalNormal 0x14020e8d0 (and
-//     with them XMMatrixInverse) — the returned vec3f.
+//     with them XMMatrixInverse) — the returned vec3f;
+//   render/animation.h: quatpos::quatpos(const mat44f&) 0x140207700 (with
+//     XMQuaternionRotationMatrix and the normalise), quatpos::lerp
+//     0x140208d30 (with XMQuaternionSlerpV, XMVectorATan2, XMVectorATan,
+//     XMVectorSin, the inlined XMMatrixRotationQuaternion and setScale),
+//     mat44f::setScale 0x140209210.
 // Inputs: perspective · rigid view matrices as Camera::renderCamera makes
 // them, and random matrices and spheres (a fixed-seed generator).
 
 #include "call_case.h"
 #include "core/xm_inverse.h"
+#include "core/xm_quat.h"
+#include "render/animation.h"
 #include "render/frustum.h"
 #include "render/scene.h"
 
 #include <ode/ode.h>
 
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -50,6 +58,9 @@ constexpr std::uint32_t kTransform = 0x243c0;      // transform(p, m, divideW)
 constexpr std::uint32_t kWorldToLocal = 0x20e730;  // Node::worldToLocal
 constexpr std::uint32_t kWorldToLocalNormal = 0x20e8d0;
 constexpr std::uint32_t kVtableNode = 0x4eb558;    // ??_7Node@@6B@
+constexpr std::uint32_t kQuatPosFromMatrix = 0x207700; // quatpos::quatpos(const mat44f&)
+constexpr std::uint32_t kQuatPosLerp = 0x208d30;       // quatpos::lerp(const quatpos&, float)
+constexpr std::uint32_t kSetScale = 0x209210;          // mat44f::setScale(const vec3f&)
 
 std::vector<std::uint8_t> bytesOf(const void* p, std::size_t n) {
     std::vector<std::uint8_t> v(n);
@@ -108,6 +119,46 @@ struct Gen {
         return core::mulXM(view, proj);
     }
     core::sphere sphere() { return {{u(-600, 600), u(-60, 60), u(-600, 600)}, u(0.0f, 40.0f)}; }
+    core::vec4f quat() {
+        core::vec4f q{u(-1, 1), u(-1, 1), u(-1, 1), u(-1, 1)};
+        const float l = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+        return {q.x / l, q.y / l, q.z / l, q.w / l};
+    }
+    // A node matrix as a .ksanim stores one: a rotation, a scale per row
+    // (mostly 1), a translation.
+    core::mat44f nodeMatrix(int i) {
+        core::mat44f m = core::xmMatrixRotationQuaternion(quat());
+        const float s[3] = {i % 3 == 0 ? u(0.5f, 2.0f) : 1.0f, i % 5 == 0 ? u(0.5f, 2.0f) : 1.0f, 1.0f};
+        float* p = &m.M11;
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c) p[r * 4 + c] *= s[r];
+        m.M41 = u(-2, 2);
+        m.M42 = u(-2, 2);
+        m.M43 = u(-2, 2);
+        return m;
+    }
+    render::QuatPos quatPos(int i) {
+        render::QuatPos q;
+        q.quat = quat();
+        q.pos = {u(-2, 2), u(-2, 2), u(-2, 2)};
+        q.scale = i % 4 == 0 ? core::vec3f{u(0.5f, 2), u(0.5f, 2), u(0.5f, 2)} : core::vec3f{1, 1, 1};
+        return q;
+    }
+    // A neighbour of `q`: a small turn, or (every third) the same quat —
+    // the slerp's two branches (cos ≥ 1 − ε and below), and every fifth
+    // the opposite sign (the slerp's sign flip).
+    render::QuatPos near(const render::QuatPos& q, int i) {
+        render::QuatPos r = q;
+        if (i % 3 != 0) {
+            const float e = i % 2 == 0 ? u(-0.02f, 0.02f) : u(-0.5f, 0.5f);
+            core::vec4f d{q.quat.x + e * u(-1, 1), q.quat.y + e * u(-1, 1), q.quat.z + e * u(-1, 1), q.quat.w + e};
+            const float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z + d.w * d.w);
+            r.quat = {d.x / l, d.y / l, d.z / l, d.w / l};
+        }
+        if (i % 5 == 0) r.quat = {-r.quat.x, -r.quat.y, -r.quat.z, -r.quat.w};
+        r.pos = {q.pos.x + u(-0.1f, 0.1f), q.pos.y + u(-0.1f, 0.1f), q.pos.z + u(-0.1f, 0.1f)};
+        return r;
+    }
 };
 
 struct Pending {
@@ -237,6 +288,50 @@ int gen(const std::string& dir, int n) {
             all.push_back(std::move(p));
         }
     }
+    // The animation cases: a fresh generator, so the cases above keep their
+    // inputs.
+    Gen ga;
+    ga.rng.seed(20261123);
+    for (int i = 0; i < n; ++i) {
+        {
+            const core::mat44f m = i % 7 == 0 ? ga.randomMatrix(2.0f) : ga.nodeMatrix(i);
+            Pending p;
+            p.name = "qpm_" + std::to_string(i);
+            const int ob = p.c.addBlock(std::vector<std::uint8_t>(0x28, 0));
+            const int mb = p.c.addBlock(bytesOf(&m, 0x40));
+            p.c.setCall(kQuatPosFromMatrix, 0, {{0, ob}, {0, mb}});
+            const render::QuatPos q = render::quatPosFromMatrix(m);
+            p.after = {bytesOf(&q, 0x28), {}};
+            all.push_back(std::move(p));
+        }
+        {
+            const render::QuatPos a = ga.quatPos(i);
+            const render::QuatPos b = ga.near(a, i);
+            const float t = i % 11 == 0 ? 0.0f : i % 13 == 0 ? 1.0f : ga.u(0.0f, 1.0f);
+            Pending p;
+            p.name = "lrp_" + std::to_string(i);
+            const int ab = p.c.addBlock(bytesOf(&a, 0x28));
+            const int rb = p.c.addBlock(std::vector<std::uint8_t>(0x40, 0));
+            const int bb = p.c.addBlock(bytesOf(&b, 0x28));
+            p.c.setCall(kQuatPosLerp, 0, {{0, ab}, {0, rb}, {0, bb}, {1, std::bit_cast<std::int32_t>(t)}});
+            const core::mat44f m = render::lerp(a, b, t);
+            p.after = {{}, bytesOf(&m, 0x40), {}};
+            all.push_back(std::move(p));
+        }
+        {
+            core::mat44f m = i % 9 == 0 ? core::mat44f{} : ga.randomMatrix(i % 2 == 0 ? 1.0f : 50.0f);
+            if (i % 9 == 0) m.M21 = m.M22 = m.M23 = 0.0f; // a zero row keeps its values
+            const core::vec3f s{ga.u(0.1f, 3.0f), ga.u(0.1f, 3.0f), ga.u(0.1f, 3.0f)};
+            Pending p;
+            p.name = "ssc_" + std::to_string(i);
+            const int mb = p.c.addBlock(bytesOf(&m, 0x40));
+            const int sb = p.c.addBlock(bytesOf(&s, 0xc));
+            p.c.setCall(kSetScale, 0, {{0, mb}, {0, sb}});
+            render::setScale(m, s);
+            p.after = {bytesOf(&m, 0x40), {}};
+            all.push_back(std::move(p));
+        }
+    }
     std::FILE* list = std::fopen((dir + "/list.txt").c_str(), "w");
     if (!list) return 1;
     auto win = [&](const std::string& p) {
@@ -296,6 +391,9 @@ int cmp(const std::string& dir) {
         else if (name.rfind("tri_", 0) == 0) range(0, 0x8 / 4, 0x3c / 4);
         else if (name.rfind("xfm_", 0) == 0) range(0, 0, 3);
         else if (name.rfind("w2l_", 0) == 0 || name.rfind("w2n_", 0) == 0) range(1, 0, 3);
+        else if (name.rfind("qpm_", 0) == 0) range(0, 0, 10);
+        else if (name.rfind("lrp_", 0) == 0) range(1, 0, 16);
+        else if (name.rfind("ssc_", 0) == 0) range(0, 0, 16);
         else if (name.rfind("int_", 0) == 0) {
             const std::uint32_t a = word(ours, ours.arrays.size() - 1, 1) & 0xff;
             const std::uint32_t b = word(theirs, theirs.arrays.size() - 1, 1) & 0xff;

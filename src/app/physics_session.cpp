@@ -81,6 +81,12 @@ void PhysicsSession::update(double nowMs) {
     loop_.run(nowMs, [this](float dt, double physicsTime, double gameTime) { engine_.step(dt, physicsTime, gameTime); });
 }
 
+std::optional<config::Ini> PhysicsSession::carDataIni(const std::string& name) const {
+    const auto b = files_->data.read(name);
+    if (!b) return std::nullopt;
+    return config::Ini::parse(std::string(b->begin(), b->end()), name);
+}
+
 core::mat44f PhysicsSession::bodyMatrix() const {
     return core::makeBodyMatrix(car_->body().getWorldMatrix(), graphicsOffset_, graphicsPitchRad_);
 }

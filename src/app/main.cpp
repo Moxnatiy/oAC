@@ -34,6 +34,7 @@
 #include "starting_lights.h"
 #include "session_view.h"
 #include "camera_mode_start.h"
+#include "car_animations.h"
 #include "skin_choice.h"
 #include "physics_session.h"
 #include "splash_screen.h"
@@ -462,6 +463,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<app::PhysicsSession> physicsSession;
     std::optional<app::CameraModeStart> startCamera;
     std::optional<app::StartCameraOut> startCameraOut;
+    std::optional<app::CarAnimations> carAnimations;
     std::unique_ptr<render::ShadowMaps> shadowMaps; // the scene camera's (CameraForward ← CameraShadowMapped)
     std::unique_ptr<render::SkyBox> skyBox;
     gfx::DebugView view;
@@ -517,6 +519,13 @@ int main(int argc, char** argv) {
         // ACCameraManager::setMode(eStart) (DISABLE_SHOW_MODE 0): the start
         // camera around car 0.
         if (physicsSession) startCamera.emplace(opt.root, track, layout);
+        // CarAvatar::initCommonPostPhysics: CarAnimations on the car's body
+        // node.
+        if (physicsSession) {
+            const auto wingIni = physicsSession->carDataIni("wing_animations.ini");
+            carAnimations.emplace(opt.root, car, physicsSession->driverEyesPosition(), session->carNode,
+                                  wingIni ? &*wingIni : nullptr);
+        }
         if (!session->scene && !view.init(*device, session->geometry, &error)) {
             std::printf("ERROR: %s\n", error.c_str());
             return false;
@@ -608,6 +617,14 @@ int main(int argc, char** argv) {
             sc.driverEyesPosition = physicsSession->driverEyesPosition();
             sc.pitPosition = physicsSession->pitPosition();
             startCameraOut = startCamera->updateCar(dt, sc, mainRng);
+        }
+        // CarAvatar::update (0x1400dbbf2): car 0's door open while the
+        // camera manager is in eStart (the start camera), closed otherwise;
+        // then CarAnimations::update. Their order within a frame (two
+        // game objects) is not read.
+        if (carAnimations) {
+            carAnimations->setDoorOpen(startCamera.has_value());
+            carAnimations->update(dt);
         }
         {
             int ww = 0, wh = 0;

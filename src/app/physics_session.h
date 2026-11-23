@@ -47,6 +47,9 @@ public:
     const core::mat44f& pitPosition() const { return pitPosition_; }
     // car.ini [GRAPHICS] DRIVEREYES (CarAvatar::driverEyesPosition).
     core::vec3f driverEyesPosition() const { return driverEyes_; }
+    // CarAvatar::openINI: one of the car's data files (data.acd first);
+    // nullopt when it is absent.
+    std::optional<config::Ini> carDataIni(const std::string& name) const;
 
 private:
     PhysicsSession() : engine_(core_) {}

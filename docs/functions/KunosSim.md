@@ -1295,9 +1295,10 @@ After each set's frames, `isAnimated` is set when any frame's 40 bytes differ
 `quatpos(const mat44f& m)` (0x140207700): pos = (M41, M42, M43); scale =
 `mat44f::getScale(m)` (0x1401f9b80); quat = `XMQuaternionNormalize(
 XMQuaternionRotationMatrix(m))` (0x1400c4540 — on the matrix as it is, scale
-included), the normalise inlined (`sqrtps` of the length² `x² + (z² + (y² +
-w²))` — the grouping is the disassembly's, see the port — a divide, NaN
-when the length is infinite, 0 when it is 0).
+included), the normalise inlined (0x140207781..0x1402077ce: length² =
+`(x² + z²) + (y² + w²)` by SHUFPS 0xee / 0x40 / 0xf0 / 0xaa, SQRTPS,
+DIVPS; a lane is 0 where the root is 0, and QNaN 0x141417600 where the
+length² equals +inf 0x141417610).
 
 `quatpos::lerp(const quatpos& to, float t)` (0x140208d30): the matrix of
 `XMQuaternionSlerpV(this.quat, to.quat, t)` (0x140107300, with
@@ -1326,6 +1327,23 @@ isActive` 0x60.
   (`_For_each`, lambda f147815e at 0x140208390): when isActive, bakedMatrix
   = frames[f0].lerp(frames[f1], blend), and when the target node
   `isActive` (Node 0xd8) its `matrix` (0x8) = bakedMatrix; currentPos = p.
+* The clamps, from the disassembly (0x140209068..0x1402091f9): `pos > 1`
+  (ordered) → 1, else `!(pos ≥ 0)` → 0 (NaN too); the UCOMISS with
+  currentPos counts unordered as equal; `f = (float)n · p`, CVTTSS2SI,
+  `frac = f − (float)f0`; the `n − 1 ≤ f0` test is unsigned on
+  (long long)f0. The lambda indexes **every** set with set 0's f0 / f1:
+  a shorter set (or a one-frame set at p ≤ 0, f1 = 1) reads past its end —
+  ours clamps the index there.
+* **Ported** (2026-11-23): `render/animation.h` (quatpos, lerp, setScale,
+  Animation, AnimationPlayer), `core/xm_quat.h` (XMQuaternionRotationMatrix,
+  the normalise, XMQuaternionSlerpV, XMVectorATan2 / ATan / Sin,
+  XMMatrixRotationQuaternion — each lane against the disassembly; the
+  constants g_XMATanCoefficients0/1 0x1414176c0/b0, g_XMSinCoefficients0/1
+  0x1414176e0/d0, ATan2Constants 0x1404c51c0, OneMinusEpsilon 0x1404c4ee0).
+  `tools/frustum_oracle` has the cases (`qpm_`, `lrp_`, `ssc_`: quatpos's
+  ctor, lerp — which runs SlerpV, ATan2, ATan and Sin — and setScale);
+  **not run yet**: the bottle's wine hung (2026-11-23), the comparison is
+  owed.
 * `getCurrentPos` (0x140208cc0) = currentPos; `getSetByNode` (0x140208cd0)
   the set targeting a node, null unless active; `activateNodes(Node*)`
   (0x140208b80): every set inactive, then active for the node and its
