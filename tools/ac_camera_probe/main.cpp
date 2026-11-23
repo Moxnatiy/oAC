@@ -38,6 +38,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -119,9 +120,17 @@ struct CameraState {
     float fov = 0, matrix[16] = {}, nearPlane = 0, farPlane = 0, aspectRatio = 0;
     float splits[4] = {};
     int splitCount = 0;
+    // Read in the same sample: PhysicsEngine::stepCounter and car 0's
+    // CarAvatar physicsState.worldMatrix (what the frame draws the car by).
+    std::uint32_t step = 0;
+    float carWorld[16] = {};
 };
 
+std::uintptr_t g_engine = 0, g_car = 0;
+
 bool readCamera(std::uintptr_t cam, CameraState& c) {
+    if (g_engine) c.step = rd<std::uint32_t>(g_engine + 0x1a8);
+    if (g_car) read(g_car + 0x268 + 0x4, c.carWorld, 64);
     if (!read(cam + 0x8, &c.fov, 4) || !read(cam + 0xc, c.matrix, 64) || !read(cam + 0x70, &c.nearPlane, 4) ||
         !read(cam + 0x74, &c.farPlane, 4) || !read(cam + 0x1a8, &c.aspectRatio, 4))
         return false;
@@ -133,9 +142,48 @@ bool readCamera(std::uintptr_t cam, CameraState& c) {
 
 } // namespace
 
+// --watch <seconds>: from the game's start, the scene camera's matrix history
+// — every CameraForward (vtable 0x1404ed0a8) found, then each change of its
+// matrix (+0xc) printed with the milliseconds since the probe started. What
+// the camera holds when Sim::onPostLoad draws the static cube map is the
+// value before the first change after loading (nothing but the camera
+// modes' updates writes it; ACCameraManager::setMode does not).
+int watch(double seconds) {
+    DWORD pid = 0;
+    const DWORD t0 = GetTickCount();
+    while (!(pid = findProcess("acs.exe"))) {
+        if (GetTickCount() - t0 > 60000) return 1;
+        Sleep(50);
+    }
+    g_proc = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
+    while (!(g_base = moduleBase(pid, "acs.exe"))) Sleep(50);
+    std::vector<std::uintptr_t> cams;
+    while (cams.empty()) {
+        if (GetTickCount() - t0 > 120000) return 1;
+        cams = findObjects(rel(0x1404ed0a8), 0x210);
+        if (cams.empty()) Sleep(100);
+    }
+    for (std::uintptr_t c : cams) std::printf("%lu ms: CameraForward at %llx\n", GetTickCount() - t0, static_cast<unsigned long long>(c));
+    std::vector<std::vector<float>> last(cams.size());
+    while (GetTickCount() - t0 < seconds * 1000.0) {
+        for (std::size_t i = 0; i < cams.size(); ++i) {
+            std::vector<float> m(16);
+            if (!read(cams[i] + 0xc, m.data(), 64)) continue;
+            if (m == last[i]) continue;
+            last[i] = m;
+            std::printf("%lu ms: camera %zu matrix", GetTickCount() - t0, i);
+            for (float v : m) std::printf(" %.9g", static_cast<double>(v));
+            std::printf("\n");
+        }
+        Sleep(0);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 3 && std::strcmp(argv[1], "--watch") == 0) return watch(std::atof(argv[2]));
     if (argc != 2) {
-        std::fprintf(stderr, "usage: ac_camera_probe <out camera file>\n");
+        std::fprintf(stderr, "usage: ac_camera_probe <out camera file> | --watch <seconds>\n");
         return 2;
     }
     const DWORD pid = findProcess("acs.exe");
@@ -157,6 +205,15 @@ int main(int argc, char** argv) {
     if (!cam) {
         std::fprintf(stderr, "no ScreenCapturer with a Sim's scene camera\n");
         return 1;
+    }
+    // PhysicsEngine (vtable 0x1404f5a88): stepCounter +0x1a8 — the physics
+    // step the shot's frame shows is at most the one read with it.
+    for (std::uintptr_t p : findObjects(rel(0x1404f5a88), 0x1b0)) {
+        if (rd<std::uint32_t>(p + 0x1a8) > 0) g_engine = p;
+    }
+    {
+        const std::uintptr_t sim = rd<std::uint64_t>(sc + 0x60);
+        g_car = rd<std::uint64_t>(rd<std::uint64_t>(sim + 0x208)); // Sim::cars[0]
     }
     EnumWindows(visit, static_cast<LPARAM>(pid));
     if (!g_window) {
@@ -225,6 +282,9 @@ int main(int argc, char** argv) {
     for (float v : last.matrix) std::fprintf(f, " %.9g", static_cast<double>(v));
     std::fprintf(f, "\nsplits");
     for (int i = 0; i < 4; ++i) std::fprintf(f, " %.9g", static_cast<double>(last.splits[i]));
+    std::fprintf(f, "\n");
+    std::fprintf(f, "# step %u\n# shotWorldMatrix", last.step);
+    for (float v : last.carWorld) std::fprintf(f, " %.9g", static_cast<double>(v));
     std::fprintf(f, "\n");
     // GraphicsManager::lightingSettings (Sim +0x8 game → Game +0x138
     // graphics → +0x74, LightingSettings 0xb4 bytes) after the shot: 45

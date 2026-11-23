@@ -1484,8 +1484,10 @@ Ported: `app/sim_cubemaps` (SceneCubeMap = CameraForward's renderer and
 cube, initCubemaps, the static cube's load and draw), drawn by the session
 each frame after the shadow maps. Differences: the static cube's six
 faces are drawn at our first scene frame (ours draws only inside a frame)
-from the scene camera of that frame — the original draws them inside
-onPostLoad from the scene camera as it is then (not measured); the groove
+with what the original has inside onPostLoad: the scene camera's identity
+(measured: `tools/ac_camera_probe/watch.sh`, the camera stays the identity
+from its creation until the first update after loading — the cube is
+drawn from the world's origin) and the lighting kept at that point; the groove
 handlers are not added (the groove is not ported); the per-frame call
 gets the whole scene for `blurredNode` (with 0 faces a frame it is not
 read).

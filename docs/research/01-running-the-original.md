@@ -263,6 +263,34 @@ of a session start — the open item "what makes two session starts
 differ" — not the renderer. With it: paint 7.6, rear deck 12.8, wheel
 5.9, road 1.1, grass 0.35.
 
+**Withdrawn the same day** (fourth pass): the body did not settle slower —
+the comparison was at different physics times. The probe now records
+`PhysicsEngine::stepCounter` (+0x1a8) and car 0's physicsState.worldMatrix
+in the same sample as the camera: the original's shot 4 s after TIME TO
+INIT is at **step 3380** (10.1 s of physics: its physics thread starts at
+`STARTING PHYSICS ENGINE`, during the load). `openasetto --shot-at-step
+3380` (`captures/camshot6`): body height 5.3999424 against 5.3999262
+(0.016 mm), x 7.6 µm apart — inside the original's own start-to-start
+spread (two of its starts: 0.5 mm). Three more timing causes, each from
+the binary or a measurement:
+
+* **`GameTime::update`** (0x14044c250) clamps deltaT to 0.2 s: the frame
+  after the load adds 0.2 s to the SunAnimator, not the load's seconds.
+  Ours used the raw frame time — the sun was 0.05° ahead. Ported
+  (`app/game_time.h`); the sun angle now within 0.0005°.
+* **The static cube map's camera**: `tools/ac_camera_probe/watch.sh`
+  (`--watch`: the scene camera's matrix from the game's start,
+  `captures/camwatch`) shows the identity from the camera's creation until
+  the first update after loading — Sim::onPostLoad draws the cube from
+  (0, 0, 0). Ours drew it from the first frame's camera; now from the
+  identity, with the lighting as it is at onPostLoad.
+* What remains on the car (paint 4.6, rear deck 5.0, wheel 1.3, road
+  0.95, grass 0.36): a smooth tint of the reflections (ours bluer: R −9,
+  G −5, B +3.6 on the side) — the sky drawn into the cube lacks the clouds
+  (`SkyBox::renderClouds`, not ported) — and a lighter ground under the
+  car: the car's fake shadows (body_shadow.png, tyre_*_shadow.png) are not
+  ported.
+
 ## Open
 
 * The launcher's UI needs .NET Framework 4.x in the bottle (wine-mono fails, above).

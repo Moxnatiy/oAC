@@ -41,6 +41,8 @@ public:
     // GRAPHICS_OFFSET, GRAPHICS_PITCH_ROTATION · 0.017453).
     core::mat44f bodyMatrix() const;
     physics::Car& car() { return *car_; }
+    // PhysicsEngine::stepCounter.
+    std::uint32_t stepCounter() const { return engine_.stepCounter(); }
     // The track's collision (Track::rayCast's).
     const physics::TrackSurfaces& trackSurfaces() const { return track_->surfaces; }
     // The body's world matrix (physicsState.worldMatrix).

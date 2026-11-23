@@ -9,7 +9,7 @@
 //   openasetto [--root <install>] [--race-ini <race.ini>]
 //              [--top] [--screenshot <out.bmp> [--frames N]] [--splash-screenshot <out.bmp>]
 //              [--benchmark <acr> [--replay-frame k] [--onboard-ini <ini>]]
-//              [--size W H] [--free-camera] [--camera <ac_camera_probe file>] [--shot-after <s>]
+//              [--size W H] [--free-camera] [--camera <ac_camera_probe file>] [--shot-after <s> | --shot-at-step <n>]
 //
 // Controls: with the ESC menu shown the mouse is the GUI's (clicks, roll-over);
 // with it hidden the mouse looks. W/A/S/D move, Q/E down/up, Shift faster,
@@ -33,6 +33,7 @@
 #include "start_game.h"
 #include "starting_lights.h"
 #include "session_view.h"
+#include "game_time.h"
 #include "sim_cubemaps.h"
 #include "suspension_avatar.h"
 #include "weather_manager.h"
@@ -100,6 +101,9 @@ struct Options {
     // fades) — the moment tools/ac_camera_probe/run.sh <dir> <s> takes the
     // original's shot.
     double shotAfter = -1.0;
+    // --shot-at-step <n>: the screenshot at the first frame whose physics has
+    // run n steps (PhysicsEngine::stepCounter) — ac_camera_probe's `# step`.
+    long shotAtStep = -1;
 };
 
 // tools/ac_camera_probe's file: `fov f`, `near f`, `far f`, `aspect f`,
@@ -209,6 +213,7 @@ int main(int argc, char** argv) {
         else if (a == "--free-camera") opt.freeCamera = true;
         else if (a == "--camera" && i + 1 < argc) opt.cameraFile = argv[++i];
         else if (a == "--shot-after" && i + 1 < argc) opt.shotAfter = std::atof(argv[++i]);
+        else if (a == "--shot-at-step" && i + 1 < argc) opt.shotAtStep = std::atol(argv[++i]);
         else if (a == "--screenshot" && i + 1 < argc) opt.screenshot = argv[++i];
         else if (a == "--frames" && i + 1 < argc) opt.frames = std::atoi(argv[++i]);
         else if (a == "--splash-screenshot" && i + 1 < argc) opt.splashScreenshot = argv[++i];
@@ -550,6 +555,7 @@ int main(int argc, char** argv) {
     // map's model (Sim::initStaticCubemap) until its draw.
     std::unique_ptr<app::SceneCubeMap> sceneCube;
     std::optional<render::Kn5Scene> staticCubemapModel;
+    std::optional<render::LightingSettings> postLoadLighting; // the lighting at Sim::onPostLoad
     gfx::DebugView view;
     core::vec3f eye{}, lo{}, hi{};
     float yaw = 0.0f, pitch = -0.15f;
@@ -714,10 +720,15 @@ int main(int argc, char** argv) {
         // Sim::onPostLoad (0x14019e020): unless the game is closing,
         // initStaticCubemap — its model is loaded here (log.txt's LOADING
         // MODEL before TIME TO INIT); its six faces are drawn at the first
-        // scene frame (ours draws only inside a frame; the original draws
-        // here, from the scene camera as it is at this point — not measured).
+        // scene frame (ours draws only inside a frame), from what the
+        // original has at this point: the scene camera's matrix is still
+        // Camera's ctor identity — measured (tools/ac_camera_probe
+        // --watch, captures/camwatch: the identity from the camera's
+        // creation until the first update after loading) — and the lighting
+        // before any frame's update (kept here).
         if (sceneCube && !isClosing) {
             if (auto m = app::loadStaticCubemapModel(opt.root, track, *screen.graphics())) staticCubemapModel.emplace(std::move(*m));
+            postLoadLighting = screen.graphics()->lightingSettings;
         }
         splash.onLoaded();
         initDoneMs = nowMS();
@@ -727,15 +738,19 @@ int main(int argc, char** argv) {
 
     const bool interactive = opt.screenshot.empty();
     std::vector<gfx::DrawItem> items;
-    auto last = std::chrono::steady_clock::now();
+    // Game's GameTime (its ctor: cappedFPS = video.ini FPS_CAP_MS).
+    app::GameTime gameTime;
+    gameTime.cappedFPS = video.fpsCapMS;
+    gameTime.startTime = nowMS();
     int exitCode = 0;
     // Game::run: one onIdle per pass while the window lives.
     while (device->pumpEvents()) {
-        const auto now = std::chrono::steady_clock::now();
-        const float dt = std::chrono::duration<float>(now - last).count();
-        last = now;
         // Game::run: closing → evOnShutdownRequested, and the loop ends.
         if (isClosing) break;
+        // Game::onIdle: GameTime::update first; its deltaT (at most 0.2 s —
+        // the frame after the load included) is the frame's dt.
+        gameTime.update([] { return nowMS(); });
+        const float dt = gameTime.deltaT;
 
         // The window's mouse into the GUI (RenderWindow's events → GUI). Our
         // debug camera looks with the mouse only while the ESC menu is
@@ -952,7 +967,14 @@ int main(int argc, char** argv) {
                     // Sim::initStaticCubemap's draw, at the first scene frame
                     // (see loadSim); the model deleted after it.
                     if (sceneCube && staticCubemapModel && staticCubemapModel->root) {
-                        app::renderStaticCubemap(*sceneCube, *staticCubemapModel->root, cam.matrix, pass.skyBox);
+                        const render::LightingSettings frameLighting = gm.lightingSettings;
+                        if (postLoadLighting) {
+                            gm.lightingSettings = *postLoadLighting;
+                            gm.updateLightingSetttings();
+                        }
+                        app::renderStaticCubemap(*sceneCube, *staticCubemapModel->root, core::mat44f{}, pass.skyBox);
+                        gm.lightingSettings = frameLighting;
+                        gm.updateLightingSetttings();
                         staticCubemapModel.reset();
                     }
                     shadowMaps->shadowMapPass(pass, cam.matrix, cam.nearPlane, *session->scene);
@@ -983,14 +1005,30 @@ int main(int argc, char** argv) {
         // camera's fade from black (4 s, ACCameraManager's ctor) both over
         // (`--frames` counts the frames after that).
         const bool fadesOver = !splash.isActive() && (!cameraFade || cameraFade->finished());
-        const bool shotDue = opt.shotAfter >= 0.0 ? initDoneMs > 0.0 && nowMS() - initDoneMs >= opt.shotAfter * 1000.0
-                                                  : fadesOver && --opt.frames <= 0;
+        const bool shotDue =
+            opt.shotAtStep >= 0 ? physicsSession && static_cast<long>(physicsSession->stepCounter()) >= opt.shotAtStep
+            : opt.shotAfter >= 0.0 ? initDoneMs > 0.0 && nowMS() - initDoneMs >= opt.shotAfter * 1000.0
+                                   : fadesOver && --opt.frames <= 0;
         if (!interactive && session && shotDue) {
             if (!device->submitAndSave(*frame, opt.screenshot.c_str(), &error)) {
                 std::printf("ERROR: %s\n", error.c_str());
                 exitCode = 1;
             } else {
                 std::printf("saved %s\n", opt.screenshot.c_str());
+                if (physicsSession) {
+                    // The shot's physics step and car 0's body world matrix, in
+                    // ac_camera_probe's `# step` / `# shotWorldMatrix` form.
+                    std::printf("# step %u\n# shotWorldMatrix", physicsSession->stepCounter());
+                    const core::mat44f w = physicsSession->worldMatrix();
+                    for (const float* p = &w.M11; p <= &w.M44; ++p) std::printf(" %.9g", static_cast<double>(*p));
+                    std::printf("\n# lightingSettings");
+                    const render::LightingSettings& l = screen.graphics()->lightingSettings;
+                    static_assert(sizeof(render::LightingSettings) == 0xb4);
+                    float lf[45];
+                    std::memcpy(lf, &l, sizeof lf);
+                    for (float v : lf) std::printf(" %.9g", static_cast<double>(v));
+                    std::printf("\n");
+                }
             }
             break;
         }
@@ -1002,11 +1040,11 @@ int main(int argc, char** argv) {
             exitCode = 1;
             break;
         }
-        if (!interactive && opt.shotAfter < 0.0 && splash.loadedSim() &&
+        if (!interactive && opt.shotAfter < 0.0 && opt.shotAtStep < 0 && splash.loadedSim() &&
             (splash.isActive() || (cameraFade && !cameraFade->finished()))) {
             // A screenshot does not wait for wall time: the fades run out
-            // in 100 ms steps.
-            last = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
+            // in 100 ms steps (a viewing aid, ours).
+            gameTime.now = nowMS() - 100.0;
         }
     }
     // 15. The shutdown.
