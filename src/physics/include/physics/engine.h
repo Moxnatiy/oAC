@@ -87,7 +87,7 @@ public:
     float damperMinValue = 0.0f, damperGain = 1.0f;
     float mzLowSpeedReductionKMH = 3.0f, mzLowSpeedReductionMin = 0.5f;
     bool isEngineStallEnabled = true;     // ctor: false, then true
-    double lockGearboxAtStartTimeMS = 0.0; // not used yet
+    double lockGearboxAtStartTimeMS = 0.0; // initOffline's ksRand()·1000 + 5000 (applyRaceIni); isGearboxLocked not ported
     int allowedTyresOut = -1;             // RaceManager::initOffline → setAllowedTyresOut; LapInvalidator
     // PhysicsEngine::penaltyMode (+0xd4, PenaltyMode: 0 CutGas, 1
     // InvalidateLap, 2 RecoverTime, 3 Nothing, 4 CutDetection): Nothing from

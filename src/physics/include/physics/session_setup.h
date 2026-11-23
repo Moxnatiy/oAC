@@ -34,8 +34,12 @@ struct OfflineSessionSettings {
 // * [WIND]: speed = ksRand(min, max) km/h (Speed::fromKMH, Speed::kmh),
 //   DIRECTION_DEG (< 0 → ksRand(0, 360), 0x43b40000) — drawn from
 //   `mainRandom`; then generateWind queues its lambda (see below);
+// * the engine's lockGearboxAtStartTimeMS = (double)ksRand() · 1000.0 +
+//   5000.0 (0x14013c109: CVTSS2SD, MULSD 0x141419700, ADDSD 0x1404abb48),
+//   drawn from `mainRandom` after the wind, before the cars;
 // * [RACE] PENALTIES < 1 → setAllowedTyresOut(−1), else 2.
-// The skin's random choice (only for a missing skin) is not drawn.
+// The skin's random choice (a per-car draw for a missing skin, between
+// this and Car::Car) is the caller's (app/skin_choice.h).
 OfflineSessionSettings applyRaceIni(const config::Ini& raceIni, PhysicsEngine& engine, core::CrtRandom& mainRandom);
 
 // RaceManager::generateWind's physics-thread lambda (0x140133ac0): only for

@@ -32,6 +32,9 @@ OfflineSessionSettings applyRaceIni(const config::Ini& race, PhysicsEngine& engi
         s.wind.baseDirection = dir;
         s.wind.baseSpeedKMH = toKMH(speed);
     }
+    // initOffline (0x14013c109): ksRand() widened to double, · 1000.0
+    // (0x141419700) + 5000.0 (0x1404abb48), into PhysicsEngine +0xc0.
+    engine.lockGearboxAtStartTimeMS = static_cast<double>(core::ksRand(mainRandom)) * 1000.0 + 5000.0;
     s.penaltiesEnabled = race.getInt("RACE", "PENALTIES").value_or(0) >= 1;
     engine.allowedTyresOut = s.penaltiesEnabled ? 2 : -1;
     return s;

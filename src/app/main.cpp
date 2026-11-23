@@ -34,6 +34,7 @@
 #include "starting_lights.h"
 #include "session_view.h"
 #include "camera_mode_start.h"
+#include "skin_choice.h"
 #include "physics_session.h"
 #include "splash_screen.h"
 #include "sun_animator.h"
@@ -490,24 +491,32 @@ int main(int argc, char** argv) {
             splash.setCurrentMessage(m);
             presentSplash(1.0f);
         };
+        // Sim::Sim (0x140192070): srand(ksGetSystemTime()) before
+        // everything that draws — ksGetSystemTime is not read; the clock
+        // here (the original's seed is the clock too: not reproducible).
+        mainRng.srand(static_cast<std::uint32_t>(nowMS()));
         // RaceManager::initOffline: initLighting first, then Sim::loadTrack
         // (TrackAvatar's data/lighting.ini), then the cars.
         if (!bench && raceIniData) {
             sunAnimator = app::initLighting(*raceIniData, *screen.graphics());
             app::loadTrackLighting("content/tracks/" + track, *screen.graphics());
         }
+        // The physics of car 0 and the track (initOffline's physics side,
+        // with the skin's draw in its place; in the original the track's
+        // and the car's graphics load interleaved with it — here the
+        // physics first, then the graphics, so log.txt's order differs).
+        if (!bench && raceIniData && !car.empty()) {
+            std::map<std::string, int> skinCounters; // initOffline's map<model, int>
+            physicsSession = app::PhysicsSession::create(opt.root, track, car, *raceIniData, documents / "cfg", mainRng,
+                                                         [&] { request.skin = app::chooseSkin(opt.root, car, skin, skinCounters, mainRng); });
+            if (!physicsSession) return false;
+        }
         session = app::loadSessionView(request);
         if (!session) return false;
-        // The physics of car 0 and the track (initOffline's physics side;
-        // in the original interleaved with the graphics' loading — here
-        // after it, so log.txt's order differs).
-        if (!bench && raceIniData && session->carNode) {
-            physicsSession = app::PhysicsSession::create(opt.root, track, car, *raceIniData, documents / "cfg", mainRng);
-            if (!physicsSession) return false;
-            // ACCameraManager::setMode(eStart) (DISABLE_SHOW_MODE 0): the
-            // start camera around car 0.
-            startCamera.emplace(opt.root, track, layout);
-        }
+        if (!session->carNode) physicsSession.reset();
+        // ACCameraManager::setMode(eStart) (DISABLE_SHOW_MODE 0): the start
+        // camera around car 0.
+        if (physicsSession) startCamera.emplace(opt.root, track, layout);
         if (!session->scene && !view.init(*device, session->geometry, &error)) {
             std::printf("ERROR: %s\n", error.c_str());
             return false;
@@ -537,9 +546,7 @@ int main(int argc, char** argv) {
         // Sim::Sim: the camera manager (its fade from black), the race
         // manager (initOffline's sessions, setCurrentSession(0) on the
         // engine's clock, ksGetTime in ms).
-        // srand(ksGetSystemTime()) — ksGetSystemTime is not read; the clock
-        // here (the original's seed is the clock too: not reproducible).
-        mainRng.srand(static_cast<std::uint32_t>(nowMS()));
+        // (srand: at the top of loadSim.)
         cameraFade.emplace();
         raceManager.emplace(raceSessions, [] { return nowMS(); }, [&] { return gameNow; }, &*cameraFade, &mainRng);
         raceManager->overTimeMult = overTimeMult;

@@ -18,6 +18,7 @@
 #include "physics/session_setup.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -25,10 +26,13 @@ namespace oac::app {
 
 class PhysicsSession {
 public:
-    // Null after printing the error.
+    // Null after printing the error. `beforeCar` runs where initOffline's
+    // car loop draws the skin (after applyRaceIni's draws, before
+    // Car::Car's): the caller's chooseSkin.
     static std::unique_ptr<PhysicsSession> create(const std::filesystem::path& root, const std::string& track,
                                                   const std::string& car, const config::Ini& raceIni,
-                                                  const std::filesystem::path& documentsCfg, core::CrtRandom& mainRandom);
+                                                  const std::filesystem::path& documentsCfg, core::CrtRandom& mainRandom,
+                                                  const std::function<void()>& beforeCar);
 
     // PhysicsDriveThread::run's pass at wall time `nowMs`.
     void update(double nowMs);

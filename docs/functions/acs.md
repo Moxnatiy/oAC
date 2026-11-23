@@ -741,6 +741,26 @@ and **`DynamicTempData`** built with two `ksRand`·`Curve::addValue` pairs,
 handed to **`PhysicsEngine::setDynamicTempData`**; `resetCurrentLaps`,
 `resetMandatoryPit`.
 
+**The car's skin** (read 2026-11-23; ported as `app/skin_choice`), in
+initOffline's car loop before `Sim::addCar`: the skin is `[CAR_n] SKIN`
+unless **`RaceManager::isSkinAvailable`** (0x14013ebc0:
+`Path::folderExists` 0x140230860 — GetFileAttributesW ≠ −1 with
+FILE_ATTRIBUTE_DIRECTORY 0x10 — of `content/cars/<model>/skins/<skin>`)
+is false or the name is empty: then `Skin %S not available, selecting
+random skin` (printf), **`RaceManager::getModelSkins`** (0x140138c20:
+`Path::getFolders` 0x140231260 of `content/cars/<model>/skins/*.*` —
+`_wfindfirst64i32`/`_wfindnext64i32`, entries with attrib & 0x10, `.` and
+`..` skipped by name, in the find's order); no folders → the name stays.
+Otherwise a `map<wstring model, int>` local to initOffline: a model not
+in it gets `(int)((float)(longlong)size · ksRand())` (0x14013c5b0
+CVTSI2SS, 0x14013c5c4 MULSS, 0x14013c5c8 CVTTSS2SI); skin =
+skins[map[model]]; map[model] + 1, back to 0 when ≥ size. So the first
+car of a model is random, the next ones of the same model walk the list.
+The find's order (NTFS's, or Wine's in the bottle) is not measured: ours
+sorts by name. Measured (captures/scene_pp_off): race.ini's
+`Racing_Green_Stripe` for lotus_elise_sc → the original drew
+`solid_yellow`.
+
 **`RaceManager::loadSessions`** (0x14013ecb0), read 2026-10-22: `cfg/race.ini`
 through `INIReaderDocuments` (verbose; missing → `race.ini not found`,
 critical error); `[BENCHMARK] ACTIVE` → `Sim::benchmarkMode` (prints
@@ -763,10 +783,13 @@ straight into `sim->physicsAvatar->engine.ambientTemperature` /
 `roadTemperature`**; `[WIND] SPEED_KMH_MIN`, `SPEED_KMH_MAX` (each clamped to
 [0, 40]), `ksRand(min, max)` → `Speed::fromKMH`, `DIRECTION_DEG` (< 0 →
 `ksRand(0, 360)`), stored in `windSettings` {baseDirection, baseSpeed},
-`generateWind`; `[RACE] CARS` = max(1, ·), min with the track's `PIT` slots
+`generateWind`; **`engine.lockGearboxAtStartTimeMS = (double)ksRand() ·
+1000.0 + 5000.0`** (0x14013c109: CVTSS2SD, MULSD 0x141419700, ADDSD
+0x1404abb48, into PhysicsAvatar +0x118 = engine +0xc0); `[RACE] CARS` =
+max(1, ·), min with the track's `PIT` slots
 (0 → `CANNOT HAVE 0 CARS IN RACE.INI`); `[RACE] MODEL`, `MODEL_CONFIG`; per
-car `[CAR_n] MODEL` (`-` = the race's), `MODEL_CONFIG`, `SKIN` (missing →
-`Skin %S not available, selecting random skin`, `ksRand`), `AI_LEVEL`,
+car `[CAR_n] MODEL` (`-` = the race's), `MODEL_CONFIG`, `SKIN` (see "The
+car's skin" below), `AI_LEVEL`,
 `AI_AGGRESSION`, `Sim::addCar`, `armFirstLap`, `BALLAST` (`Setting ballast for
 car %d to %f`), `RESTRICTOR`, `DRIVER_NAME`, `NATION_CODE`; an AI car gets,
 queued on the physics thread, lambda `88e36c2d` (0x140133e00): `level =

@@ -9,7 +9,8 @@ namespace oac::app {
 
 std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::path& root, const std::string& track,
                                                        const std::string& car, const config::Ini& race,
-                                                       const std::filesystem::path& documentsCfg, core::CrtRandom& mainRandom) {
+                                                       const std::filesystem::path& documentsCfg, core::CrtRandom& mainRandom,
+                                                       const std::function<void()>& beforeCar) {
     std::unique_ptr<PhysicsSession> s(new PhysicsSession());
     std::string error;
     s->track_ = physics::loadTrackPhysics(s->core_, root, track, &error);
@@ -27,6 +28,7 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     s->engine_.ambientTemperature = 26.0f;
     s->engine_.roadTemperature = 30.0f;
     const physics::WindSettings wind = physics::applyRaceIni(race, s->engine_, mainRandom).wind;
+    if (beforeCar) beforeCar();
     s->car_ = std::make_unique<physics::Car>(s->core_, s->engine_, s->track_->surfaces, s->files_->files(&mainRandom, car));
     physics::makeDynamicTempData(s->engine_, mainRandom);
     s->car_->setupManager().carName = car;
