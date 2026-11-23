@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace {
@@ -311,6 +312,37 @@ int main(int argc, char** argv) {
             for (float v : m) std::fprintf(f, " %.9g", static_cast<double>(v));
             std::fprintf(f, "\n");
         };
+        // The sky's clouds (Sim::skyBox +0x240; SkyBox: CloudSettings +0x3c
+        // {width, height, radius, baseSpeedMult, number}, cloudTextures
+        // +0x50 (Texture 0x28: kid, fileName wstring +0x8), clouds +0x68
+        // (CloudBillboard 0x38: theta, phi, radius, speedMult, Texture
+        // +0x10)) — they come from rand seeded by the clock, so ours takes
+        // them from here (openasetto --clouds).
+        auto wstr = [&](std::uintptr_t at) {
+            const std::uint64_t size = rd<std::uint64_t>(at + 0x10), cap = rd<std::uint64_t>(at + 0x18);
+            std::wstring w(static_cast<std::size_t>(size < 4096 ? size : 0), L'\0');
+            const std::uintptr_t data = cap >= 8 ? rd<std::uint64_t>(at) : at;
+            if (!w.empty()) read(data, w.data(), w.size() * 2);
+            std::string s;
+            for (wchar_t ch : w) s.push_back(static_cast<char>(ch));
+            return s;
+        };
+        const std::uintptr_t sky = sim ? rd<std::uint64_t>(sim + 0x240) : 0;
+        if (sky) {
+            float set[4];
+            read(sky + 0x3c, set, sizeof set);
+            std::fprintf(f, "# cloudSettings %.9g %.9g %.9g %.9g %d\n", static_cast<double>(set[0]), static_cast<double>(set[1]),
+                         static_cast<double>(set[2]), static_cast<double>(set[3]), rd<std::int32_t>(sky + 0x4c));
+            const std::uintptr_t t0 = rd<std::uint64_t>(sky + 0x50), t1 = rd<std::uint64_t>(sky + 0x58);
+            for (std::uintptr_t t = t0; t && t < t1; t += 0x28) std::fprintf(f, "# cloudTexture %s\n", wstr(t + 0x8).c_str());
+            const std::uintptr_t c0 = rd<std::uint64_t>(sky + 0x68), c1 = rd<std::uint64_t>(sky + 0x70);
+            for (std::uintptr_t c = c0; c && c < c1; c += 0x38) {
+                float v[4];
+                read(c, v, sizeof v);
+                std::fprintf(f, "# cloud %.9g %.9g %.9g %.9g %s\n", static_cast<double>(v[0]), static_cast<double>(v[1]),
+                             static_cast<double>(v[2]), static_cast<double>(v[3]), wstr(c + 0x18).c_str());
+            }
+        }
         if (car) {
             dumpM("bodyMatrix", car + 0x224);
             dumpM("worldMatrix", car + 0x268 + 0x4);

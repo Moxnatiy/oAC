@@ -63,6 +63,7 @@
 #include <filesystem>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <map>
 #include <optional>
 #include <string>
@@ -105,6 +106,13 @@ struct Options {
     // --shot-at-step <n>: the screenshot at the first frame whose physics has
     // run n steps (PhysicsEngine::stepCounter) — ac_camera_probe's `# step`.
     long shotAtStep = -1;
+    // --clouds <file>: the sky's clouds of an ac_camera_probe file (`#
+    // cloud θ φ r speed texture` — the original's, which its rand seeded by
+    // the clock made) put in place of ours after the load, each φ taken
+    // back by speed · T, T = (the dump's sun angle − SUN_ANGLE) / 0.0044 —
+    // the animation's time (SunAnimator: angle − base = T · 0.0044 when
+    // timeMult is 1). A measuring aid.
+    fs::path cloudsFile;
 };
 
 // tools/ac_camera_probe's file: `fov f`, `near f`, `far f`, `aspect f`,
@@ -114,6 +122,41 @@ struct FixedCamera {
     core::mat44f matrix;
     float splits[4] = {};
 };
+
+// --clouds (see Options::cloudsFile).
+void loadMeasuredClouds(const fs::path& file, render::SkyBox& sky, const config::Ini* race) {
+    std::ifstream in(file);
+    std::vector<render::SkyBox::CloudBillboard> clouds;
+    float angle = 0.0f;
+    bool haveAngle = false;
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream s(line);
+        std::string hash, key;
+        s >> hash >> key;
+        if (key == "cloud") {
+            render::SkyBox::CloudBillboard c;
+            std::string tex;
+            s >> c.theta_rad >> c.phi_rad >> c.radius_mt >> c.speedMult >> tex;
+            c.texture = sky.graphics.resourceStore->getTexture(tex, false);
+            clouds.push_back(c);
+        } else if (key == "lightingSettings") {
+            float v = 0.0f;
+            for (int i = 0; i <= 24 && (s >> v); ++i) {
+                if (i == 24) {
+                    angle = v; // LightingSettings::angle (+0x60, the 25th float)
+                    haveAngle = true;
+                }
+            }
+        }
+    }
+    const float base = race ? race->getFloat("LIGHTING", "SUN_ANGLE").value_or(0.0f) : 0.0f;
+    const float t = haveAngle ? (angle - base) / 0.00439999998f : 0.0f;
+    for (auto& c : clouds) c.phi_rad = c.phi_rad - c.speedMult * t;
+    std::printf("clouds: %zu from %s (animation time %.3f s taken back)\n", clouds.size(), file.string().c_str(),
+                static_cast<double>(t));
+    if (!clouds.empty()) sky.clouds = std::move(clouds);
+}
 
 std::optional<FixedCamera> loadFixedCamera(const fs::path& file) {
     std::ifstream in(file);
@@ -215,6 +258,7 @@ int main(int argc, char** argv) {
         else if (a == "--camera" && i + 1 < argc) opt.cameraFile = argv[++i];
         else if (a == "--shot-after" && i + 1 < argc) opt.shotAfter = std::atof(argv[++i]);
         else if (a == "--shot-at-step" && i + 1 < argc) opt.shotAtStep = std::atol(argv[++i]);
+        else if (a == "--clouds" && i + 1 < argc) opt.cloudsFile = argv[++i];
         else if (a == "--screenshot" && i + 1 < argc) opt.screenshot = argv[++i];
         else if (a == "--frames" && i + 1 < argc) opt.frames = std::atoi(argv[++i]);
         else if (a == "--splash-screenshot" && i + 1 < argc) opt.splashScreenshot = argv[++i];
@@ -394,6 +438,7 @@ int main(int argc, char** argv) {
     gmVideo.anisotropic = video.anisotropic;
     gmVideo.ppHDREnabled = video.ppHDREnabled;
     gmVideo.shadowMapSize = video.shadowMapSize;
+    gmVideo.worldDetail = video.worldDetail;
     if (!screen.init(*device, opt.root, gmVideo, renderFlags, fontFile, &error)) {
         std::printf("ERROR: %s\n", error.c_str());
         return 1;
@@ -589,17 +634,14 @@ int main(int argc, char** argv) {
         // everything that draws — ksGetSystemTime is not read; the clock
         // here (the original's seed is the clock too: not reproducible).
         mainRng.srand(static_cast<std::uint32_t>(nowMS()));
+        // Sim::Sim (0x140194529..): the SkyBox — its clouds draw on the main
+        // thread's rand — before the scene graph and the RaceManager.
+        if (!bench && screen.graphics()) skyBox = std::make_unique<render::SkyBox>(*screen.graphics(), raceIniData ? &*raceIniData : nullptr, mainRng);
         // RaceManager::initOffline: initLighting first, then Sim::loadTrack
         // (TrackAvatar's data/lighting.ini), then the cars.
         if (!bench && raceIniData) {
             sunAnimator = app::initLighting(*raceIniData, *screen.graphics());
             app::loadTrackLighting("content/tracks/" + track, *screen.graphics());
-            // initOffline's [WEATHER] NAME → Sim::applyCustomWeather (after
-            // the cars and RaceTimingServices in the original — here before
-            // the cars, so its log line comes earlier; it writes only the
-            // lighting, which nothing between reads).
-            if (raceIniData->hasSection("WEATHER"))
-                app::simApplyCustomWeather(weatherManager, raceIniData->getString("WEATHER", "NAME"), *screen.graphics());
         }
         // The physics of car 0 and the track (initOffline's physics side,
         // with the skin's draw in its place; in the original the track's
@@ -664,6 +706,15 @@ int main(int argc, char** argv) {
             // Then CarBrakeLights (0x1400d674e) on data/lights.ini.
             const auto lightsIni = physicsSession->carDataIni("lights.ini");
             brakeLights.emplace(lightsIni ? &*lightsIni : nullptr, session->carNode, *screen.graphics(), mainRng);
+            // initOffline after the cars (their CarAvatars, the brake lights'
+            // ksRand included) and RaceTimingServices: [WEATHER] NAME (when
+            // the section exists) → Sim::applyCustomWeather — the clouds'
+            // second generation draws on the main thread's rand here, as the
+            // original's ("Update Clouds Generation" twice in log.txt).
+            if (raceIniData && raceIniData->hasSection("WEATHER"))
+                app::simApplyCustomWeather(weatherManager, raceIniData->getString("WEATHER", "NAME"), *screen.graphics(),
+                                           skyBox.get(), mainRng);
+            if (!opt.cloudsFile.empty() && skyBox) loadMeasuredClouds(opt.cloudsFile, *skyBox, raceIniData ? &*raceIniData : nullptr);
             // Sim::Sim's PitStop (0x140194818): the pit indicator at car
             // 0's PIT spawn (getSpawnPositionIndex: the map's default 0 →
             // AC_PIT_0) under the track node.
@@ -767,7 +818,7 @@ int main(int argc, char** argv) {
         // sim->pauseMenu is visible (0x1401adc35: Sim +0x110 → Control
         // +0x150) — the in-race PauseMenu, not the ESCMenu shown after
         // loading; PauseMenu is not ported (hidden), so never paused here.
-        if (sunAnimator) sunAnimator->update(*screen.graphics(), dt, false);
+        if (sunAnimator) sunAnimator->update(*screen.graphics(), dt, false, skyBox.get());
         // The physics thread's passes (stepped here), and CarAvatar's body
         // node at the car's body matrix.
         if (physicsSession) {
@@ -951,6 +1002,7 @@ int main(int argc, char** argv) {
                 screen.setScene([&, cam, aspect, startCam, splits, camPos](render::GraphicsManager& gm) {
                     render::traverseWorldMatrices(*session->scene);
                     render::PassCamera pass;
+                    pass.matrix = cam.matrix;
                     pass.proj = cam.getPerspectiveMatrix(aspect);
                     pass.view = cam.getViewMatrix();
                     pass.lod = {camPos, cam.fov, 1.0f, nullptr};
@@ -968,8 +1020,7 @@ int main(int argc, char** argv) {
                     // CameraModeStart::updateCar's setShadowMapsSplits.
                     if (startCam) shadowMaps->setShadowMapsSplits(splits[0], splits[1], splits[2], splits[3]);
                     // The scene camera's skyBox (Camera +0x98).
-                    if (!skyBox) skyBox = std::make_unique<render::SkyBox>(gm);
-                    pass.skyBox = [&](const render::RenderContext& ctx) { skyBox->render(ctx); };
+                    if (skyBox) pass.skyBox = [&](const render::RenderContext& ctx) { skyBox->render(ctx); };
                     // Sim::initStaticCubemap's draw, at the first scene frame
                     // (see loadSim); the model deleted after it.
                     if (sceneCube && staticCubemapModel && staticCubemapModel->root) {

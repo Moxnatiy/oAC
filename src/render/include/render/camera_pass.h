@@ -20,6 +20,7 @@ enum class CameraClearMode { Color = 0, Depth = 1, ColorAndDepth = 2, DontClear 
 
 // What renderPass reads of its Camera (acs.pdb, 0x210).
 struct PassCamera {
+    core::mat44f matrix;                   // 0xc: the camera's world matrix (SkyBox::renderClouds reads it)
     core::mat44f proj;                     // vtable +0x10, getPerspectiveMatrix
     core::mat44f view;                     // vtable +0x18, getViewMatrix
     CameraLod lod;                         // matrix's translation, fov 0x8, lodMultiplier 0x1c0

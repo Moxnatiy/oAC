@@ -1,12 +1,14 @@
 #include "sun_animator.h"
 
 #include "render/resource_store.h"
+#include "render/sky_box.h"
 
 namespace oac::app {
 
-void SunAnimator::update(render::GraphicsManager& g, float dt, bool paused) {
+void SunAnimator::update(render::GraphicsManager& g, float dt, bool paused, render::SkyBox* skybox) {
     if (paused) return;
     const float scaledDt = dt * timeMult_;
+    if (skybox) skybox->updateCloudsAnimation((dt * velocityMultiplier_) * timeMult_); // MULSS [+0x68], [+0x60]
     constexpr float k = 0.00439999998f; // 0x3b902de0
     timePassed_ = dt + timePassed_;
     render::LightingSettings& l = g.lightingSettings;

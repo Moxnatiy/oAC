@@ -2,6 +2,7 @@
 
 #include "config/ini.h"
 #include "render/graphics_manager.h"
+#include "render/sky_box.h"
 #include "render/weather_generator.h"
 
 #include <cstdio>
@@ -27,8 +28,9 @@ void WeatherManager::applyCustomWeather(const std::string& name, render::Graphic
     lastCustomWeatherName = name;
 }
 
-void simApplyCustomWeather(WeatherManager& weather, const std::string& name, render::GraphicsManager& g) {
-    // SkyBox::updateCloudsGeneration(name): the clouds are not ported.
+void simApplyCustomWeather(WeatherManager& weather, const std::string& name, render::GraphicsManager& g,
+                           render::SkyBox* skyBox, core::CrtRandom& rng) {
+    if (skyBox) skyBox->updateCloudsGeneration(name, rng);
     weather.applyCustomWeather(name, g);
     // [CAR_LIGHTS] FORCE_ON → CarAvatar::setHeadlights: not ported (the
     // headlights; the fog and heavy-cloud presets have the section).

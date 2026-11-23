@@ -66,6 +66,7 @@ void CubeMapRenderer::render(CubeMap& cubeMap, Node& root, const core::mat44f& s
         // Camera::render's view of the camera: the projection (vtable +0x10;
         // aspectRatio 1, so the screen's is not used), the view (+0x18), the
         // position, fov, lodMultiplier, near and far.
+        pass.matrix = camera.matrix;
         pass.proj = camera.getPerspectiveMatrix(1.0f);
         pass.view = camera.getViewMatrix();
         pass.lod = {{camera.matrix.M41, camera.matrix.M42, camera.matrix.M43}, camera.fov, 1.0f, nullptr};

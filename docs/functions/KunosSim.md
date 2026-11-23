@@ -918,28 +918,60 @@ numberOfClouds) 0x3c, `cloudTextures` 0x50, `clouds` 0x68.
   inverse is gone. The pixel shader colours by direction from cbLighting.
 
 Ported: `render/shape_builder.h`, `render/sky_box.h`; the session draws the
-sky in renderPass's sky step. Not ported: the clouds.
+sky in renderPass's sky step, and the clouds (below).
 
-**The clouds — reading started 2026-11-23** (`ghidra_projects/decomp/
-clouds.c`, `clouds.asm`; `CloudBillboard` 0x38: `theta_rad` 0x0,
-`phi_rad` 0x4, `radius_mt` 0x8, `speedMult` 0xc, `texture` 0x10;
-`CloudSettings` 0x14: `cloudWidth`, `cloudHeight`, `cloudRadius`,
-`baseSpeedMult`, `numberOfClouds`). `updateCloudsGeneration(name)`
-0x14021db00 so far: "Update Clouds Generation to %ls"; clouds and
-cloudTextures cleared; `content/weather/<name>/weather.ini` with a
-`[CLOUDS]` section → HEIGHT, WIDTH, RADIUS, NUMBER (`numberOfClouds =
-(int)(NUMBER · worldDetail · 0.2)`), BASE_SPEED_MULT; every file of
-`content/texture/clouds/*.dds` (Path::getFiles) through the store into
-cloudTextures; then per cloud **several CRT `rand()` calls** (phi from a
-rand and 360/number · i, theta from two rands and i % 5, `cosf`, radius
-`(1 − cos θ)·4 + cloudRadius`, speed from a rand clamped to [0.0005, 1]
-unless baseSpeedMult is 0, the texture index from a rand). Called by the
-SkyBox ctor and by Sim::applyCustomWeather — so the main thread's rand
-sequence the original continues with (skin choice, start camera, brake
-lights' ksRand…) passes through it; ours skips it. To finish: the
-loop's tail and float grouping from the disassembly, `renderClouds`
-0x14021d4b0 (drawn in SkyBox::render after the sky — into the cube map
-too), `updateCloudsAnimation` 0x14021dad0.
+**The clouds** (read 2026-11-23, `ghidra_projects/decomp/clouds.c`,
+`clouds.asm`; `CloudBillboard` 0x38: `theta_rad` 0x0, `phi_rad` 0x4,
+`radius_mt` 0x8, `speedMult` 0xc, `texture` 0x10; `CloudSettings` 0x14:
+`cloudWidth`, `cloudHeight`, `cloudRadius`, `baseSpeedMult`,
+`numberOfClouds`).
+
+* `updateCloudsGeneration(name)` 0x14021db00: "Update Clouds Generation to
+  %ls"; clouds and cloudTextures cleared; `content/weather/<name>/
+  weather.ini` with a `[CLOUDS]` section → HEIGHT, WIDTH, RADIUS,
+  `numberOfClouds = (int)(NUMBER · ((float)worldDetail · 0.2))`
+  (0x1404ada48, CVTTSS2SI), BASE_SPEED_MULT; every file of
+  `content/texture/clouds/*.dds` (Path::getFiles: `_wfindfirst`, folders
+  skipped) through the store. Per cloud i, K = 3.05185e-5 (0x1404a6860),
+  D = 0.017453 (0x1414196dc), each line in the instructions' order:
+  `phi = ((((rand·K) − 0.5)·10 + 360/(float)n)·D)·(float)i`; `r2 =
+  rand·K`; i + 1; `theta = (((rand·K − 0.5)·5 + 15)·D)·(float)((i+1) % 5)
+  + ((r2 − 0.5)·30 + 20)·D`; `radius = (1 − cosf(theta))·4 +
+  cloudRadius`; speed 0 when baseSpeedMult is 0, else `(rand·K)·
+  baseSpeedMult` clamped (> 1 → 1, < 0.0005 → 0.0005); texture
+  `cloudTextures[(uint64)((float)count·(rand·K))]` — no bounds check
+  (rand 32767 reads one past the end; ours clamps). Then
+  commonBoundingSphere: centre (width/2, height/2, 0), radius the larger
+  half. Called by the SkyBox ctor (in Sim::Sim right after `srand`,
+  0x140194529, from Documents' race.ini [WEATHER] NAME) and by
+  Sim::applyCustomWeather (initOffline, after the cars): log.txt shows the
+  line twice. So the main thread's rand passes through 5 draws a cloud
+  (4 when baseSpeedMult is 0) twice.
+* `updateCloudsAnimation(dt)` 0x14021dad0: `phi = dt·speedMult + phi`;
+  SunAnimator::update passes `(dt·velocity)·timeMult` (0x1401add01).
+* `renderClouds(ctx)` 0x14021d4b0: with clouds, cull front, depth off,
+  alpha blend; per cloud, from `ctx->camera->matrix`: `s = r·sinf(θ)`;
+  position = camera + `(cosf(φ)·s, cosf(θ)·r, −(sinf(φ)·s))`; f = position
+  − camera normalised by `1/√((y² + x²) + z²)` (UCOMISS/JZ: 0 or NaN
+  skips); a = f × (0, −1, 0) with the zeros multiplied (`(fy·0 − fz·−1,
+  fz·0 − fx·0, fx·−1 − fy·0)`), normalised the same way; all three 0 →
+  `(fy − fz·0, fz·0 − fx, fx·0 − fy·0)`; b = a × f; c = b × f, each
+  normalised; the matrix the camera's with rows c, b, −f and the position;
+  commonBoundingSphere's centre = the position; the camera's frustum
+  intersects it → world matrix, texture 0, `gl.begin(eQuads,
+  cloudsShader)`, `color4f(0, −1, 0, 0)`, the quad (∓w/2, ∓h/2, 0) with
+  uvs (0,1) (1,1) (1,0) (0,0); end. Nothing restored after.
+
+Ported whole (`render/sky_box.h`; `PassCamera::matrix` added for it).
+Measured (`captures/camshot7`): the original's SkyBox read by
+tools/ac_camera_probe (`# cloud`, `# cloudTexture`, `# cloudSettings`):
+40 clouds (NUMBER 40 at WORLD_DETAIL 5), the textures in name order (ours
+sorts by name: the same). Its clouds come from rand seeded by the clock,
+so a frame compares only with them: `openasetto --clouds <camera.txt>`
+puts the original's in place (φ taken back by speed · the animation time
+read from the dump's sun angle). With them, at the same physics step: the
+paint 0.33/255 (was 4.6), the rear deck 1.18 (was 5.0) — the reflections'
+tint was the clouds.
 
 The cube-map branch (read 2026-11-23 from the decompilation): the whole
 `lightingSettings` is kept (the decompilation's 8-byte copies cover the

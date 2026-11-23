@@ -40,6 +40,7 @@ struct VideoSettings {
     int height = 0;             // 0x8
     int anisotropic = 0;        // 0x1c
     int shadowMapSize = 2048;   // 0x24 (video.ini [VIDEO] SHADOW_MAP_SIZE, 0 → 2048)
+    int worldDetail = 5;        // 0x34 (video.ini [ASSETTOCORSA] WORLD_DETAIL)
     bool ppHDREnabled = false;  // 0x38
 };
 

@@ -11,6 +11,10 @@
 #include "config/ini.h"
 #include "render/graphics_manager.h"
 
+namespace oac::render {
+class SkyBox;
+}
+
 #include <optional>
 
 namespace oac::app {
@@ -29,9 +33,11 @@ public:
     // (0x3b902de0) · velocity · cloudSpeed; angle = clamp(timePassed · 0.0044
     // · velocity + baseAngle, −80, 80) (as the binary's compares: above 80
     // → 80, below −80 or a NaN → −80, else itself); gameTime += dt ·
-    // timeMult · 1000; updateLightingSetttings. Not ported: the sky's
-    // clouds (SkyBox::updateCloudsAnimation), the replay branch.
-    void update(render::GraphicsManager& graphics, float dt, bool paused);
+    // timeMult · 1000; updateLightingSetttings. First of all (0x1401add01)
+    // `skybox->updateCloudsAnimation((dt · velocity) · timeMult)` — the
+    // ctor's skybox is the scene camera's (null: none). Not ported: the
+    // replay branch.
+    void update(render::GraphicsManager& graphics, float dt, bool paused, render::SkyBox* skybox = nullptr);
 
     float timePassed() const { return timePassed_; }
 

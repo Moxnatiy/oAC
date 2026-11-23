@@ -5,9 +5,12 @@
 
 #include <string>
 
+#include "core/random.h"
+
 namespace oac::render {
 class GraphicsManager;
-}
+class SkyBox;
+} // namespace oac::render
 
 namespace oac::app {
 
@@ -25,12 +28,14 @@ public:
     std::string lastCustomWeatherName; // 0x60
 };
 
-// Sim::applyCustomWeather(name) (0x140198010): SkyBox::
-// updateCloudsGeneration(name) (not ported); the game's WeatherManager
-// (found among the game objects by RTTI) applyCustomWeather(name); then
-// weather.ini's [CAR_LIGHTS] FORCE_ON (getInt) → CarAvatar::setHeadlights
-// on every car when the section exists (not ported: the headlights). Called
-// by RaceManager::initOffline with race.ini [WEATHER] NAME.
-void simApplyCustomWeather(WeatherManager& weather, const std::string& name, render::GraphicsManager& graphics);
+// Sim::applyCustomWeather(name) (0x140198010): the scene camera's
+// SkyBox::updateCloudsGeneration(name) (with the main thread's rand); the
+// game's WeatherManager (found among the game objects by RTTI)
+// applyCustomWeather(name); then weather.ini's [CAR_LIGHTS] FORCE_ON
+// (getInt) → CarAvatar::setHeadlights on every car when the section exists
+// (not ported: the headlights). Called by RaceManager::initOffline with
+// race.ini [WEATHER] NAME.
+void simApplyCustomWeather(WeatherManager& weather, const std::string& name, render::GraphicsManager& graphics,
+                           render::SkyBox* skyBox, core::CrtRandom& rng);
 
 } // namespace oac::app
