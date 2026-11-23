@@ -2164,3 +2164,66 @@ under ABS: 11 of 11 identical (≈ 0.46).
 `lsExpX ≠ 0` → `(powf(load, lsExpX) · lsMultX) / load` (0 at load 0); else
 `(load · 0.0005f) · Dx1 + Dx0` (Dx0/Dx1: tyres.ini DX0/DX1 for VERSION <
 5); the quotient in double, rounded to float.
+
+## `AISpline` — loading and `payloadAtPosition`, read 2026-11-23
+
+From the disassembly (`ghidra_projects/decomp/spline.asm`, `v7.asm`).
+**Layouts** (acs.pdb): `AISpline` (0xe0): vtable, `lapTime` 0x8 (uint),
+`filename` 0x10, `version` 0x30 (int), `straights` 0x38, `InterpolatingSpline
+spline` 0x50 (kml.md), `vector<AISplinePayload> payloads` 0xc0,
+`straightFactor` 0xd8. `AISplinePayload` (0x54): `speedMS` 0x0, `radius`
+0x4, `sides[2]` 0x8, `camber` 0x10, `direction` 0x14, `normal` 0x18,
+`forwardVector` 0x24, `length` 0x30, `gas` 0x34, `brake` 0x38, `grade`
+0x3c, `grip` 0x40, `distFromCorner` 0x44, `distFromNextCorner` 0x48,
+`isPitlane` 0x4c, `compression` 0x50; a fresh one is all 0 but `grip` 1,
+`direction` 1.
+
+**`load`** (0x1402a8390) = `loadFast`, `calculateRadius(1)`,
+`initStraights(250)` (the last two not read). **`loadFast`** (0x1402a83c0):
+filename kept; the spline cleared (vtable +8) and the payloads; the file
+opened binary; when it opened: `u32 version`, `printf("Loading AI Spline:
+%S\n")`, `printf("AI SPLINE VERSION %d\n")`, `version < 7` →
+`loadVersion6`, else `loadVersion7`; then `spline.computeSplineLength()`.
+
+**`loadVersion6`** (0x1402a85b0): `u32 count` (`printf("LOADING AI POINTS
+%u\n")`), `u32 lapTime` (`printf("LAPTIME %u")` — no newline). `step` = 3
+when `version ≤ 2`, else 0 (keep all). Per point i, in order: `vec3f p`;
+`version < 5` → 4 bytes skipped; `speedMS`; `gas`; `version ≥ 6` →
+`brake`; 4 bytes skipped; `version ≥ 3` → `radius`, `sides[0]`,
+`sides[1]`, `camber`, `direction`, `normal` (12), `length`. Then, for
+`version < 6`: `f = (speedMS − prevSpeed) / (length / speedMS)`
+(prevSpeed from 0); `f ≥ 0` → `gas = 1`; else `f = −f` (XORPS sign):
+`f > 1` → `brake = 1`, `f ≥ 0` → `brake = f`, else (NaN) `brake = 0`;
+`prevSpeed = speedMS`. `forwardVector = normalize(p − prev)` (prev from
+(0, 0, 0), the file's previous point, kept or not). Kept when `step == 0`
+or `i % step == 0`: `spline.addPoint(p, pointsCount())` (the tag is the
+kept index) and the payload pushed. `normalize(d)`: `len =
+SQRTSS((dy² + dx²) + dz²)`; `len == 0` or NaN (UCOMISS JZ) → d as it is;
+else `inv = 1/len`, (inv·dx, dy·inv, dz·inv). After the loop, with more
+than one payload: `payloads[0].forwardVector = normalize(point 0 − last
+point)`. (A version-2 file has no `length`: `f` is ±∞ or NaN.)
+
+**`loadVersion7`** (0x1402a8b80): `printf("LOADING VERSION 7\n")`,
+`printf("Points count: %d\n", pointsCount())` (before reading: 0); `u32
+count`, `u32 lapTime`, 4 bytes (not used); count SplinePoints (`vec3f`,
+`pointLength`, `tag`) through `addSplinePoint`; `u32 payloadCount`; per
+payload: `speedMS`, `gas`, `brake`, 4 bytes skipped, `radius`, `sides[0]`,
+`sides[1]`, `camber`, `direction`, `normal` (12), `length`,
+`forwardVector` (12, replaced below), 4 bytes skipped, `grade`;
+`forwardVector = normalize(spline point i − prev)`; then
+`InterpolatingSpline::loadGrid` (not ported: the rest of the file); the
+same `payloads[0]` fix-up.
+
+**`payloadAtPosition(t)`** (0x1402a90a0): a fresh payload; no points →
+that. Else `t = spline.wrapPosition(t)` (0x1401f41e0: not closed →
+`boundInsideSpline(t)`; closed → `t < 0` → `t + 1`, then `t > 1` → `t +
+(−1)` (0x1404abb9c)); `i = getLastIndexFromNorm(t, &frac)` (frac from 0);
+`tag = tagAt(i)` (0x1401eea90: 0 out of range); `pos = (double)(((float)(tag
++ 1) − (float)tag) · frac + (float)tag)`; `f = (float)modf(pos, &ip)`
+(CVTSD2SS); `a = (int)ip % payloads.size()`, `b = (a + 1) % size` (64-bit
+unsigned DIV); every float field `(b − a)·f + a`; `normal` and
+`forwardVector` lerped then normalized as above; `isPitlane = a's ||
+b's`.
+
+Ported: `physics/ai_spline.h` (loadFast with both readers, payloadAt
+Position; the grid of version 7 not read).
