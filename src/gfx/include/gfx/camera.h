@@ -18,6 +18,15 @@ using core::createLookAt;
 // left untouched.
 void setFromHeadingUp(core::mat44f& m, const core::vec3f& heading, const core::vec3f& up);
 
+// mat44f::createTarget(eye, target) (0x14005ff50): the identity; d =
+// target − eye, normalised ((x² + y²) + z², unless the root is 0 or a
+// NaN); r = (d.y·0 − d.z, d.z·0 − d.x·0, d.x − d.y·0) normalised
+// ((r.y² + r.x²) + r.z²); u = d × r as (r.z·d.y − d.z·r.y, r.x·d.z −
+// r.z·d.x, d.x·r.y − r.x·d.y) normalised ((u.y² + u.x²) + u.z²), times −1
+// when u.y < 0; setFromHeadingUp(d, u); the translation the eye. (The
+// grouping of the squared lengths is the decompilation's.)
+core::mat44f createTarget(const core::vec3f& eye, const core::vec3f& target);
+
 // mat44f::createFromAxisAngle (0x1400571a0) and CarAvatar::makeBodyMatrix
 // (0x1400d8ec0) live in core/transform.h (the physics uses them too).
 using core::createFromAxisAngle;

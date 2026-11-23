@@ -33,6 +33,7 @@
 #include "start_game.h"
 #include "starting_lights.h"
 #include "session_view.h"
+#include "camera_mode_start.h"
 #include "physics_session.h"
 #include "splash_screen.h"
 #include "sun_animator.h"
@@ -76,6 +77,9 @@ struct Options {
     int replayFrame = 0;
     fs::path onboardIni;
     int width = 0, height = 0; // --size; 0 = the video settings'
+    // --free-camera: the session seen from our free camera (a viewing aid)
+    // instead of the game's start camera.
+    bool freeCamera = false;
 };
 
 double nowMS() {
@@ -142,6 +146,7 @@ int main(int argc, char** argv) {
         if (a == "--root" && i + 1 < argc) opt.root = argv[++i];
         else if (a == "--race-ini" && i + 1 < argc) opt.raceIni = argv[++i];
         else if (a == "--top") opt.top = true;
+        else if (a == "--free-camera") opt.freeCamera = true;
         else if (a == "--screenshot" && i + 1 < argc) opt.screenshot = argv[++i];
         else if (a == "--frames" && i + 1 < argc) opt.frames = std::atoi(argv[++i]);
         else if (a == "--splash-screenshot" && i + 1 < argc) opt.splashScreenshot = argv[++i];
@@ -454,6 +459,8 @@ int main(int argc, char** argv) {
     std::optional<app::SessionView> session;
     std::optional<app::SunAnimator> sunAnimator;
     std::unique_ptr<app::PhysicsSession> physicsSession;
+    std::optional<app::CameraModeStart> startCamera;
+    std::optional<app::StartCameraOut> startCameraOut;
     std::unique_ptr<render::ShadowMaps> shadowMaps; // the scene camera's (CameraForward ← CameraShadowMapped)
     std::unique_ptr<render::SkyBox> skyBox;
     gfx::DebugView view;
@@ -497,6 +504,9 @@ int main(int argc, char** argv) {
         if (!bench && raceIniData && session->carNode) {
             physicsSession = app::PhysicsSession::create(opt.root, track, car, *raceIniData, documents / "cfg", mainRng);
             if (!physicsSession) return false;
+            // ACCameraManager::setMode(eStart) (DISABLE_SHOW_MODE 0): the
+            // start camera around car 0.
+            startCamera.emplace(opt.root, track, layout);
         }
         if (!session->scene && !view.init(*device, session->geometry, &error)) {
             std::printf("ERROR: %s\n", error.c_str());
@@ -582,6 +592,15 @@ int main(int argc, char** argv) {
         if (physicsSession) {
             physicsSession->update(nowMS());
             session->carNode->matrix = physicsSession->bodyMatrix();
+        }
+        // The camera mode's update (a game object): the start camera.
+        if (startCamera && physicsSession) {
+            app::StartCameraCar sc;
+            for (int i = 0; i < 4; ++i) sc.contact[i] = physicsSession->car().tyre(i).contactPoint();
+            sc.worldMatrix = physicsSession->worldMatrix();
+            sc.driverEyesPosition = physicsSession->driverEyesPosition();
+            sc.pitPosition = physicsSession->pitPosition();
+            startCameraOut = startCamera->updateCar(dt, sc, mainRng);
         }
         {
             int ww = 0, wh = 0;
@@ -678,22 +697,33 @@ int main(int argc, char** argv) {
                                          gfx::lookAtLH(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
             }
             if (session->scene) {
-                // KunosSim's main pass from the free camera (a viewing aid:
-                // the game's cameras are not ported). Sim::renderScene
-                // traverses the world matrices each frame, then the camera's
-                // renderPass. The fov, near and far planes and the black
-                // clear are the aid's, not the original's.
+                // KunosSim's main pass. Sim::renderScene traverses the world
+                // matrices each frame, then the camera's renderPass. The
+                // camera is CameraModeStart's (the mode after loading); with
+                // --free-camera, or without car 0's physics, our free camera
+                // (a viewing aid: its fov, near and far are not the
+                // original's). The black clear is ours.
                 gfx::Camera cam;
                 cam.fov = 57.29578f;
                 cam.nearPlane = 0.1f;
                 cam.farPlane = 5000.0f;
                 cam.matrix = gfx::inverseRigid(gfx::createLookAt(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
-                screen.setScene([&, cam, aspect](render::GraphicsManager& gm) {
+                float splits[4] = {0, 0, 0, 0};
+                const bool startCam = startCameraOut && !opt.freeCamera;
+                if (startCam) {
+                    cam.matrix = startCameraOut->matrix;
+                    cam.fov = startCameraOut->fov;
+                    cam.nearPlane = startCameraOut->nearPlane;
+                    cam.farPlane = startCameraOut->farPlane;
+                    for (int i = 0; i < 4; ++i) splits[i] = startCameraOut->splits[i];
+                }
+                const core::vec3f camPos{cam.matrix.M41, cam.matrix.M42, cam.matrix.M43};
+                screen.setScene([&, cam, aspect, startCam, splits, camPos](render::GraphicsManager& gm) {
                     render::traverseWorldMatrices(*session->scene);
                     render::PassCamera pass;
                     pass.proj = cam.getPerspectiveMatrix(aspect);
                     pass.view = cam.getViewMatrix();
-                    pass.lod = {eye, cam.fov, 1.0f, nullptr};
+                    pass.lod = {camPos, cam.fov, 1.0f, nullptr};
                     pass.clearMode = render::CameraClearMode::ColorAndDepth;
                     pass.clearColor[3] = 1.0f;
                     pass.maxLayer = 1.0e9f;
@@ -705,6 +735,8 @@ int main(int argc, char** argv) {
                     // leaves the map's; who restores it in the original —
                     // CameraForward::render — is not read).
                     if (!shadowMaps) shadowMaps = std::make_unique<render::ShadowMaps>(gm, gm.videoSettings.shadowMapSize);
+                    // CameraModeStart::updateCar's setShadowMapsSplits.
+                    if (startCam) shadowMaps->setShadowMapsSplits(splits[0], splits[1], splits[2], splits[3]);
                     // The scene camera's skyBox (Camera +0x98).
                     if (!skyBox) skyBox = std::make_unique<render::SkyBox>(gm);
                     pass.skyBox = [&](const render::RenderContext& ctx) { skyBox->render(ctx); };

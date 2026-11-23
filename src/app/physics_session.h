@@ -37,6 +37,12 @@ public:
     // GRAPHICS_OFFSET, GRAPHICS_PITCH_ROTATION · 0.017453).
     core::mat44f bodyMatrix() const;
     physics::Car& car() { return *car_; }
+    // The body's world matrix (physicsState.worldMatrix).
+    core::mat44f worldMatrix() const { return car_->body().getWorldMatrix(); }
+    // CarAvatar::pitPosition: the PIT spawn the car was given (entry 0).
+    const core::mat44f& pitPosition() const { return pitPosition_; }
+    // car.ini [GRAPHICS] DRIVEREYES (CarAvatar::driverEyesPosition).
+    core::vec3f driverEyesPosition() const { return driverEyes_; }
 
 private:
     PhysicsSession() : engine_(core_) {}
@@ -48,7 +54,8 @@ private:
     core::CrtRandom physicsRandom_;
     physics::DriveLoop loop_;
     bool started_ = false;
-    core::vec3f graphicsOffset_;
+    core::vec3f graphicsOffset_, driverEyes_;
+    core::mat44f pitPosition_;
     float graphicsPitchRad_ = 0.0f;
 };
 

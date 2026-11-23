@@ -65,6 +65,8 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     // CarAvatar's graphics offset and pitch (CarAvatar::initCommon).
     s->graphicsOffset_ = s->files_->car->getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{});
     s->graphicsPitchRad_ = s->files_->car->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f;
+    s->driverEyes_ = s->files_->car->getVector3("GRAPHICS", "DRIVEREYES").value_or(core::vec3f{});
+    s->pitPosition_ = pits[0];
     return s;
 }
 

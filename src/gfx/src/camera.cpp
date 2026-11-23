@@ -15,6 +15,36 @@ void setFromHeadingUp(core::mat44f& m, const core::vec3f& h, const core::vec3f& 
     m.M31 = -h.x; m.M32 = -h.y; m.M33 = -h.z;
 }
 
+core::mat44f createTarget(const core::vec3f& eye, const core::vec3f& target) {
+    auto ucomZero = [](float v) { return !(v < 0.0f) && !(v > 0.0f); };
+    core::vec3f d{target.x - eye.x, target.y - eye.y, target.z - eye.z};
+    float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (!ucomZero(l)) {
+        const float inv = 1.0f / l;
+        d = {d.x * inv, d.y * inv, d.z * inv};
+    }
+    const float zero = 0.0f;
+    core::vec3f r{d.y * zero - d.z, d.z * zero - d.x * zero, d.x - d.y * zero};
+    l = std::sqrt(r.y * r.y + r.x * r.x + r.z * r.z);
+    if (!ucomZero(l)) {
+        const float inv = 1.0f / l;
+        r = {inv * r.x, r.y * inv, r.z * inv};
+    }
+    core::vec3f u{r.z * d.y - d.z * r.y, r.x * d.z - r.z * d.x, d.x * r.y - r.x * d.y};
+    l = std::sqrt(u.y * u.y + u.x * u.x + u.z * u.z);
+    if (!ucomZero(l)) {
+        const float inv = 1.0f / l;
+        u = {inv * u.x, u.y * inv, u.z * inv};
+    }
+    if (u.y < 0.0f) u = {u.x * -1.0f, u.y * -1.0f, u.z * -1.0f};
+    core::mat44f m;
+    setFromHeadingUp(m, d, u);
+    m.M41 = eye.x;
+    m.M42 = eye.y;
+    m.M43 = eye.z;
+    return m;
+}
+
 core::mat44f Camera::getPerspectiveMatrix(float screenAspect) const {
     const float aspect = aspectRatio == -1.0f ? screenAspect : aspectRatio;
     const float t = 1.0f / crt::tanf(fov * 0.017453292f * 0.5f);
