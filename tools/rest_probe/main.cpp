@@ -138,6 +138,16 @@ int main(int argc, char** argv) {
     // ksGetTime() at PhysicsEngine's ctor; 0 here).
     std::uint32_t seedMain = 1, seedPhysics = 1;
     double clockStart = 0.0;
+    // --race-start <startTimeMS> <physicsTime> <step>: the original's race
+    // start (RaceManager::startRace → PhysicsEngine::sessionInfo.startTimeMS,
+    // drive + 10 s ± rand) with its physicsTime at stepCounter <step>, as
+    // ac_transponder_probe prints them; moved onto our clock (physicsTime =
+    // clockStart + 3 ms a step, as PhysicsDriveThread::run advances it) and
+    // set as the session's startTimeMS. Without it 0: the race clock runs
+    // from the first step.
+    bool raceStartGiven = false;
+    double raceStartMS = 0.0, raceStartPhysicsTime = 0.0;
+    std::uint32_t raceStartStep = 0;
     // --assists-ini / --controls-ini <file>: what DrivingAssistManager reads
     // (cfg/assists.ini, cfg/controls.ini); by default the measured bottle's.
     const std::string bottleCfg = std::string(std::getenv("HOME") ? std::getenv("HOME") : "") +
@@ -167,6 +177,13 @@ int main(int argc, char** argv) {
             injectCase = argv[i + 1];
             injectJoints = argv[i + 2];
             ++i;
+        }
+        else if (a == "--race-start" && i + 3 < argc) {
+            raceStartGiven = true;
+            raceStartMS = std::strtod(argv[i + 1], nullptr);
+            raceStartPhysicsTime = std::strtod(argv[i + 2], nullptr);
+            raceStartStep = static_cast<std::uint32_t>(std::strtoul(argv[i + 3], nullptr, 0));
+            i += 2;
         }
         else if (a == "--controls-ini") controlsIniPath = argv[i + 1];
         else if (a == "--seed-main") seedMain = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 0));
@@ -304,6 +321,18 @@ int main(int argc, char** argv) {
         for (auto s : e.splits) std::printf(" %u", s);
         std::printf("\n");
     });
+    // Every line passed (status[i].lastTime changing), events or not — the
+    // same view as ac_transponder_probe's.
+    engine.onStepCompleted.push_back([&engine, &c, last = std::vector<std::uint32_t>()](double) mutable {
+        const auto& st = c.transponder().status;
+        last.resize(st.size(), 0);
+        for (std::size_t i = 0; i < st.size(); ++i) {
+            if (st[i].lastTime != last[i] && st[i].lastTime != 0)
+                std::printf("LINE PASSED step %u: line %zu time %u (t %u)\n", engine.stepCounter(), i, st[i].lastTime,
+                            c.transponder().t);
+            last[i] = st[i].lastTime;
+        }
+    });
     // initOffline's DynamicTempData, after the cars (main thread's rand).
     if (!raceIniPath.empty()) physics::makeDynamicTempData(engine, mainRandom);
     c.setupManager().carName = car;
@@ -352,6 +381,10 @@ int main(int argc, char** argv) {
             const std::string s = race->getString("SESSION_0", "SPAWN_SET");
             if (!s.empty()) spawnSet = s;
         }
+    }
+    if (raceStartGiven) {
+        session.startTimeMS = raceStartMS - raceStartPhysicsTime + (clockStart + 3.0 * static_cast<double>(raceStartStep));
+        std::printf("race start: startTimeMS %.17g on our clock\n", session.startTimeMS);
     }
     const auto sessionSet = physics::spawnPositionSet(trackSurfaces, modelPtrs, spawnSet);
     if (sessionSet.empty()) {

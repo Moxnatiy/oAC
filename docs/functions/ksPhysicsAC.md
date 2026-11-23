@@ -2368,5 +2368,8 @@ the sector positions), `physics/time_transponder.h` (whole; the penalty
 manager, black flags, KERS/ERS resets not ported), `physics::
 initTimeLines` (track_surfaces.h) over the track's kn5 trees, the car's
 step, init and forcePosition's invalidate, LapInvalidator's addCut. Test:
-`tests/test_time_transponder.cpp`. Measured on lap3: docs/research/
-06-driven-case.md, "Lap timing".
+`tests/test_time_transponder.cpp`. **Measured equal to the original's**,
+read live with `tools/ac_transponder_probe` (lap_case5: the sector and
+the finish crossed on the same steps, the same splits; lap_case6: the same
+ms with the original's race start): docs/research/06-driven-case.md, "Lap
+timing".

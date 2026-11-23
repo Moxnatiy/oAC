@@ -120,6 +120,39 @@ with the step counter), same command as the fourth pass.
 
 Physics unchanged: the run is still bit-exact for 44 975 steps.
 
+### Second look (same day): the transponder read live — equal step for step
+
+`tools/ac_transponder_probe` reads car 0's `TimeTransponder` with
+`PhysicsEngine::stepCounter`, the page's packetId, `physicsTime` and
+`sessionInfo.startTimeMS` while the bot drives (`lap_case.sh` = lap3's
+procedure + the probe). Three runs (`captures/lap_case4..6`); the loggers
+lose packets at random, and a lost packet where the steer changes ends the
+bit-exact window (lap_case4 at 31949, lap_case6 at 29119), so each run
+measures what lies before its first such loss.
+
+* **The clocks**: packet = stepCounter − 301 (the probe's own reads; 302
+  when a step falls between them); t = 3·(stepCounter − c) for the whole
+  lap; physicsTime + 3 ms a step (lap_case6: 194307 ms over 64769 steps).
+* **lap_case5** (respawn packet 13476; no loss that matters before the
+  finish): **the sector line at step 45817 and the finish at step 62964 in
+  both**; the second sector **51440 ms in both**; the lap valid in both. The
+  absolute times differ by exactly 16485 = 3·5495 ms — the original's
+  clock starts at step 5495 (the race start), ours at 0. The physics is
+  bit-exact through the finish; the first differing channel after it is
+  `performanceMeter` (PerformanceMeter, not ported).
+* **lap_case6** with the original's race start (`startTimeMS`
+  28289.414995605468 at physicsTime 52501.773199999996 on step 14375 →
+  `rest_probe --race-start`, moved onto our clock): the first finish
+  crossing (the pit lane, an invalid lap) **at step 20750 with time 43337
+  in both**; without `--race-start`, 62249. Bit-exact up to the lost packet
+  (29120), so the race start's other readers (DynamicTempData) change
+  nothing measurable there.
+
+So the lap timer equals the original's: which step a line is crossed on,
+its ms (with the race start and `stepCounter % 3`), the splits, validity.
+What stays open: the race start inside our own session (RaceManager::
+startRace's rand, the Drive), the page's lap fields through RaceTimingServices.
+
 ## Fourth pass (2026-10-31): a lap of magione driven by a bot
 
 **The case.** `tools/ac_drive` (`ac_drive.exe <fast_lane.ai> <s> --pit
