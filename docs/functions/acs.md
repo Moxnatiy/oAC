@@ -1640,3 +1640,85 @@ Ported: `app/suspension_avatar`; our scene now has CARNODE → BODYTR as
 the original. Measured (`captures/camshot5`, blue_metallic):
 `GRAPHICS RADIUS: 0.300470 0.317173` equal to the original's log; the
 wheel region of the frame from 67.3/255 to 5.9.
+
+## Lap records — `RaceTimingServices` (0xc0), `LapDB` (0xb0), the page's lap fields — ported 2026-11-23
+
+Decompilation `ghidra_projects/decomp/racemanager_all.c`, `lapdb.c`,
+`updatefromch.c`, `timeline.c` (SharedMemoryWriter::update); the helper
+model's step list of `onLapCompleted` (`ghidra_projects/helper/
+rts_onLapCompleted.jsonl`) checked against the lines used.
+
+**From the physics thread to the game thread.** The transponder fires
+`Car::evOnLapCompleted` / `evOnSectorSplit` on the physics thread;
+CarAvatar's handlers push them into `lapQueue` (+0x11f8) and `splitQueue`
+(+0x1220) (BufferedChannel, a concurrent queue). `CarAvatar::update`
+(0x1400db830) calls **`updateFromChannels`** (0x1400dd390): every queued
+lap first (CarAvatar::evOnLapCompleted), then every split
+(evOnSectorSplit), then the tyre-compound channel and the collider mesh's
+matrix. RaceManager's lambda 12a6a1fd (0x140135260) on evOnLapCompleted
+calls `RaceManager::onLapCompleted`; RaceTimingServices' lambda f13f7862
+(0x1401443f0) on evOnSectorSplit calls its `onSectorSplit`.
+
+**`RaceManager::onLapCompleted(ev)`** (0x14013f380): `RaceTimingServices::
+onLapCompleted(ev)` first; then offline: a qualify with `overtime_ms > 0`,
+or a race — lap race: `leaderCompletedLaps = max(it, ev.lapCount)`, then
+`isRaceOver(carIndex)` sets isOver (not read); timed race: after
+`timeRaceEnded`, the extra lap logic — and the car's `setHasCompletedFlag`;
+finally RaceManager's own evOnLapCompleted handlers.
+
+**`RaceTimingServices`**: ctor (0x140143c60) GameObject
+"RACE_TIMING_SERVICE", a handler on the Sim's evOnNewSession, per car
+`getLapDB` and the evOnSectorSplit handler, `updateLeaderboard`.
+**`getLapDB(car)`** (0x140144dc0): by the car pointer, made on first use
+(`LapDB(car)` 0x140143bb0: empty, lastLapStartTime = (u32)(int64)
+ksGetTime()); an invalid guid → "RaceTimingServices CRITICAL ERROR!
+INVALID GUID CAR REQUESTED", ksGenerateCrash.
+
+**`onLapCompleted(ev)`** (0x140145300): **`!ev.isValid` → nothing is
+recorded**; the car's LapDB with `hasCompletedLastLap` → "Ignoring lap %d
+from car %d because the session is over"; a Lap {lapTime, cuts, isValid =
+cuts == 0, compound = CarAvatar::getCurrentCompoundShortName}. **Only while
+`bestSplits` is non-empty** (resetCurrentLaps sized it): a 0 pushed onto
+currentSplits, the first `sectors − 1` splits summed into it (int), then
+`last = lapTime − sum` — the last sector; with cuts 0 the global and the
+personal best of that sector; the lap's splits = currentSplits. Then
+`bestLapSplit = lapTime − bestLap.time`; the lap pushed; `totalTime +=
+lapTime`; with cuts 0: a faster (or first) lap becomes bestLap (time,
+splits, cuts, isValid, compound) and `globalBestlap`; `instanceBestTimes[car]`
+replaced unless it holds a time ≤ this one. Last: currentSplits emptied,
+`lastLapStartTime = (u32)(int64)ev.eventTime`, `updateLeaderboard`.
+**`onSectorSplit(ev)`** (0x140145940): currentSplits[i] = sectorTime
+(missing earlier sectors filled with 0); with bestSplits and cuts 0 the
+global / personal best of sector i. **`onNewSession`** (0x140145870):
+every LapDB `reset` (0x140145bb0), the list emptied (the old LapDBs are not
+freed) and made again. **`resetCurrentLaps`** (0x140145d30; RaceManager::
+resetCurrentLaps from `initOffline`'s end and `setCurrentSession`):
+bestSplits = sector-count zeros, globalBestlap 0, per car
+personalBestSplits zeros, currentSplits emptied. The getters: getLapCount =
+laps.size(); getLastLap the last (or an empty Lap); getBestLap; get/
+setHasCompletedFlag. `update` (0x140146650) rebuilds and sorts the
+leaderboard each frame; `getCarLeaderboardPosition` its 1-based index (−1
+absent) — not ported.
+
+**The graphics page** (`SharedMemoryWriter::update`, the page built in a
+local from `local_1d8` = packetId; field = 0x1d8 − the local's offset):
+completedLaps (0x84) = `RaceManager::getLapCount`; position (0x88) =
+getCarLeaderboardPosition; **iCurrentTime, iLastTime, iBestTime (0x8c..)
+= `avatar->physicsState.lapTime / lastLap / bestLap`** — the transponder's
+t, lastLap, bestLap through Car::getPhysicsState, once per frame;
+sessionTimeLeft; distanceTraveled (+= |body moved| since the last frame);
+isInPit = CarAvatar::isInPit; **currentSectorIndex (0xa4) = the current
+lap's split count; lastSectorTime (0xa8) = its last split, or with none the
+last lap's last split (0 without one)**; numberOfLaps = the session's laps;
+normalizedCarPosition (0xf8) = `car->splineLocatorData.npos` read straight
+from the Car. On lap3 the page shows iLastTime one record before
+completedLaps: the physics state reaches the frame before the queued event
+is drained (not modelled — ours has no frame loop for it yet).
+
+Ported: `app/race_timing_services` (LapDB, the ctor's LapDBs, getLapDB,
+onLapCompleted, onSectorSplit, onNewSession, resetCurrentLaps, the getters,
+`pageLapFields`). Test: `tests/test_race_timing_services.cpp` — lap3's
+events give the original page's transitions (0/0/0 → 0/1/119209 →
+1/0/60034). Not ported: the queues and their wiring into the app,
+RaceManager::onLapCompleted's race-over logic, the leaderboard, the other
+split getters, shutdown.
