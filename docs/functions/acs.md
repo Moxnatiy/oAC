@@ -1515,10 +1515,11 @@ read).
   colorCurves.ini exists → `GraphicsManager::loadLightingSettings(it)`,
   else the same error; the name kept in lastCustomWeatherName.
 
-Ported: `app/weather_manager` (not ported: the clouds' generation, the
-headlights). Ours calls it right after the track's lighting.ini, before
-the cars (its log line comes earlier than the original's; it writes only
-the lighting). Measured: see KunosSim.md, "The lighting".
+Ported: `app/weather_manager` with `simApplyCustomWeather` (the clouds'
+generation first, KunosSim.md "Clouds"; not ported: the headlights). Ours
+calls it after the cars, as RaceManager::initOffline does, so the main
+thread's rand reaches it in the original's order. Measured: see
+KunosSim.md, "The lighting".
 
 The SunAnimator's pause (0x1401adc35) is `sim->pauseMenu` (Sim +0x110,
 the in-race PauseMenu) visible — ours paused it on the ESCMenu shown after
