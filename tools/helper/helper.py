@@ -116,13 +116,18 @@ def gather_context(paths, funcs):
     return "\n".join(parts)
 
 
-def chat(cfg, messages, max_tokens):
-    body = json.dumps({
+def chat(cfg, messages, max_tokens, think=True):
+    req_body = {
         "model": cfg["OAC_HELPER_MODEL"],
         "messages": messages,
         "max_tokens": max_tokens,
         "temperature": 0,
-    }).encode()
+    }
+    if not think:
+        # The model's own reasoning off (the server's chat template flag):
+        # ~10× fewer tokens on mechanical inventories.
+        req_body["chat_template_kwargs"] = {"enable_thinking": False}
+    body = json.dumps(req_body).encode()
     req = urllib.request.Request(cfg["OAC_HELPER_URL"].rstrip("/") + "/chat/completions", data=body,
                                  headers={"Content-Type": "application/json",
                                           "Authorization": "Bearer " + cfg.get("OAC_HELPER_KEY", "")})
@@ -171,6 +176,9 @@ def main():
     ap.add_argument("--each", action="store_true",
                     help="one request per function of the (single) --ctx file, the chosen --func or all; "
                          "--out is then a directory")
+    ap.add_argument("--chunk", type=int, default=0,
+                    help="extract: send a function in pieces of this many lines (small, simple tasks)")
+    ap.add_argument("--no-think", action="store_true", help="turn the model's own reasoning off")
     a = ap.parse_args()
 
     if a.mode == "funcs":
@@ -215,35 +223,60 @@ def main():
     run_one(a, a.ctx, a.func, out)
 
 
+def chunks_of(context, n):
+    """A one-function context cut into pieces of n lines, each starting with
+    the function's ===== and // ==== header lines (so every piece is named)."""
+    lines = context.splitlines(keepends=True)
+    head = [l for l in lines[:2] if l.startswith("=====") or l.startswith("// ====")]
+    body = lines[len(head):]
+    return ["".join(head + body[i:i + n]) for i in range(0, len(body), n)] or [context]
+
+
 def run_one(a, ctx_files, funcs, out):
     task = Path(a.task).read_text() if Path(a.task).is_file() else a.task
     context = gather_context(ctx_files, funcs)
     cfg = load_env()
-    user = f"{task.strip()}\n{EXTRACT_RULES if a.mode == 'extract' else ''}\n\nTHE TEXT:\n{context}"
-    t0 = time.time()
-    content, reasoning, usage, finish = chat(cfg, [{"role": "system", "content": SYSTEM},
-                                                   {"role": "user", "content": user}], a.max_tokens)
-    dt = time.time() - t0
+    pieces = chunks_of(context, a.chunk) if a.chunk and a.mode == "extract" else [context]
 
     stem = Path(a.task).stem if Path(a.task).is_file() else "ask"
     if out is None:
         out = DEFAULT_OUT / f"{stem}-{time.strftime('%Y%m%d-%H%M%S')}"
     out.parent.mkdir(parents=True, exist_ok=True)
     tag = f"{funcs[0]} " if funcs else ""
-    out.with_suffix(".reasoning.txt").write_text(reasoning)
-    status = (f"{usage.get('prompt_tokens', '?')} in, {usage.get('completion_tokens', '?')} out, "
-              f"{dt:.0f} s, finish={finish}")
+
+    kept, rejected, raws, reasons = [], [], [], []
+    tin = tout = 0
+    complete = True
+    t0 = time.time()
+    for piece in pieces:
+        user = f"{task.strip()}\n{EXTRACT_RULES if a.mode == 'extract' else ''}\n\nTHE TEXT:\n{piece}"
+        content, reasoning, usage, finish = chat(cfg, [{"role": "system", "content": SYSTEM},
+                                                       {"role": "user", "content": user}], a.max_tokens,
+                                                 think=not a.no_think)
+        tin += usage.get("prompt_tokens", 0) or 0
+        tout += usage.get("completion_tokens", 0) or 0
+        complete = complete and finish == "stop"
+        raws.append(content)
+        reasons.append(reasoning)
+        if a.mode == "extract":
+            k, r = verify(content, piece)
+            kept += k
+            rejected += r
+    dt = time.time() - t0
+    out.with_suffix(".reasoning.txt").write_text("\n".join(reasons))
+    status = f"{tin} in, {tout} out, {dt:.0f} s, {len(pieces)} piece(s), {'complete' if complete else 'CUT SHORT'}"
     if a.mode == "ask":
-        out.with_suffix(".md").write_text(content)
+        out.with_suffix(".md").write_text("\n".join(raws))
         print(f"helper ask: {tag}{status} → {out.with_suffix('.md')}", flush=True)
         return
-    kept, rejected = verify(content, context)
-    out.with_suffix(".raw.txt").write_text(content)
-    out.with_suffix(".jsonl").write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in kept))
+    out.with_suffix(".raw.txt").write_text("\n".join(raws))
+    # A piece cut short by max_tokens leaves the inventory incomplete: it is
+    # written as .partial.jsonl so that a resumed --each run asks again.
+    final = out.with_suffix(".jsonl" if complete else ".partial.jsonl")
+    final.write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in kept))
     out.with_suffix(".rejected.jsonl").write_text(
         "".join(json.dumps(o, ensure_ascii=False) + "\n" for o in rejected))
-    print(f"helper extract: {tag}{status}; {len(kept)} kept, {len(rejected)} rejected → {out.with_suffix('.jsonl')}",
-          flush=True)
+    print(f"helper extract: {tag}{status}; {len(kept)} kept, {len(rejected)} rejected → {final}", flush=True)
 
 
 if __name__ == "__main__":
