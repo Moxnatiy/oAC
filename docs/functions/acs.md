@@ -1796,3 +1796,110 @@ every car not in the pits to "PIT"; every car's controls locked;
 wasInPitlane false (+0x1295), the qword at +0x12a0 0; then the pit window
 0/0. **`checkMandatoryPit(car, t0, t1)`** (0x140136830): car 0 only, with a
 pit window; reads ACClient's session — online only.
+
+### `loadSessions`, `finalizeCurrentSession`, `SessionResultProcessor` (read 2026-11-23)
+
+**`loadSessions`** (0x14013ecb0): Documents `cfg/race.ini` (INIReaderDocuments,
+verbose); not readable → "race.ini not found", CRITICAL ERROR, crash.
+`[BENCHMARK] ACTIVE` (when the section exists) → `Sim::benchmarkMode`
+(prints "************ BENCHMARK MODE **************"); `[REPLAY] ACTIVE` ≠ 0
+or benchmark → `initReplay`; else `[REMOTE] ACTIVE` ≠ 0 or
+`Sim::forceOnline` → `initOnline`; else `initOffline`. Then per car the
+race-status entry {car, 5.0, false, 0, 5.0} and the real-time entry {car,
+false, −1}; `leaderboardHistory.resize(session count)`; offline lambda
+12a6a1fd on every CarAvatar::evOnLapCompleted (→ onLapCompleted), online
+lambda 52460f58. initOffline makes the RaceTimingServices near its end
+(0x14013a6c0, the `new` at its line ~4602), then `resetCurrentLaps`,
+`resetMandatoryPit`. Ported as `RaceManager::attachCars`.
+
+**`finalizeCurrentSession`** (0x140136b30), offline: an OnSessionEndEvent
+{the current session (copied field by field), a SessionResult}; a race
+not over for car 0 (`!isRaceOver(0)`) → "RETIRING PLAYER FOR QUITTING THE
+RACE BEFORE THE END" and car 0's `raceEngineer->car->isRetired = true`
+(Car +0xf0); then `SessionResultProcessor(sim).getCompleteAIResults()`
+(the "lambda 25321809 ctor" in the decompilation is SessionResultProcessor's
+ctor folded by the linker: it stores the Sim) into the result; `total`
+sized to the car count, for each car of `result.positions` the sum of its
+laps' times (as floats) into total[guid]; for each car of `positions` a
+LeaderboardEntry {car, total[guid], bestLaps[guid].time, lapCount[guid],
+race, car->isBlackFlagged, hasCompletedLastLap 1} appended to
+`leaderboardHistory[current index]`; `sessionHistoryList` grown to the
+index and the event stored there; RaceManager's evOnSessionEnd handlers.
+The online branch takes ACClient's laps and best laps.
+
+**`SessionResultProcessor`** (acs.pdb: `sim` 0x0; the static `res`
+SessionResult): **`getCompleteAIResults`** (0x140166c70): by the session
+type — practice and qualify `processQualifyResults`, race
+`processRaceResults`, drag `processDragResults`, anything else
+`fetchBasicResults` — then a copy of `res`. **`fetchBasicResults`**
+(0x140166230): res.laps emptied, then per car `RaceManager::getLaps(car)`
+appended; positions = car-count × −1; then over `RaceManager::
+getLeaderboard()` in order: position k = the entry's guid when
+`isRaceOver(guid)`, else −1. **`processQualifyResults`** (0x140167110):
+per car a BestLap {car, getBestLap(car), getLaps(car)} (0x68 bytes) and
+the smallest best time (from 0x7fffffff); the overall best among cars with
+laps; when that best is below `getSessionTimeLeft()`, every car but car 0
+gets simulated laps — (int)(timeLeft / its best) of them, or 1 without
+laps — built from the overall best lap (600000 when no car had one), with
+rand (·3.0518509e-5 0x38000100), 0.7f (0x3f333333), 100 (0x42c80000) and
+the cars' guiName compared … — read on in the next pass (not ported yet).
+
+**`processQualifyResults`, completed** (0x140167110, the disassembly
+`srp_q.asm`): res.laps, positions, lapCount, bestLaps emptied; a BestLap
+{car, bestLap = getBestLap(car), laps = getLaps(car)} per car, the
+smallest bestLap.time from 0x7fffffff; the overall best: among cars with
+`getLapCount ≠ 0` the smallest getBestLap time (from 0x7fffffff), with its
+car, `found`. When `(int)smallest < (int)getSessionTimeLeft()`: for every
+BestLap whose car's guid ≠ 0, n = 1 without laps, else (int)(timeLeft /
+(double)bestLap.time) simulated laps, each: lap = the overall best; not
+found → time 600000; found and the overall best car's guiName (+0x178)
+differs from this car's → the fastest getBestLap among cars of this car's
+guiName with laps, when faster than lap; the car with more than one lap →
+its own bestLap instead; `t0 = lap.time`; **`lap.time += (int)((((float)
+rand() · 3.0518509e-5f) − 0.7f) · 100.0f)`** (CVTDQ2PS, MULSS, SUBSS
+0x3f333333, MULSS 0x42c80000, CVTTSS2SI — the main thread's rand); each
+split `−= (int)((float)(int)(t0 − lap.time) / (float)splitCount)`; the
+BestLap's bestLap replaced when 0 or slower; the lap appended. Then per
+BestLap: res.bestLaps ← bestLap, res.laps ← laps, res.lapCount ← laps
+count; the BestLaps sorted by lambda 36ece0bc (`_Med3` 0x1401640a0: a
+before b when a.time ≠ 0 and (b.time = 0 or a.time < b.time)); positions
+← their guids in that order.
+
+**`processRaceResults`** (0x140167f30), read in part: fetchBasicResults;
+every car not over → positions[getCarRealTimePosition(car)] = guid; car 0
+not over → its guid moved to the end of positions; then per position: a
+car null → res.laps cleared and, for cars 1.. not retired (Car::isRetired),
+lapCount ← the session's laps, the retired ones their getLapCount — and
+return; a car not retired with no laps → the same; a retired car →
+`disqualifyCar(car, positions)`. Then per car its average lap
+(`getAverageLap`, an empty Lap without laps); for cars 1.. not retired and
+not over: `iVar = laps − getLapCount` (1 once the session isOver) simulated
+laps each `time = (int64)((float)time + d)` with `d = (((float)rand() ·
+3.0518509e-5f · 2.0f) − 1.0f) · delta` and every split `+= d / count`
+(`delta`: a variable — not read yet); then per car (not retired) the sum
+of its laps' times and its lap count into DataOrderStruct {guid, laps,
+total} (0xc), retired ones into DataOrderStructRetired {guid, laps} (8);
+each sorted (lambdas f7bb001a, e351d569 — not read yet); positions = the
+finishers in order, then the retired.
+
+**`processRaceResults`, completed**: `delta` is the global float at
+0x1415197e0 (`?delta@@3MA`), **500.0** in the image (.data; who writes it
+is not read). Each simulated lap: `d = ((((float)rand() · 3.0518509e-5f) ·
+2.0f) − 1.0f) · delta` (0x38000100, 0x40000000, 0x3f800000), `time =
+(u32)(int64)((float)time + d)`, every split `= (u32)(int64)(d / (float)n +
+(float)split)` (n the split count, + 2⁶⁴ when negative as size_t). The
+finishers' sort (lambda f7bb001a, `_Med3` 0x140164130): more laps first,
+equal laps the smaller total time; the retired ones' (lambda e351d569,
+`_Insertion_sort1` 0x140163ba0): **fewer laps first**. DataOrderStruct
+{avatarIndex, lapCount, totalTime} (0xc), DataOrderStructRetired
+{avatarIndex, lapCount} (8). **`disqualifyCar(car, positions)`**
+(0x140166100): its guid moved to the end. **`getAverageLap(car)`**
+(0x140166730): laps = `getLaps(car, false)`; the result's splits = zeros,
+as many as the last lap's; more than one lap → the first dropped; exactly
+one → with a current lap that has splits, the lap's split 0 = the current
+lap's split 0 and its time = the sum of its splits; then the time and
+each split summed over the laps and divided (unsigned 64-bit) by their
+count (none → a division by zero in the original; only called with laps).
+**`processDragResults`** (0x140166d70): positions resized to 2; the laps
+from the `DragMode` game object's map (car → laps) — DragMode is not
+ported, nor is this.

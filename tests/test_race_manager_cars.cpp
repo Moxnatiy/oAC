@@ -27,13 +27,17 @@ struct FakeCars : app::IRaceCars {
     app::RaceCarInfo info(int c) const override { return infos[static_cast<std::size_t>(c)]; }
     bool isInPit(int c) const override { return inPit[static_cast<std::size_t>(c)]; }
     bool isConnected(int) const override { return true; }
-    bool isRetired(int) const override { return false; }
     float normalizedSplinePosition(int c) const override { return npos[static_cast<std::size_t>(c)]; }
     int spawnPositionIndex(int c, const std::string&) const override { return c; }
     void goToSpawnPosition(int c, const std::string& set) override { spawned[static_cast<std::size_t>(c)] = set; }
     void setControlsLock(int c, bool l) override { locked[static_cast<std::size_t>(c)] = l; }
     void resetMandatoryPit(int) override { ++mandatoryResets; }
     int tyresWithLoad(int c) const override { return load[static_cast<std::size_t>(c)]; }
+    std::string guiName(int) const override { return "Car"; }
+    std::uint32_t physicsLapTime(int) const override { return 0; }
+    std::vector<bool> retired{false, false};
+    void retire(int c) override { retired[static_cast<std::size_t>(c)] = true; }
+    bool isRetired(int c) const override { return retired[static_cast<std::size_t>(c)]; }
 };
 
 } // namespace
@@ -77,6 +81,27 @@ int main() {
     CHECK(rm.isRaceOver(1) && rm.getLapCount(1) == 1);
     CHECK(rm.getCarLeaderboardPosition(1) == 1 && rm.getCarLeaderboardPosition(0) == 2);
     CHECK(rm.getBestLap() == 90000 && rm.getBestLap(1).time == 90000);
+
+    // finalizeCurrentSession: car 0 had not finished → retired; the race
+    // results (processRaceResults): car 1 first, its lap; the history.
+    core::CrtRandom rng;
+    app::RaceManager rm3({race}, [&] { return now; }, [&] { return now; }, nullptr, &rng);
+    FakeCars cars3;
+    // isRaceOver's last test (1.0f > the float at CarAvatar +0x1278, not
+    // established): ≥ 1 here, so car 0 still runs once the race isOver.
+    cars3.infos[0].raceOverField1278 = 2.0f;
+    rm3.attachCars(&cars3, 2, now);
+    rm3.setCurrentSession(0);
+    rm3.currentSession.startTime = 0.0;
+    rm3.onLapCompleted(lap);
+    rm3.updateCarsRealTimePositions(1.0f); // a frame: car 1 (a lap) ahead
+    int ended = 0;
+    rm3.evOnSessionEnd.push_back([&](const app::RaceManager::OnSessionEndEvent&) { ++ended; });
+    rm3.finalizeCurrentSession();
+    CHECK(cars3.retired[0] && ended == 1);
+    const auto ev = rm3.getSessionHistory(0);
+    CHECK(!ev.result.positions.empty() && ev.result.positions[0] == 1);
+    CHECK(rm3.leaderboardHistory[0].size() == ev.result.positions.size());
 
     // A retirement is announced once (before the race is over).
     app::RaceManager rm2({race}, [&] { return now; }, [&] { return now; }, nullptr, nullptr);

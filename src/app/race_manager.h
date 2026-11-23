@@ -12,6 +12,7 @@
 #include "race_cars.h"
 #include "race_session.h"
 #include "race_timing_services.h"
+#include "session_result_processor.h"
 
 #include <memory>
 #include <string>
@@ -102,6 +103,24 @@ public:
     void setHasCompletedFlag(int car, bool v) { if (rts) rts->setHasCompletedFlag(car, v); } // 0x140141270
     unsigned getLeaderLapCount() const { return currentSession.leaderCompletedLaps; } // 0x140138a00
     int getSessionTotalTime(int car) { return rts ? static_cast<int>(rts->getTotalTime(car)) : 0; } // 0x140139ee0
+    std::vector<Lap> getLaps(int car) { return rts ? rts->getLaps(car) : std::vector<Lap>{}; } // 0x1401386b0
+    // getCurrentLap (0x1401380b0): physicsState.lapTime, the current splits.
+    Lap getCurrentLap(int car);
+    std::vector<LeaderboardEntry> getLeaderboard() const { return rts ? rts->getLeaderboard() : std::vector<LeaderboardEntry>{}; } // 0x140138ab0
+    // getLeaderboardFromSession(i) (0x140138b90): i ≥ the current index →
+    // getLeaderboard, else leaderboardHistory[i].
+    std::vector<LeaderboardEntry> getLeaderboardFromSession(int i) const;
+    // finalizeCurrentSession (0x140136b30), offline.
+    void finalizeCurrentSession();
+    // OnSessionEndEvent (0xe8) and the history; getSessionHistory(i)
+    // (0x140139cf0): the entry, or an empty one.
+    struct OnSessionEndEvent {
+        Session currentSession;
+        SessionResult result;
+    };
+    OnSessionEndEvent getSessionHistory(int i) const;
+    std::vector<OnSessionEndEvent> sessionHistoryList;                  // 0x200
+    std::vector<std::function<void(const OnSessionEndEvent&)>> evOnSessionEnd; // 0x70
 
     std::unique_ptr<RaceTimingServices> rts;              // 0x170
     std::vector<RealTimeCarDesc> carsRealTimePosition;    // 0x1a0

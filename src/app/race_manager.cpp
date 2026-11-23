@@ -218,6 +218,61 @@ unsigned RaceManager::getLapCount(int car) {
     return cars_->info(car).physicsLapCount;
 }
 
+Lap RaceManager::getCurrentLap(int car) {
+    Lap l;
+    l.time = cars_->physicsLapTime(car);
+    if (rts) l.splits = rts->getCurrentLapSplits(car);
+    return l;
+}
+
+std::vector<LeaderboardEntry> RaceManager::getLeaderboardFromSession(int i) const {
+    if (currentSessionIndex <= i) return getLeaderboard();
+    return leaderboardHistory[static_cast<std::size_t>(i)];
+}
+
+RaceManager::OnSessionEndEvent RaceManager::getSessionHistory(int i) const {
+    if (static_cast<std::size_t>(i) < sessionHistoryList.size()) return sessionHistoryList[static_cast<std::size_t>(i)];
+    return {};
+}
+
+void RaceManager::finalizeCurrentSession() {
+    if (!cars_) return;
+    OnSessionEndEvent ev;
+    ev.currentSession = currentSession;
+    if (currentSession.sessionType == SessionType::Race && !isRaceOver(0)) {
+        std::printf("RETIRING PLAYER FOR QUITTING THE RACE BEFORE THE END\n");
+        cars_->retire(0);
+    }
+    SessionResultProcessor srp(*this, *cars_, *rng_);
+    ev.result = srp.getCompleteAIResults();
+    ev.result.total.assign(static_cast<std::size_t>(cars_->count()), 0.0f);
+    for (int g : ev.result.positions) {
+        if (g < 0 || static_cast<std::size_t>(g) >= ev.result.laps.size()) continue;
+        for (const Lap& l : ev.result.laps[static_cast<std::size_t>(g)])
+            ev.result.total[static_cast<std::size_t>(g)] =
+                static_cast<float>(l.time) + ev.result.total[static_cast<std::size_t>(g)];
+    }
+    auto& history = leaderboardHistory[static_cast<std::size_t>(currentSessionIndex)];
+    for (int g : ev.result.positions) {
+        if (g < 0 || g >= cars_->count()) continue;
+        LeaderboardEntry e;
+        e.carIndex = g;
+        e.totalTime = static_cast<std::size_t>(g) < ev.result.total.size() ? ev.result.total[static_cast<std::size_t>(g)] : 0.0f;
+        e.bestLap = static_cast<std::size_t>(g) < ev.result.bestLaps.size()
+                        ? static_cast<double>(ev.result.bestLaps[static_cast<std::size_t>(g)].time)
+                        : 0.0;
+        e.laps = static_cast<std::size_t>(g) < ev.result.lapCount.size() ? ev.result.lapCount[static_cast<std::size_t>(g)] : 0;
+        e.isRaceMode = currentSession.sessionType == SessionType::Race;
+        e.isBlackFlagged = cars_->info(g).isBlackFlagged;
+        e.hasCompletedLastLap = true;
+        history.push_back(e);
+    }
+    if (sessionHistoryList.size() <= static_cast<std::size_t>(currentSessionIndex))
+        sessionHistoryList.resize(static_cast<std::size_t>(currentSessionIndex) + 1);
+    sessionHistoryList[static_cast<std::size_t>(currentSessionIndex)] = ev;
+    for (const auto& h : evOnSessionEnd) h(ev);
+}
+
 int RaceManager::getInstanceBestLap(int car) {
     if (rts) return rts->getInstanceBestTime(car);
     return static_cast<int>(cars_->info(car).physicsBestLap);
@@ -234,6 +289,7 @@ void RaceManager::restartCurrentSession() {
 }
 
 void RaceManager::nextSessionAtFade() {
+    finalizeCurrentSession();
     setCurrentSession(static_cast<unsigned>(currentSessionIndex + 1));
 }
 

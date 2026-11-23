@@ -6,6 +6,7 @@
 
 #include "race_timing_services.h"
 
+#include <cstdint>
 #include <string>
 
 namespace oac::app {
@@ -30,6 +31,11 @@ public:
     // with a Car, and how many of its four tyres have TyreStatus::load
     // (+0x4) > 0; −1 without one.
     virtual int tyresWithLoad(int car) const = 0;
+    virtual std::string guiName(int car) const = 0;          // CarAvatar::guiName (+0x178)
+    virtual std::uint32_t physicsLapTime(int car) const = 0; // physicsState.lapTime (getCurrentLap)
+    // finalizeCurrentSession's "RETIRING PLAYER…": raceEngineer->car->
+    // isRetired = true (Car +0xf0).
+    virtual void retire(int car) = 0;
 };
 
 // RealTimeCarDesc (acs.pdb 0x10) and RaceStatusCarDesc (0x18).
