@@ -9,7 +9,7 @@
 //   openasetto [--root <install>] [--race-ini <race.ini>]
 //              [--top] [--screenshot <out.bmp> [--frames N]] [--splash-screenshot <out.bmp>]
 //              [--benchmark <acr> [--replay-frame k] [--onboard-ini <ini>]]
-//              [--size W H] [--free-camera] [--camera <ac_camera_probe file>]
+//              [--size W H] [--free-camera] [--camera <ac_camera_probe file>] [--shot-after <s>]
 //
 // Controls: with the ESC menu shown the mouse is the GUI's (clicks, roll-over);
 // with it hidden the mouse looks. W/A/S/D move, Q/E down/up, Shift faster,
@@ -34,6 +34,7 @@
 #include "starting_lights.h"
 #include "session_view.h"
 #include "sim_cubemaps.h"
+#include "suspension_avatar.h"
 #include "weather_manager.h"
 #include "camera_mode_start.h"
 #include "car_animations.h"
@@ -94,6 +95,11 @@ struct Options {
     // (tools/ac_camera_probe: fov, near, far, matrix, shadow splits) — a
     // measuring aid, so a frame of ours compares with the original's shot.
     fs::path cameraFile;
+    // --shot-after <s>: the screenshot `s` seconds of wall time after TIME TO
+    // INIT, every clock running in real time (no fast-forward of the
+    // fades) — the moment tools/ac_camera_probe/run.sh <dir> <s> takes the
+    // original's shot.
+    double shotAfter = -1.0;
 };
 
 // tools/ac_camera_probe's file: `fov f`, `near f`, `far f`, `aspect f`,
@@ -202,6 +208,7 @@ int main(int argc, char** argv) {
         else if (a == "--top") opt.top = true;
         else if (a == "--free-camera") opt.freeCamera = true;
         else if (a == "--camera" && i + 1 < argc) opt.cameraFile = argv[++i];
+        else if (a == "--shot-after" && i + 1 < argc) opt.shotAfter = std::atof(argv[++i]);
         else if (a == "--screenshot" && i + 1 < argc) opt.screenshot = argv[++i];
         else if (a == "--frames" && i + 1 < argc) opt.frames = std::atoi(argv[++i]);
         else if (a == "--splash-screenshot" && i + 1 < argc) opt.splashScreenshot = argv[++i];
@@ -513,6 +520,7 @@ int main(int argc, char** argv) {
 
     std::optional<app::SessionView> session;
     std::optional<FixedCamera> fixedCamera;
+    double initDoneMs = 0.0; // when TIME TO INIT was printed (--shot-after)
     if (!opt.cameraFile.empty()) {
         fixedCamera = loadFixedCamera(opt.cameraFile);
         if (!fixedCamera) {
@@ -528,6 +536,7 @@ int main(int argc, char** argv) {
     std::optional<app::CarAnimations> carAnimations;
     std::optional<app::CarBrakeLights> brakeLights;
     std::optional<app::PitStop> pitStop;
+    std::optional<app::SuspensionAvatar> suspensionAvatar; // CarAvatar::suspensionAvatar
     render::Node* idealLine = nullptr; // TrackAvatar::idealLine (owned by the track node)
     bool assistIdealLine = false;      // DrivingAssistManager::idealLine (+0x60)
     // CarAvatar::updateInPitlaneState's input: each tyre's last copied
@@ -597,6 +606,24 @@ int main(int argc, char** argv) {
         session = app::loadSessionView(request);
         if (!session) return false;
         if (!session->carNode) physicsSession.reset();
+        // CarAvatar's ctor: car.ini [GRAPHICS] USE_ANIMATED_SUSPENSIONS
+        // (getInt) 0 → "USING PHYSICS DRIVEN SUSPENSIONS" and a
+        // SuspensionAvatar; else SuspensionAnimator (not ported). Then
+        // CarLodManager::loadLod's addModel(the car's model) — here after
+        // the model is built, so the log lines come later than the original's.
+        if (physicsSession && session->carRootNode) {
+            const auto carIni = physicsSession->carDataIni("car.ini");
+            if ((carIni ? carIni->getInt("GRAPHICS", "USE_ANIMATED_SUSPENSIONS").value_or(0) : 0) == 0) {
+                std::printf("USING PHYSICS DRIVEN SUSPENSIONS\n");
+                suspensionAvatar.emplace(*session->carRootNode);
+                const auto susIni = physicsSession->carDataIni("suspensions.ini");
+                if (!session->carNode->nodes.empty())
+                    suspensionAvatar->addModel(*session->carNode->nodes.front(), susIni ? &*susIni : nullptr);
+            } else {
+                std::printf("USING ANIMATED SUSPENSIONS\n");
+                std::printf("WARNING: SuspensionAnimator is not ported\n");
+            }
+        }
         // ACCameraManager::setMode(eStart) (DISABLE_SHOW_MODE 0): the start
         // camera around car 0.
         if (physicsSession) startCamera.emplace(opt.root, track, layout);
@@ -693,7 +720,8 @@ int main(int argc, char** argv) {
             if (auto m = app::loadStaticCubemapModel(opt.root, track, *screen.graphics())) staticCubemapModel.emplace(std::move(*m));
         }
         splash.onLoaded();
-        std::printf("TIME TO INIT: %f\n", nowMS() - t0);
+        initDoneMs = nowMS();
+        std::printf("TIME TO INIT: %f\n", initDoneMs - t0);
         return true;
     };
 
@@ -724,7 +752,8 @@ int main(int argc, char** argv) {
         if (physicsSession) {
             physicsSession->update(nowMS());
             session->carNode->matrix = physicsSession->bodyMatrix();
-        }
+            // SuspensionAvatar::update (a game object of the CarAvatar).
+            if (suspensionAvatar) suspensionAvatar->update(physicsSession->car());        }
         // The camera mode's update (a game object): the start camera.
         if (startCamera && physicsSession) {
             app::StartCameraCar sc;
@@ -954,7 +983,9 @@ int main(int argc, char** argv) {
         // camera's fade from black (4 s, ACCameraManager's ctor) both over
         // (`--frames` counts the frames after that).
         const bool fadesOver = !splash.isActive() && (!cameraFade || cameraFade->finished());
-        if (!interactive && session && fadesOver && --opt.frames <= 0) {
+        const bool shotDue = opt.shotAfter >= 0.0 ? initDoneMs > 0.0 && nowMS() - initDoneMs >= opt.shotAfter * 1000.0
+                                                  : fadesOver && --opt.frames <= 0;
+        if (!interactive && session && shotDue) {
             if (!device->submitAndSave(*frame, opt.screenshot.c_str(), &error)) {
                 std::printf("ERROR: %s\n", error.c_str());
                 exitCode = 1;
@@ -971,7 +1002,8 @@ int main(int argc, char** argv) {
             exitCode = 1;
             break;
         }
-        if (!interactive && splash.loadedSim() && (splash.isActive() || (cameraFade && !cameraFade->finished()))) {
+        if (!interactive && opt.shotAfter < 0.0 && splash.loadedSim() &&
+            (splash.isActive() || (cameraFade && !cameraFade->finished()))) {
             // A screenshot does not wait for wall time: the fades run out
             // in 100 ms steps.
             last = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);

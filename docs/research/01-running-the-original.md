@@ -249,6 +249,20 @@ is 30 frames in, the original's 4 s) and the wheels' spokes are at another
 angle. The paint's shading and highlights match once that offset is
 accounted for (the difference image is edges and the offset's gradients).
 
+**The pose** (third pass). The probe now also writes car 0's CarAvatar
+bodyMatrix and physicsState (worldMatrix, tyreMatrix[4],
+suspensionMatrix[4]). Two causes: (1) ours never placed the wheels — the
+kn5's WHEEL_*/SUSP_*/DISC_* stayed where the model puts them; with
+SuspensionAvatar and Tyre::stepRotationMatrix ported the wheel region went
+from 67.3/255 to 5.9 (`captures/camshot5`); (2) the body: `openasetto
+--shot-after 4` (a shot 4 s of wall time after TIME TO INIT, as run.sh
+takes the original's) has the body 3.8 mm lower (worldMatrix y 5.39622
+against 5.39999) and a little more tilted; ours settles toward the
+original's pose but slower (5.39913 at ~440 frames). That is the physics
+of a session start — the open item "what makes two session starts
+differ" — not the renderer. With it: paint 7.6, rear deck 12.8, wheel
+5.9, road 1.1, grass 0.35.
+
 ## Open
 
 * The launcher's UI needs .NET Framework 4.x in the bottle (wine-mono fails, above).

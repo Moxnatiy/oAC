@@ -240,6 +240,25 @@ int main(int argc, char** argv) {
             for (float v : l) std::fprintf(f, " %.9g", static_cast<double>(v));
             std::fprintf(f, "\n");
         }
+        // Car 0 (Sim::cars +0x208): CarAvatar bodyMatrix +0x224, and its
+        // physicsState (+0x268): worldMatrix +0x4, tyreMatrix[4] +0x144,
+        // suspensionMatrix[4] +0x44 — the pose the car is drawn in.
+        const std::uintptr_t car = sim ? rd<std::uint64_t>(rd<std::uint64_t>(sim + 0x208)) : 0;
+        auto dumpM = [&](const char* label, std::uintptr_t at) {
+            float m[16];
+            if (!read(at, m, sizeof m)) return;
+            std::fprintf(f, "# %s", label);
+            for (float v : m) std::fprintf(f, " %.9g", static_cast<double>(v));
+            std::fprintf(f, "\n");
+        };
+        if (car) {
+            dumpM("bodyMatrix", car + 0x224);
+            dumpM("worldMatrix", car + 0x268 + 0x4);
+            const char* tn[4] = {"tyreMatrix0", "tyreMatrix1", "tyreMatrix2", "tyreMatrix3"};
+            const char* sn[4] = {"suspensionMatrix0", "suspensionMatrix1", "suspensionMatrix2", "suspensionMatrix3"};
+            for (int i = 0; i < 4; ++i) dumpM(tn[i], car + 0x268 + 0x144 + 64 * i);
+            for (int i = 0; i < 4; ++i) dumpM(sn[i], car + 0x268 + 0x44 + 64 * i);
+        }
     }
     std::fclose(f);
     std::printf("camera written to %s: %d samples, %d distinct matrices with frameSkip 2 (%s), %d shadow splits\n", argv[1],

@@ -1521,3 +1521,44 @@ the lighting). Measured: see KunosSim.md, "The lighting".
 The SunAnimator's pause (0x1401adc35) is `sim->pauseMenu` (Sim +0x110,
 the in-race PauseMenu) visible — ours paused it on the ESCMenu shown after
 loading, wrongly; fixed.
+
+## The wheels — `SuspensionAvatar` (acs.pdb 0xe0), read 2026-11-23 (`ghidra_projects/decomp/susavatar.c`, `addmodel.asm`, `noderadius.c`)
+
+`CarAvatar`'s ctor (0x1400cddc0) makes `carNode` "CARNODE" (a
+NodeBoundingSphere) and `bodyTransform` "BODYTR" under it (the body
+matrix; the LOD models go under it, CarLodManager::loadLod); car.ini
+`[GRAPHICS] USE_ANIMATED_SUSPENSIONS` (getInt) 0 → `USING PHYSICS DRIVEN
+SUSPENSIONS`, a SuspensionAvatar game object; else `USING ANIMATED
+SUSPENSIONS`, a SuspensionAnimator (0xf0, not read).
+
+Fields: `wheelTransforms[4]` 0x60, `susTransforms[4]` 0x80,
+`discTransforms[4]` 0xa0, `rearAxle` 0xc0, `car` 0xc8, `graphicsRadius[2]`
+0xd0, `isGraphicsRadiusInitialized` 0xd8.
+
+* ctor 0x1401b2fe0: GameObject "SUSPENSION_AVATAR"; for each wheel a Node
+  "WHEEL_TR", "SUS_TRANSFORM", "DISC_TRANSFORM", each `carNode->addChild`.
+* `addModel(model)` 0x1401b32b0 (ISuspensionAvatar slot 0; CarLodManager::
+  loadLod calls it for every LOD after ConstrainedObjectsManager::addModel):
+  `content/cars/<car>/data/suspensions.ini` through `CarAvatar::openINI`;
+  for i = 0..3, `model->findChildByName(name, true)` (vtable +0x28) on
+  `wheelNames[i]` (WHEEL_LF, RF, LR, RR), `susNames[i]` (SUSP_*),
+  `discNames[i]` (DISC_*): found → its matrix the identity with M41 =
+  `[GRAPHICS_OFFSETS] <key>` (getFloat; the wheel's and the disc's key is
+  the wheel's name, the suspension's its own), then `wheelTransforms[i] /
+  susTransforms[i] / discTransforms[i]->addChild(node)` — Node::addChild
+  (0x14020dd80) first removes a child from its old parent (vtable +0x20).
+  `REAR_AXLE` found → a "REAR_AXLE_TRANSFORM" under carNode made once,
+  the node identity and moved under it. The first call: `graphicsRadius[0]
+  = get_node_radius(wheelTransforms[0], 0)`, `[1]` of `wheelTransforms[2]`,
+  `GRAPHICS RADIUS: %f %f`.
+* `get_node_radius(node, r)` 0x1401b2490: a Mesh (RTTI) → the largest
+  |vertex.y| of its vertices (0x2c stride) when above r; then each child.
+* `update(dt)` 0x1401b3840: `wheelTransforms[i]` and `discTransforms[i]`
+  matrix = `physicsState.tyreMatrix[i]`, `susTransforms[i]` =
+  `suspensionMatrix[i]` (world matrices: CARNODE is the identity);
+  rearAxle = suspensionMatrix[2] with the translation `(s2 + s3) · 0.5`.
+
+Ported: `app/suspension_avatar`; our scene now has CARNODE → BODYTR as
+the original. Measured (`captures/camshot5`, blue_metallic):
+`GRAPHICS RADIUS: 0.300470 0.317173` equal to the original's log; the
+wheel region of the frame from 67.3/255 to 5.9.

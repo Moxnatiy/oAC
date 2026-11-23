@@ -154,6 +154,12 @@ public:
     // Car::getPhysicsState (0x140270d70): physicsState.steer =
     // controls.steer · steerLock — degrees of steering wheel.
     float physicsStateSteer() const { return controls.steer * steerLock_; }
+    // Car::getPhysicsState's wheel matrices (0x140270d70, the loop over the
+    // four tyres): suspensionMatrix[i] = suspension i's getHubWorldMatrix
+    // (ISuspension vtable +8); tyreMatrix[i] = Tyre::getFinalTyreRotation
+    // with the hub matrix's translation (M41..M43) and the rotation's M44.
+    core::mat44f physicsStateSuspensionMatrix(int i) const;
+    core::mat44f physicsStateTyreMatrix(int i) const;
 
     RigidBody& body() { return *body_; }
     Suspension& suspension(int i) { return *suspensions_[i]; }

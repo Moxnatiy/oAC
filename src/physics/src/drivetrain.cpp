@@ -379,7 +379,9 @@ void Drivetrain::step2WD(float dt, const DrivetrainInputs& in) {
     }
     left.angularVelocity = static_cast<float>(outShaftL.velocity);
     right.angularVelocity = static_cast<float>(outShaftR.velocity);
-    // stepRotationMatrix: the visual wheel only.
+    // stepRotationMatrix on both (the visual wheel only).
+    tyreLeft->stepRotationMatrix(dt);
+    tyreRight->stepRotationMatrix(dt);
 
     if (ratio == 0.0) {
         totalTorque = std::fabs(static_cast<float>(outTorque) * locClutch);

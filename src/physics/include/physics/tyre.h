@@ -210,6 +210,26 @@ private:
     void addGroundContact(const core::vec3f& contact, const core::vec3f& n);                  // 0x14027d980
     void addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, const SurfaceDef* s, float dt); // 0x14027ed60
     void updateAngularSpeed(float dt);  // 0x140284fa0
+
+public:
+    // stepRotationMatrix(dt) (0x140284b80) — the visual wheel only: with a
+    // car, |ω| > 0.1 (0x1414196e0) and the car not sleeping (Car::isSleeping
+    // 0x1402745e0: framesToSleep < sleepingFrames), localWheelRotation =
+    // XMMatrixMultiply(createFromAxisAngle((1, 0, 0), dt · ω),
+    // localWheelRotation), its translation (M41..M43) then zeroed.
+    void stepRotationMatrix(float dt);
+    // getFinalTyreRotation() (0x140280590): XMMatrixMultiply(
+    // localWheelRotation, worldRotation) — Car::getPhysicsState's
+    // tyreMatrix rotation.
+    core::mat44f getFinalTyreRotation() const;
+    // Tyre::car (+0x640) as far as stepRotationMatrix reads it: the car's
+    // sleepingFrames and framesToSleep (Car::isSleeping). Set by the Car.
+    void setCarSleepState(const int* sleepingFrames, const int* framesToSleep) {
+        carSleepingFrames_ = sleepingFrames;
+        carFramesToSleep_ = framesToSleep;
+    }
+
+private:
     void updateLockedState(float dt);   // 0x140285070
     float getDynamicK() const;          // 0x140280560
     float getCorrectedD(float d) const; // 0x140280190
@@ -263,6 +283,11 @@ private:
     int compound_ = 0;
     TyreStatus status_;
     core::mat44f worldRotation_;
+    // localWheelRotation (+0x5b8): the identity from Tyre::init; turned by
+    // stepRotationMatrix. Read by nothing in the physics.
+    core::mat44f localWheelRotation_;
+    const int* carSleepingFrames_ = nullptr;
+    const int* carFramesToSleep_ = nullptr;
     core::vec3f worldPosition_, contactPoint_, contactNormal_, roadRight_, roadHeading_;
     core::vec3f unmodifiedContactPoint_{};
     float absOverride_ = 1.0f, aiMult_ = 1.0f, localMX_ = 0, oldAngularVelocity_ = 0;

@@ -801,6 +801,22 @@ step sets `isLocked`; locked → ω = 0; `|ω| < 1` → `ω · 0.9`.
 `stepRotationMatrix` only turns the visual wheel matrix (|ω| > 0.1, car not
 sleeping). Driven wheels skip `updateAngularSpeed` here: the drivetrain sets ω.
 
+**`stepRotationMatrix(dt)`** 0x140284b80 (read 2026-11-23, `ghidra_projects/
+decomp/steprot.asm`): `car` (+0x640) not null, `|ω|` (+0x2fc, ANDPS) > 0.1
+(0x1414196e0, COMISS/JBE) and not `Car::isSleeping` (0x1402745e0:
+`framesToSleep < sleepingFrames`) → `localWheelRotation` (+0x5b8) =
+`XMMatrixMultiply(createFromAxisAngle((1, 0, 0), dt · ω), localWheelRotation)`
+(the axis-angle matrix in XMM0–3), then M41..M43 zeroed (0x140284c7e).
+**`getFinalTyreRotation()`** 0x140280590: `XMMatrixMultiply(
+localWheelRotation, worldRotation)`. Read by `Car::getPhysicsState`
+(0x140270d70) per tyre: `tyreMatrix[i]` = that rotation (rows 1–3, M44)
+with the hub matrix's translation (`ISuspension::getHubWorldMatrix`, vtable
++8), `suspensionMatrix[i]` = the hub matrix. Callers of stepRotationMatrix:
+`Tyre::step` after `updateAngularSpeed` (not driven), `Drivetrain::step2WD`
+on both driven tyres after their ω. Ported (`Tyre::stepRotationMatrix`,
+`getFinalTyreRotation`, `Car::physicsStateTyreMatrix/SuspensionMatrix`);
+nothing in the physics reads localWheelRotation.
+
 ## The track's physics surfaces
 
 `TrackAvatar::initPhysics` → `processPhysicsNode(model)` (recursive over the

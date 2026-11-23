@@ -725,6 +725,21 @@ void Tyre::updateAngularSpeed(float dt) {
     if (std::fabs(status_.angularVelocity) < 1.0f) status_.angularVelocity = status_.angularVelocity * 0.9f;
 }
 
+void Tyre::stepRotationMatrix(float dt) {
+    if (carSleepingFrames_ == nullptr) return; // no car (+0x640 null)
+    if (!(std::fabs(status_.angularVelocity) > 0.100000001f)) return; // 0x1414196e0, COMISS/JBE
+    if (*carFramesToSleep_ < *carSleepingFrames_) return;            // Car::isSleeping
+    // createFromAxisAngle((1, 0, 0) (1.0 at 0x1414196f0), dt · ω (MULSS
+    // XMM6 = dt by [+0x2fc])), the left operand of XMMatrixMultiply.
+    localWheelRotation_ = core::mulXM(core::createFromAxisAngle({1.0f, 0.0f, 0.0f}, dt * status_.angularVelocity),
+                                      localWheelRotation_);
+    localWheelRotation_.M41 = localWheelRotation_.M42 = localWheelRotation_.M43 = 0.0f; // 0x140284c7e
+}
+
+// XMM0–3 = localWheelRotation (+0x5b8), RDX = a copy of worldRotation
+// (+0x3a8): XMMatrixMultiply(local, world).
+core::mat44f Tyre::getFinalTyreRotation() const { return core::mulXM(localWheelRotation_, worldRotation_); }
+
 void Tyre::step(float dt) {
     status_.feedbackTorque = status_.Fx = status_.Mz = status_.slipFactor = status_.rollingResistence = 0.0f;
     slidingVelocityY_ = slidingVelocityX_ = totalHubVelocity_ = 0.0f;
@@ -803,6 +818,7 @@ void Tyre::step(float dt) {
     };
     if (!driven_) {
         hooked("updateAngularSpeed", [&] { updateAngularSpeed(dt); });
+        stepRotationMatrix(dt);
     } else {
         // The drivetrain integrates a driven wheel (Drivetrain::step — not reversed yet).
         hooked("updateLockedState", [&] { updateLockedState(dt); });

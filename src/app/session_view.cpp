@@ -192,13 +192,19 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
                 std::printf("WARNING: the random skin choice is not ported; the car keeps its kn5 textures\n");
             }
             render::Kn5Scene carScene = render::buildKn5Scene(*carFile, lastBytes, *r.graphics, carKn5, carFolders);
-            // The debug placement: a node at AC_PIT_0 (the physics' body
-            // matrix is not wired to the renderer yet).
-            auto carNode = std::make_unique<render::Node>("CAR_0");
-            carNode->matrix = s.spawn;
-            if (carScene.root) carNode->addChild(std::move(carScene.root));
-            s.carNode = carNode.get();
-            trackModel->addChild(std::move(carNode));
+            // CarAvatar's nodes (the ctor 0x1400cddc0: "CARNODE" (a
+            // NodeBoundingSphere, identity), "BODYTR" its child — the body
+            // matrix each frame — and the LOD model under BODYTR). Until the
+            // physics' first frame the body sits at AC_PIT_0. The wheels are
+            // SuspensionAvatar's, under CARNODE (suspension_avatar.h).
+            auto carRoot = std::make_unique<render::Node>("CARNODE");
+            auto body = std::make_unique<render::Node>("BODYTR");
+            body->matrix = s.spawn;
+            if (carScene.root) body->addChild(std::move(carScene.root));
+            s.carNode = body.get();
+            carRoot->addChild(std::move(body));
+            s.carRootNode = carRoot.get();
+            trackModel->addChild(std::move(carRoot));
         }
     }
     if (trackModel) {

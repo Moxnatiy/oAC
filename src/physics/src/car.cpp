@@ -50,6 +50,7 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
         const bool driven = (traction == "RWD" && rear) || (traction == "FWD" && !rear) || traction == "AWD";
         tyres_[i] = std::make_unique<Tyre>(*suspensions_[i], track, *files.tyres, i, driven, engine, files.curves, &speed_,
                                            body_.get());
+        tyres_[i]->setCarSleepState(&sleepingFrames_, &framesToSleep_); // Tyre::car (+0x640)
     }
     // initHeaveSprings (not ported), Car::initAeroMap (0x140272a80) →
     // AeroMap::init with aero.ini.
@@ -283,6 +284,17 @@ void Car::updateBodyMass() {
         // decompiler's 0.1 was the clamp's local).
         fuelTankBody_->setMassBox(fuelMass, 0.5f, 0.5f, 0.5f);
     }
+}
+
+core::mat44f Car::physicsStateSuspensionMatrix(int i) const { return suspensions_[i]->getHubWorldMatrix(); }
+
+core::mat44f Car::physicsStateTyreMatrix(int i) const {
+    const core::mat44f hub = suspensions_[i]->getHubWorldMatrix();
+    core::mat44f m = tyres_[i]->getFinalTyreRotation();
+    m.M41 = hub.M41;
+    m.M42 = hub.M42;
+    m.M43 = hub.M43;
+    return m;
 }
 
 float Car::getCGHeight() const {
