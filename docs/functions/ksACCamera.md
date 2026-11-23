@@ -61,3 +61,55 @@ lengths are `(x²+y²)+z²` for the heading, `(r.y²+r.x²)+r.z²` and
 and three products. Not checked: no frame of the original's start camera
 can be compared pixel for pixel, the rand() jitter depending on the main
 thread's seed (srand(now)).
+
+## `CameraCarManager` and the car cameras (read 2026-11-23)
+
+Files: `ghidra_projects/decomp/controls.c`, `initcamcar.c/.asm`,
+`camkeys.c`, `setmode.asm`, `simkey.asm` (not in git). Ported:
+`src/app/camera_car_manager.h`.
+
+**`CarAvatar::initCameraCar`** (0x1400d47c0): `openINI("content/cars/<car>/
+data/cameras.ini")` (data.acd first); the count = CAMERA_0, CAMERA_1, …
+while the section exists (only when the file opened), at most 6. Each
+camera pushes a default `CameraCarDefinition` (0x4c: matrix 0x0, fov 0x40,
+exposure 0x44, externalSound 0x48) = {createLookAt(0, (0,0,1), (0,1,0)),
+60, 40, true}; with its section: POSITION, FORWARD, UP (getFloat3), FOV
+(≤ 0 → 60), EXPOSURE (≤ 0 → 40); forward and up normalised (length of
+(x² + y²) + z², × 1/length), side = n(forward × up), up = n(side ×
+forward), side = n(forward × up); rows side, up, −forward, position (w 0,
+0, 0, 1); EXTERNAL_SOUND (getInt ≠ 0) when the key exists. Without the
+section (not reachable): the default with translation (−i, 4, −4).
+
+**`CameraCarManager`** (GameObject "CAMERA_CAR_MANAGER"; sim 0x58,
+camera 0x60, currentCameraIndex 0x68; ctor 0x1400c4470). Every method on
+`Sim::getCar(getFocusedCarIndex())->cameras` (CarAvatar +0xfc8):
+`getCameraCount` (0x1400c46c0); `nextCamera` (0x1400c4710): + 1, 0 at the
+count; `setCurrentCamera(i)` (0x1400c4770): only i < count. **`update`**
+(0x1400c47d0): index ≥ count → 0; the camera's dofFactor (0x1b0) 0, fov
+(0x8) and exposure (0x19c) the definition's, minExposure (0x1a0) /
+maxExposure (0x1a4) = `Sim::hdrLevels` (Sim::initHDRLevels: system/cfg/
+lighting.ini [HDR] MIN_EXPOSURE, MAX_EXPOSURE; ctor 0 / 10000),
+chromaticAberrationEnabled and lensFlare true, `setShadowMapsSplits(1.3,
+80, 250, 500)`, the matrix (0xc) = `XMMatrixMultiply(definition, car's
+bodyTransform->matrix)`; `AudioEngine::setListener` (not ported).
+
+**The mode.** `ACCameraManager::setMode(m, …)` (0x1400340d0): eCar or eFree
+→ the camera's nearPlane (0x70) = 0.05 (0x3d4ccccd); eCockpit, eDrivable,
+eTrack, eOnBoardFree set currentGlobalCameraIndex; evOnCameraSelectedIndex;
+eCockpit / eDrivable persisted. `ACCameraManager::update` (0x1400345e0):
+every child object inactive, the mode's one active (eCar → cameraCar).
+**F6** — `Sim::onKeyDown` (0x14019a940) case 0x75: in eCar
+`CameraCarManager::nextCamera`; otherwise lambda 53d05fae (setMode(eCar))
+on the fade and `fadeIn({eFadeColor, sim, Sim::cameraFadeTime})` (Sim
++0x224 = system/cfg/fades.ini [CHANGE_CAMERA_FADE] MS · 0.001). The guards
+around onKeyDown's switch are not read. The ctor's
+`persistanceCameraMode` = {eCockpit, eChase}, then Documents'
+`cfg/camera_manager.ini` [LAST_CAMERA] MODE, DRIVABLE_MODE;
+**`loadPreviousSessionUserCamera`** (0x1400337e0, Drive's first press):
+CameraDrivableManager::setCurrentCamera(lastDrivableCameraMode), mode =
+lastCameraMode with setMode's per-mode work.
+
+Ours: the eCar camera after F6, and after Drive as a stand-in for a
+persisted mode that is not ported (the bottle's MODE=0, eCockpit — a
+WARNING says so). The car camera of a frame is not compared with the
+original's yet.

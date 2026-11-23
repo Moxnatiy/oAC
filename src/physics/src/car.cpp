@@ -189,6 +189,48 @@ float Car::getOptimalBrake() const {
     return !(f >= r) ? f : r;
 }
 
+void Car::lockControlsUntil(double time, double start) {
+    // Car::lockControlsUntil (0x140274600).
+    if (time == 0.0) {
+        lockControlsTime_ = 0.0;
+        return;
+    }
+    const double now = engine_.physicsTime();
+    if (now <= lockControlsTime_ && lockControlsTime_ != now) {
+        lockControlsTime_ = lockControlsTime_ + time;
+        return;
+    }
+    lockControlsTime_ = time + start;
+}
+
+void Car::pollControls(float dt) {
+    // Car::pollControls (0x140274e70): CarControlsInput {steerLock,
+    // getSpeed()}; nothing without a provider.
+    if (!controlsProvider_) return;
+    if (!isControlsLocked_ && !blackFlagged_) {
+        controlsProvider_->acquireControls(controls, dt, {steerLock_, speed_});
+        // Then the provider's setEngineRPM(rpm, (float)limiter · 0.75f) and
+        // setVibrations(VibrationDef) from the surfaces' vibrationGain /
+        // vibrationLength, the tyres' ndSlip, accG.y, the engine's
+        // velocity and ABS: not ported (no ported provider uses them).
+        // Their phases are Car state, kept: vibrationPhase += speed · dt
+        // (0x140274f2f), slipVibrationPhase += dt.
+        vibrationPhase_ = speed_ * dt + vibrationPhase_;
+        slipVibrationPhase_ = dt + slipVibrationPhase_;
+        return;
+    }
+    // Locked or black-flagged: gas, brake, steer, clutch 0, gearUp, gearDn,
+    // kers false; then setVibrations(zero), sendFF(0, 0, 0),
+    // setEngineRPM(0, 1000) (not ported, as above).
+    controls.gas = 0.0f;
+    controls.brake = 0.0f;
+    controls.steer = 0.0f;
+    controls.clutch = 0.0f;
+    controls.gearUp = false;
+    controls.gearDn = false;
+    controls.kers = false;
+}
+
 float Car::getBaseCarHeight() const {
     // max(−(base₀.y − radius₀), −(base₂.y − radius₂)): the front and the rear
     // axle's wheel radius below the body's origin.
@@ -370,8 +412,24 @@ void Car::step(float dt) {
     }
     // fuelTankJoint->setERPCFM(erp, -1): only the ERP (cfm <= 0 is skipped).
     if (0.0f < erp) dJointSetFixedParam(fuelTankJoint_, dParamERP, erp);
-    // pollControls, the lights, the black flag: not ported. Then
-    // Car::updateAirPressure (0x140276ae0): PhysicsEngine::getAirDensity,
+    // The controls (0x140275f6b..): locked = isControlsLocked or a lock
+    // time still ahead (physicsTime <= lockControlsTime, not equal) —
+    // taken before pollControls, applied after updateBodyMass.
+    const double physicsTime = engine_.physicsTime();
+    const bool locked = isControlsLocked_ || (physicsTime <= lockControlsTime_ && lockControlsTime_ != physicsTime);
+    pollControls(dt);
+    // The lights: getAction(eHeadlightsSwitch) through the provider (the
+    // original calls it unguarded: a car always has one there); a rising
+    // edge toggles lightsOn.
+    if (controlsProvider_) {
+        const bool lights = controlsProvider_->getAction(DriverActions::HeadlightsSwitch);
+        if (lights && !lastLigthSwitchState_) lightsOn = !lightsOn;
+        lastLigthSwitchState_ = lights;
+    }
+    // A black-flagged car outside the pits is put back on its pit position
+    // (forceRotation(−pitPosition row 3), forcePosition(row 4, true)):
+    // blackFlagged is never set here (the penalty manager is not ported).
+    // Then Car::updateAirPressure (0x140276ae0): PhysicsEngine::getAirDensity,
     // scaled by the other cars' slip streams when slipStreamEffectGain > 0.
     // With one car the loop skips its own stream and the result is
     // (ρ − 1·ρ)·k + 1·ρ = ρ bit for bit, so only ρ is ported.
@@ -399,6 +457,16 @@ void Car::step(float dt) {
         }
     }
     updateBodyMass();
+    // With a provider: a locked car's gas 0, brake 1 (0x3f800000), steer 0,
+    // clutch 0. Then isGentleStopping (gas 0, brake 0.2) and the penalty
+    // time (CutGas, RecoverTime): not ported (CarAvatar::setGentleStop and
+    // the penalties are not).
+    if (controlsProvider_ && locked) {
+        controls.gas = 0.0f;
+        controls.brake = 1.0f;
+        controls.steer = 0.0f;
+        controls.clutch = 0.0f;
+    }
     // Car::step 7a (0x140276250): (steerLock · controls.steer) / steerRatio,
     // a DIVSS; _fdtest > 0 (infinite or NaN) gives 0.
     {
@@ -466,9 +534,9 @@ void Car::step(float dt) {
     steering_.step(finalSteerAngleSignal_, *suspensions_[0], *suspensions_[1]);
     stage("steering", true);
     // AutoBlip, AutoShifter, GearChanger (not ported), then:
-    // AutoBlip::step (0x1402b9ef0), AutoShifter::step (0x1402ba7f0). The
-    // controls lock is not ported (unlocked).
-    autoBlip_.step(engine_.physicsTime(), speed_ * 3.6f, false, controls.gas);
+    // AutoBlip::step (0x1402b9ef0: Car::isControlsLocked, the field alone),
+    // AutoShifter::step (0x1402ba7f0).
+    autoBlip_.step(engine_.physicsTime(), speed_ * 3.6f, isControlsLocked_, controls.gas);
     {
         AutoShifterInputs in;
         in.sessionStarted = engine_.hasSessionStarted(300.0);
@@ -549,8 +617,12 @@ void Car::step(float dt) {
         for (int i = 0; i < 4; ++i) in.surfaces[static_cast<std::size_t>(i)] = tyres_[i]->surfaceDef();
         in.penaltyMode = static_cast<PenaltyMode>(engine_.penaltyMode);
         in.allowedTyresOut = engine_.allowedTyresOut;
-        // Car 0's controls provider exists; its suppressPenalties is not read.
+        // Car 0 always has a provider in the original (CarAvatar::
+        // initControls); the tools that set controls directly (rest_probe,
+        // --drive) have none and stand for the keyboard provider the
+        // measured cases ran with (suppressPenalties false).
         in.hasControlsProvider = true;
+        in.suppressPenalties = controlsProvider_ && controlsProvider_->suppressPenalties;
         in.speedMS = speed_;
         lapInvalidator_.step(in);
         for (int c = 0; c < lapInvalidator_.cutsRequested(); ++c) transponder_.addCut();

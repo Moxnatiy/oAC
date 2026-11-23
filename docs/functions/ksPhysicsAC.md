@@ -2456,3 +2456,153 @@ step for step** (index, normalizedPos and offset bits, isOutsideLimits;
 14193 live samples on the move, 0 differ): docs/research/
 06-driven-case.md, "The spline locator". SplineLocatorData (sides,
 sideVelocity, sidesFromIL) is not compared yet.
+
+## The controls (read 2026-11-23)
+
+Decompilation and disassembly: `ghidra_projects/decomp/controls.c`,
+`controls.asm`, `carlock.c`, `car_core.c` (not in git). Ported:
+`physics/car_controls.h`, `Car::pollControls` / `lockControls` /
+`lockControlsUntil` / `setControllerProvider`, `physics/keyboard_car_control.h`.
+
+**Layouts** (acs.pdb). `CarControls` (0x34): gearUp 0x0, gearDn 0x1, drs
+0x2, kers 0x3, brakeBalanceUp 0x4, brakeBalanceDn 0x5, requestedGearIndex
+0x8, isShifterSupported 0xc, handBrake 0x10, absUp/absDn 0x14/0x15,
+tcUp/tcDn 0x16/0x17, turboUp/turboDn 0x18/0x19, engineBrakeUp/Dn
+0x1a/0x1b, MGUKDeliveryUp/Dn 0x1c/0x1d, MGUKRecoveryUp/Dn 0x1e/0x1f,
+MGUHMode 0x20, gas 0x24, brake 0x28, steer 0x2c, clutch 0x30.
+`CarControlsInput` (8): steerLock, speed. `ICarControlsProvider` (0x18):
+vtable, ffEnabled 0x8, ffFilter 0xc, suppressPenalties 0x10,
+isAutoclutchNeeded 0x11, useFakeUndersteerFF 0x12, keyboardEnabled 0x13;
+slots dtor +0x0, acquireControls +0x8, getAction +0x10, sendFF +0x18,
+getName +0x20, getFFGlobalGain +0x28, isDeviceConnected +0x30,
+onAutoShifterChanged +0x38, IsKeyboardControl +0x40, setVibrations +0x48,
+setEngineRPM +0x50, shouldDelete +0x58. `DriverActions`: eLookingLeft 0,
+eLookingRight 1, eHeadlightsSwitch 4, eChangingCamera 5, eHorn 6,
+eShiftingUp 7, eShiftingDown 8, eLookingBack 9, eHeadlightsFlash 10, …
+Car fields: controls 0x140, steerLock 0x174, lightsOn 0x3c7c,
+lastLigthSwitchState 0x3c7d, isControlsLocked 0x3d14, lockControlsTime
+0x3d18, blackFlagged 0x3d20, controlsProvider 0x3d80, vibrationPhase
+0x3e18, slipVibrationPhase 0x3e1c.
+
+**`Car::step`'s controls part** (0x140275da0, after the fuel tank joint's
+ERP): `locked = isControlsLocked || (physicsTime <= lockControlsTime &&
+lockControlsTime != physicsTime)`; `pollControls(dt)`; `getAction(4)` on
+the provider (called unguarded — a car always has one), a rising edge
+toggles `lightsOn`; a black-flagged car outside the pits back to its pit
+position; updateAirPressure, the fuel, updateBodyMass; then **with a
+provider and locked: gas 0, brake 1, steer 0, clutch 0**; isGentleStopping
+(gas 0, brake 0.2); the penalty time (CutGas: gas ≥ 0.1 holds the
+accumulator, the minimum-speed clear under 9.7222… m/s (0x411b8e39);
+RecoverTime from PerformanceMeter). `AutoBlip::step` reads
+`isControlsLocked` alone (0x1402b9ef0). `lockGearboxAtStartTimeMS` applies
+only while `lockControlsTime <= 0`.
+
+**`Car::pollControls(dt)`** (0x140274e70): `CarControlsInput {steerLock,
+getSpeed()}`; with a provider: unless `isControlsLocked` or `blackFlagged`
+→ `acquireControls(&controls, dt, &in)`, `setEngineRPM(rpm, (float)
+limiter · 0.75f)`, `vibrationPhase += speed · dt`, `slipVibrationPhase +=
+dt` and a five-float VibrationDef (the surfaces' vibrationGain/Length with
+ksSawToothWave, sinf(vibrationPhase · 30) · |accG.y|, sinf(slip phase ·
+120) · max ndSlip · 0.75 …, engine velocity / limiter, ABS ksSquareWave at
+100) → `setVibrations` — the VibrationDef is not ported; otherwise gas,
+brake, steer, clutch 0, gearUp, gearDn, kers false, a zero VibrationDef,
+`sendFF(0, 0, 0)`, `setEngineRPM(0, 1000)`.
+
+`lockControls(b)` (0x1402745f0): the field. `lockControlsUntil(time,
+start)` (0x140274600): time 0 → 0; a lock still ahead → extended by
+time; else time + start. `setControllerProvider(p)` (0x140275a70): the old
+one deleted (virtual dtor with 1), the field, an RTTI cast to AIDriver
+(unused), `evOnControlsProviderChanged`.
+
+## The keyboard provider (read 2026-11-23)
+
+`KeyboardCarControl` (0x120): minSteering 0x18, steerSpeed 0x1c,
+steerOppositeDirectionFactor 0x20, steerGain 0x24, steerResetFactor 0x28,
+lookAhead 0x2c, targetSpeed 0x30, steerDecelerator 0x34,
+speedDeceleringFactor 0x38, turnDeceleringFactor 0x3c, intGas 0x40,
+intSteer 0x44, eng (RaceEngineer) 0x48, gasPedalSpeed 0x60,
+understeerSteerCorrection 0x64, currentSplinePos 0x68, oldSteer 0x6c,
+validated 0x70, mouseSteering 0x71, mouseAcceleratorBrake 0x72,
+oldMouseValue 0x74, mouseSpeed 0x78, activeWindow 0x80, mouseCoordinates
+0x88, keys 0x90..0x108 (gas, right, left, brake, gearUp, gearDown,
+glanceLeft/Right/Back, turnOnHeadlights, flashHeadlights, horn, handbrake,
+brakeBalanceUp/Dn, changeCamera, absUp/Dn, tcUp/Dn, turboUp/Dn, kers, drs,
+engineBrakeUp/Dn, MGUKDeliveryUp/Dn, MGUKRecoveryUp/Dn, MGUHMode), aiSpline
+0x110, car 0x118.
+
+* **ctor** (0x14010f0e0): the base inlined — 0x11/0x12 0, 0x13
+  (keyboardEnabled) 1, 0x8 (ffEnabled) 1, 0xc 0, 0x10 0; RaceEngineer; the
+  mouse off, mouseSpeed 1000; `validated` false, then `validate()` =
+  `ksSecurity::validate("base", 2)` (0x140111920, not read; it passes on
+  the install — the original drives with the keyboard); aiSpline = the
+  track's AISplineRecorder; **the car's `autoClutch.useAutoOnStart` and
+  `useAutoOnChange` = true**; steerSpeed 1.1, gasPedalSpeed 4, steerDecelerator
+  1, steerResetFactor 1.5, lookAhead 8, steerOppositeDirectionFactor 2,
+  currentSplinePos −1, steerGain 0.18, speedDeceleringFactor 1, the rest 0;
+  keys 0 but headlights 8, horn 9, handbrake 0x78 (changeCamera and
+  flashHeadlights not written); `readFromIni`; GetCursorPos.
+* **`readFromIni`** (0x14010ff60), Documents' `cfg/controls.ini` when it
+  opens: [KEYBOARD] STEERING_SPEED, STEERING_OPPOSITE_DIRECTION_SPEED,
+  STEER_GAIN, STEER_RESET_SPEED, LOOKAHEAD_POINTS (getFloat), MOUSE_STEER
+  (getInt > 0), MOUSE_SPEED · 10000 (0 → 1000), MOUSE_ACCELERATOR_BRAKE,
+  GAS, BRAKE, LEFT, RIGHT (getHex); [GEARUP], [GEARDN] KEY unconditionally,
+  [HANDBRAKE] KEY when ≥ 0; KERS, DRS, GLANCELEFT, GLANCERIGHT, GLANCEBACK,
+  ACTION_HEADLIGHTS, ACTION_HEADLIGHTS_FLASH, ACTION_HORN, BALANCEUP,
+  BALANCEDN, ACTION_CHANGE_CAMERA, ABSUP, ABSDN, TCUP, TCDN, TURBOUP,
+  TURBODN, ENGINE_BRAKE_UP/DN, MGUK_DELIVERY_UP/DN, MGUK_RECOVERY_UP/DN,
+  MGUH_MODE KEY when ≠ −1. `INIReader::getHex` (0x140235a70): getString
+  into a wstringstream, `""` → −1, else `>> hex >> int`.
+* **`acquireControls`** (0x14010f2e0), only when validated: oldSteer =
+  steer; steer = getKeyboardSteering (or getMouseSteering — not ported)
+  clamped to ±1 (NaN → 1); gas: the key with keyboardEnabled →
+  computeGasCoefficient clamped [0, 1], else gas 0 and intGas 0; brake: the
+  key → `RaceEngineer::getOptimalBrake` clamped [0, 1] (NaN → 0); kers,
+  drs, handBrake (0/1), gearUp, gearDn, balance, abs, tc, turbo, engine
+  brake, MGUK, MGUH from their keys. Every key: `GetAsyncKeyState(vk) != 0
+  && keyboardEnabled`.
+* **`computeGasCoefficient`** (0x14010f6f0): k = dt · gasPedalSpeed; s =
+  max of the driven tyres' ndSlip (getLeftDrivenTyre 0x14027c1c0 /
+  getRightDrivenTyre 0x14027ca30: FWD tyres 0, 1, else 2, 3); within (s ≤
+  2.0f above 100 km/h, else (double)s ≤ 0.99) → intGas = clamp(k + intGas,
+  0, 1); else intGas = intGas − k, ≤ 1 → max(0.65f, it), else 1; returns
+  clamp(intGas, 0, 1).
+* **`getKeyboardSteering`** (0x14010faa0): minSteering = (1 / (speed ·
+  0.5 + 1)) · π; v = max(|stepSteer|, minSteering) (NaN → minSteering);
+  LEFT → −v, else RIGHT → v, else 0; `steeringMovement(v, dt)`.
+* **`steeringMovement`** (0x140111360): k = dt · steerSpeed; |target −
+  intSteer| < k → intSteer = target; target 0 → intSteer += sign(diff) · k
+  · steerResetFactor, crossing 0 stops at 0; same side (or intSteer 0) →
+  speedDeceleringFactor = clamp(1 − max(0, 2/(expf(speed · −0.05) + 1) −
+  1), 0.1, 1); ≤ 100 km/h: turnDeceleringFactor = clamp(|target| ·
+  0.6366198, 0.1, 1), steerDecelerator = (turn + speed factor) · 0.5;
+  above: steerDecelerator = speed factor; intSteer += sign(target −
+  intSteer) · k · steerDecelerator; across the centre → intSteer +=
+  sign(diff) · k · steerOppositeDirectionFactor; clamped ±1. Products left
+  to right (0x140111416..).
+* **`stepSteer`** (0x140111650): **currentSplinePos is written only when the
+  best-lap spline has no points** (`TEST EAX,EAX; JNZ` at 0x1401116cd) —
+  with a spline it stays −1, so the look-ahead always starts at the spline's
+  point 0; the tyres' directions are computed and dropped;
+  getPointAtDistance(lookAhead) into the body frame (worldToLocal, vtable
+  +0x58); −(x · steerGain), not finite → 0, clamped ±0.9;
+  understeerSteerCorrection > 0 → blend (v − old) · 0.1 + old (nothing
+  sets it); clamped ±0.9.
+* **`getCarPositionOnSpline`** (0x14010f8e0): the car's position projected
+  in xz on the line point(wrap(pos − 1)) → point(wrap(pos)).
+  **`getPointAtDistance`** (0x14010fc50): from wrap(pos + 1) forward until
+  the xz distance from that projection is ≥ the distance (NaN walks on),
+  then on segment (i − 1, i) at (dist − L)/|segment| back from i.
+* **`getAction`** (0x14010f820): glance left/right/back, headlights,
+  flash, change camera, horn keys; others false.
+
+**`CarAvatar::initControls`** (0x1400d6f30, from initPhysics after
+RaceEngineer): Documents' `cfg/controls.ini` [HEADER] INPUT_METHOD: WHEEL →
+DICarControl, X360 → JoypadCarControl, KEYBOARD → KeyboardCarControl, AI →
+AIDriver, each into `Car::setControllerProvider` directly.
+
+**Measured in ours** (`openasetto --key-script`, the bottle's
+controls.ini): locked under the ESC menu (brake 1), Drive unlocks, the gas
+ramps to 1 in 0.25 s, the steering ramps to −1 at rest and to −0.82 at 55
+km/h, the brake key gives getOptimalBrake (0.44). **Not compared with the
+original yet**: the same script through tools/ac_input with ac_shm_log is
+the measure (docs/research/06-driven-case.md, "Keyboard controls").

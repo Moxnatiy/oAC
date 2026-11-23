@@ -50,6 +50,9 @@
 #include "telemetry/recorded_driver.h"
 #include "telemetry/shm_log.h"
 #include "physics_session.h"
+#include "camera_car_manager.h"
+#include "virtual_keys.h"
+#include "key_script.h"
 #include "splash_screen.h"
 #include "sun_animator.h"
 #include "esc_menu.h"
@@ -97,6 +100,12 @@ struct Options {
     // --free-camera: the session seen from our free camera (a viewing aid)
     // instead of the game's start camera.
     bool freeCamera = false;
+    // --controls-log: an instrument line every 100 physics steps — car 0's
+    // controls, lock and speed (the page's gas, brake, steerAngle, speedKmh).
+    bool controlsLog = false;
+    // --key-script <file>: tools/ac_input's script played from TIME TO INIT
+    // instead of the keyboard (app/key_script.h).
+    std::filesystem::path keyScript;
     // --camera <file>: the scene camera fixed to one the original drew
     // (tools/ac_camera_probe: fov, near, far, matrix, shadow splits) — a
     // measuring aid, so a frame of ours compares with the original's shot.
@@ -273,6 +282,8 @@ int main(int argc, char** argv) {
         else if (a == "--race-ini" && i + 1 < argc) opt.raceIni = argv[++i];
         else if (a == "--top") opt.top = true;
         else if (a == "--free-camera") opt.freeCamera = true;
+        else if (a == "--controls-log") opt.controlsLog = true;
+        else if (a == "--key-script" && i + 1 < argc) opt.keyScript = argv[++i];
         else if (a == "--camera" && i + 1 < argc) opt.cameraFile = argv[++i];
         else if (a == "--shot-after" && i + 1 < argc) opt.shotAfter = std::atof(argv[++i]);
         else if (a == "--shot-at-step" && i + 1 < argc) opt.shotAtStep = std::atol(argv[++i]);
@@ -617,6 +628,30 @@ int main(int argc, char** argv) {
     double driveStart = 0.0;
     std::optional<app::CameraModeStart> startCamera;
     std::optional<app::StartCameraOut> startCameraOut;
+    // ACCameraManager's mode and its eCar object (CameraCarManager) over
+    // car 0's CameraCarDefinitions (CarAvatar::initCameraCar).
+    app::CameraMode cameraMode = app::CameraMode::Start;
+    std::vector<app::CameraCarDefinition> carCameras;
+    app::CameraCarManager cameraCar;
+    std::optional<app::CarCameraOut> carCameraOut;
+    // Sim::initHDRLevels: system/cfg/lighting.ini [HDR] MIN_EXPOSURE,
+    // MAX_EXPOSURE (the ctor's 0 and 10000 when the file is not opened).
+    float hdrMinExposure = 0.0f, hdrMaxExposure = 10000.0f;
+    // Sim::cameraFadeTime (+0x224): system/cfg/fades.ini
+    // [CHANGE_CAMERA_FADE] MS · 0.001f (0x3a83126f); 0 when not opened.
+    float cameraFadeTime = 0.0f;
+    // The scene camera's nearPlane as setMode leaves it (eCar: 0.05f).
+    float sceneNearPlane = 0.1f;
+    bool f6WasDown = false; // ours: F6's edge (WM_KEYDOWN repeats are not)
+    std::optional<app::KeyScript> keyScript; // --key-script
+    if (!opt.keyScript.empty()) {
+        std::string err;
+        keyScript = app::KeyScript::load(opt.keyScript, &err);
+        if (!keyScript) {
+            std::fprintf(stderr, "ERROR: --key-script: %s\n", err.c_str());
+            return 2;
+        }
+    }
     std::optional<app::CarAnimations> carAnimations;
     std::optional<app::CarBrakeLights> brakeLights;
     std::optional<app::PitStop> pitStop;
@@ -682,8 +717,22 @@ int main(int argc, char** argv) {
         // physics first, then the graphics, so log.txt's order differs).
         if (!bench && raceIniData && !car.empty()) {
             std::map<std::string, int> skinCounters; // initOffline's map<model, int>
+            // The keyboard provider's GetAsyncKeyState: SDL's key state
+            // (app/virtual_keys.h). --drive feeds the capture's inputs
+            // instead: no provider.
+            physics::KeyboardCarControl::KeyDown keyDown;
+            if (keyScript) {
+                keyDown = [&keyScript](int vk) { return keyScript->isDown(vk); };
+            } else if (opt.driveCapture.empty() && opt.screenshot.empty()) {
+                gfx::Device* dev = device.get();
+                keyDown = [dev](int vk) {
+                    const SDL_Scancode sc = app::scancodeFromVirtualKey(vk);
+                    return sc != SDL_SCANCODE_UNKNOWN && dev->isKeyDown(sc);
+                };
+            }
             physicsSession = app::PhysicsSession::create(opt.root, track, car, *raceIniData, documents / "cfg", mainRng,
-                                                         [&] { request.skin = app::chooseSkin(opt.root, car, skin, skinCounters, mainRng); });
+                                                         [&] { request.skin = app::chooseSkin(opt.root, car, skin, skinCounters, mainRng); },
+                                                         std::move(keyDown));
             if (!physicsSession) return false;
         }
         session = app::loadSessionView(request);
@@ -714,6 +763,15 @@ int main(int argc, char** argv) {
         // ACCameraManager::setMode(eStart) (DISABLE_SHOW_MODE 0): the start
         // camera around car 0.
         if (physicsSession) startCamera.emplace(opt.root, track, layout);
+        // CarAvatar::initCameraCar (car 0's data/cameras.ini), Sim::
+        // initHDRLevels, Sim's cameraFadeTime (its ctor).
+        if (physicsSession) carCameras = app::initCameraCar(physicsSession->carDataIni("cameras.ini"));
+        if (const auto li = config::Ini::load((opt.root / "system" / "cfg" / "lighting.ini").string())) {
+            hdrMinExposure = li->getFloat("HDR", "MIN_EXPOSURE").value_or(0.0f);
+            hdrMaxExposure = li->getFloat("HDR", "MAX_EXPOSURE").value_or(0.0f);
+        }
+        if (const auto fi = config::Ini::load((opt.root / "system" / "cfg" / "fades.ini").string()))
+            cameraFadeTime = fi->getFloat("CHANGE_CAMERA_FADE", "MS").value_or(0.0f) * 0.00100000005f;
         // Sim::Sim: the scene camera (CameraForward: its CubeMapRenderer and
         // a 512 cube), then Sim::initCubemaps (0x14019451d).
         if (session->scene && screen.graphics()) {
@@ -845,7 +903,29 @@ int main(int argc, char** argv) {
         menuIn.fixedSetup = fixedSetup;
         menuIn.raceControl = &raceControl;
         menuIn.shutdown = raceControl.shutdown;
-        menuIn.startGame = [&] { app::startGame(escMenu->setupState, *cameraFade, *raceManager, *escMenu, &*raceManager); };
+        menuIn.startGame = [&] {
+            app::StartGameCalls calls;
+            calls.unlockCar0 = [&] {
+                if (physicsSession) physicsSession->setControlsLock(false);
+            };
+            // ACCameraManager::loadPreviousSessionUserCamera (0x1400337e0):
+            // mode = persistanceCameraMode.lastCameraMode — the ctor's
+            // eCockpit, then Documents' cfg/camera_manager.ini [LAST_CAMERA]
+            // MODE (and DRIVABLE_MODE for the chase cameras). eCar sets the
+            // scene camera's nearPlane 0.05f (0x3d4ccccd). Only eCar is
+            // ported: another mode is reported and eCar stands in for it.
+            calls.loadPreviousSessionUserCamera = [&] {
+                int mode = 0;
+                if (const auto cm = config::Ini::load((documents / "cfg" / "camera_manager.ini").string()))
+                    mode = cm->getInt("LAST_CAMERA", "MODE").value_or(0);
+                if (mode != static_cast<int>(app::CameraMode::Car))
+                    std::printf("WARNING: camera mode %d (camera_manager.ini LAST_CAMERA) is not ported; the car cameras (F6) stand in\n",
+                                mode);
+                cameraMode = app::CameraMode::Car;
+                sceneNearPlane = 0.0500000007f;
+            };
+            app::startGame(escMenu->setupState, *cameraFade, *raceManager, *escMenu, &*raceManager, calls);
+        };
         menuIn.escMenuFadeMS = escMenuFadeMS;
         escMenu = new app::EscMenu(&gui, menuIn);
         gui.addControl(escMenu);
@@ -898,12 +978,62 @@ int main(int argc, char** argv) {
         // The physics thread's passes (stepped here), and CarAvatar's body
         // node at the car's body matrix.
         if (physicsSession) {
+            const std::uint32_t stepsBefore = physicsSession->stepCounter();
             physicsSession->update(nowMS());
+            if (opt.controlsLog && physicsSession->stepCounter() / 100 != stepsBefore / 100) {
+                const physics::Car& c = physicsSession->car();
+                std::printf("CONTROLS step %u: gas %.3f brake %.3f steer %.3f clutch %.3f gear %d locked %d speed %.2f km/h\n",
+                            physicsSession->stepCounter(), c.controls.gas, c.controls.brake, c.controls.steer, c.controls.clutch,
+                            physicsSession->car().drivetrain().currentGear - 1, c.isControlsLocked() ? 1 : 0, c.getSpeed() * 3.6f);
+            }
             session->carNode->matrix = physicsSession->bodyMatrix();
             // SuspensionAvatar::update (a game object of the CarAvatar).
             if (suspensionAvatar) suspensionAvatar->update(physicsSession->car());        }
-        // The camera mode's update (a game object): the start camera.
-        if (startCamera && physicsSession) {
+        // --key-script: the events due by now (from TIME TO INIT); a click
+        // goes to the GUI as a press and release at that client point.
+        if (keyScript && initDoneMs > 0.0) {
+            for (const auto& e : keyScript->advance(nowMS() - initDoneMs)) {
+                std::printf("KEYSCRIPT %.0f ms: %s 0x%x (step %u)\n", e.ms,
+                            e.kind == app::KeyScriptEvent::Kind::Down ? "down" : e.kind == app::KeyScriptEvent::Kind::Up ? "up" : "click",
+                            static_cast<unsigned>(e.vk), physicsSession ? physicsSession->stepCounter() : 0u);
+                if (e.kind != app::KeyScriptEvent::Kind::Click) continue;
+                const float fx = static_cast<float>(e.x), fy = static_cast<float>(e.y);
+                if (const auto d = app::toKglMouse({app::WindowMouseKind::Down, fx, fy, 1}, 1.0f, 1.0f, true)) gui.onMouseDown(*d);
+                if (const auto u = app::toKglMouse({app::WindowMouseKind::Up, fx, fy, 1}, 1.0f, 1.0f, true)) gui.onMouseUp(*u);
+            }
+        }
+        // ESCMenu::render (0x1400fe420) step 1, each frame it is shown: car
+        // 0's setControlsLock(true).
+        if (menuOpen && physicsSession) physicsSession->setControlsLock(true);
+        // Sim::onKeyDown (0x14019a940) case 0x75 (VK_F6): in eCar
+        // CameraCarManager::nextCamera; otherwise lambda 53d05fae on the
+        // camera manager's fade (sender the Sim) → setMode(eCar), and
+        // fadeIn({colour, 0, cameraFadeTime}). What guards the key switch
+        // (the menu, the window's focus) is not read.
+        {
+            const bool f6 = keyScript ? keyScript->isDown(0x75) : (interactive && device->isKeyDown(SDL_SCANCODE_F6));
+            if (f6 && !f6WasDown && physicsSession && cameraFade && raceManager) {
+                if (cameraMode == app::CameraMode::Car) {
+                    cameraCar.nextCamera(carCameras);
+                } else {
+                    cameraFade->registerToFadeInEvent(
+                        [&](bool) {
+                            cameraMode = app::CameraMode::Car;
+                            sceneNearPlane = 0.0500000007f; // setMode(eCar): nearPlane 0x3d4ccccd
+                        },
+                        &*raceManager);
+                    cameraFade->fadeIn({app::FadeMode::Color, 0.0f, cameraFadeTime, &*raceManager});
+                }
+            }
+            f6WasDown = f6;
+        }
+        // ACCameraManager::update (0x1400345e0): only the mode's object is
+        // active. eCar: CameraCarManager::update on the CarAvatar's
+        // bodyTransform matrix.
+        if (cameraMode == app::CameraMode::Car && physicsSession)
+            carCameraOut = cameraCar.update(carCameras, session->carNode->matrix, hdrMinExposure, hdrMaxExposure);
+        // eStart: the start camera.
+        if (cameraMode == app::CameraMode::Start && startCamera && physicsSession) {
             app::StartCameraCar sc;
             for (int i = 0; i < 4; ++i) sc.contact[i] = physicsSession->car().tyre(i).contactPoint();
             sc.worldMatrix = physicsSession->worldMatrix();
@@ -916,7 +1046,7 @@ int main(int argc, char** argv) {
         // then CarAnimations::update. Their order within a frame (two
         // game objects) is not read.
         if (carAnimations) {
-            carAnimations->setDoorOpen(startCamera.has_value());
+            carAnimations->setDoorOpen(startCamera.has_value() && cameraMode == app::CameraMode::Start);
             // physicsState / physicsInfo: car 0's state this frame
             // (CarAvatar::setNewPhysicsState once per frame).
             physics::Car& c = physicsSession->car();
@@ -1080,8 +1210,18 @@ int main(int argc, char** argv) {
                 cam.farPlane = 5000.0f;
                 cam.matrix = gfx::inverseRigid(gfx::createLookAt(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
                 float splits[4] = {0, 0, 0, 0};
-                const bool startCam = (startCameraOut && !opt.freeCamera) || fixedCamera;
-                if (fixedCamera) {
+                const bool carCam = cameraMode == app::CameraMode::Car && carCameraOut && !opt.freeCamera && !fixedCamera;
+                const bool startCam = (startCameraOut && !opt.freeCamera && !carCam) || fixedCamera;
+                if (carCam) {
+                    // eCar: CameraCarManager::update's matrix and fov; the
+                    // nearPlane setMode left (0.05f); farPlane as the start
+                    // camera left it (15000).
+                    cam.matrix = carCameraOut->matrix;
+                    cam.fov = carCameraOut->fov;
+                    cam.nearPlane = sceneNearPlane;
+                    cam.farPlane = startCameraOut ? startCameraOut->farPlane : 15000.0f;
+                    for (int i = 0; i < 4; ++i) splits[i] = carCameraOut->splits[i];
+                } else if (fixedCamera) {
                     // --camera: the original's camera of a shot.
                     cam.matrix = fixedCamera->matrix;
                     cam.fov = fixedCamera->fov;
@@ -1096,7 +1236,8 @@ int main(int argc, char** argv) {
                     for (int i = 0; i < 4; ++i) splits[i] = startCameraOut->splits[i];
                 }
                 const core::vec3f camPos{cam.matrix.M41, cam.matrix.M42, cam.matrix.M43};
-                screen.setScene([&, cam, aspect, startCam, splits, camPos](render::GraphicsManager& gm) {
+                const bool modeSplits = startCam || carCam;
+                screen.setScene([&, cam, aspect, modeSplits, splits, camPos](render::GraphicsManager& gm) {
                     render::traverseWorldMatrices(*session->scene);
                     render::PassCamera pass;
                     pass.matrix = cam.matrix;
@@ -1114,8 +1255,9 @@ int main(int argc, char** argv) {
                     // leaves the map's; who restores it in the original —
                     // CameraForward::render — is not read).
                     if (!shadowMaps) shadowMaps = std::make_unique<render::ShadowMaps>(gm, gm.videoSettings.shadowMapSize);
-                    // CameraModeStart::updateCar's setShadowMapsSplits.
-                    if (startCam) shadowMaps->setShadowMapsSplits(splits[0], splits[1], splits[2], splits[3]);
+                    // The mode's setShadowMapsSplits (CameraModeStart::
+                    // updateCar's, CameraCarManager::update's).
+                    if (modeSplits) shadowMaps->setShadowMapsSplits(splits[0], splits[1], splits[2], splits[3]);
                     // The scene camera's skyBox (Camera +0x98).
                     if (skyBox) pass.skyBox = [&](const render::RenderContext& ctx) { skyBox->render(ctx); };
                     // Sim::initStaticCubemap's draw, at the first scene frame

@@ -458,3 +458,28 @@ Until that is found, a driven case can start only from the locked respawn
 ours reproduces, which needs a respawn while locked (a fresh session's
 first, as in `orig_respawn8x_v2`) followed by the Drive click; `orig_case2`
 was that attempt, and its respawn did not happen.
+
+## Keyboard controls in the app (2026-11-23)
+
+The app now has car 0's controls provider (`physics/keyboard_car_control.h`,
+docs/functions/ksPhysicsAC.md "The keyboard provider") and the lock
+(`Car::step`, CarAvatar::setControlsLock queued to the physics step's
+evOnPreStep). `openasetto --key-script <file>` plays a tools/ac_input
+script (same format: `<ms> down|up <vk>`, `<ms> click x y`) from TIME TO
+INIT instead of the keyboard; `--controls-log` prints car 0's controls
+every 100 steps. The Drive button is the same client point as the
+original's (`click 49 173`).
+
+A run (`500 click 49 173`, gear up 0x20 at 2.5 s, gas 0x26 from 3 s, left
+0x25 6–7 s, brake 0x28 7.6–9.6 s): locked (brake 1) until the click's fade,
+then 0; gas 1 after 0.25 s (gasPedalSpeed 4); first gear, 47 km/h after 3
+s; steer −0.24 → −0.82 at 53–58 km/h (speedDeceleringFactor), back towards
+0 at steerResetFactor 1.8 after the release; the brake key's
+getOptimalBrake 0.41–0.49 down to rest.
+
+**Not measured yet**: the same script into the original (drive_case.sh
+with ac_shm_log) against ours. Expect two inputs to differ in time: the
+script's clock starts at TIME TO INIT in ours and when ac_input starts in
+the bottle, and GetAsyncKeyState's "pressed since the last call" bit has
+no SDL counterpart (a press shorter than a frame is lost in ours). The
+page's gas / brake / steerAngle per step are the channels to compare.

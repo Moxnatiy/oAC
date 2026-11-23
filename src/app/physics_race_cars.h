@@ -6,8 +6,7 @@
 // flag (false), the physics state's isRetired (false), the compound short
 // name (empty), CarAvatar::isConnected (true offline), the mandatory-pit
 // reset's lockControlsUntilTime / resetPenalty (penalties not ported).
-// setControlsLock is recorded: the app keeps the measured brake 1 until
-// the ESC menu's Drive (start_game), as before.
+// setControlsLock: CarAvatar::setControlsLock (PhysicsSession).
 
 #include "camera_mode_start.h"
 #include "physics_session.h"
@@ -35,7 +34,7 @@ public:
     float normalizedSplinePosition(int) const override { return s_.car().splineLocatorData().npos; }
     int spawnPositionIndex(int, const std::string&) const override { return 0; }
     void goToSpawnPosition(int, const std::string& set) override { s_.goToSpawnPosition(set); }
-    void setControlsLock(int, bool lock) override { controlsLocked = lock; }
+    void setControlsLock(int, bool lock) override { s_.setControlsLock(lock); }
     void resetMandatoryPit(int) override {}
     int tyresWithLoad(int) const override {
         int n = 0;
@@ -46,8 +45,6 @@ public:
     std::string guiName(int) const override { return guiName_; }
     std::uint32_t physicsLapTime(int) const override { return s_.car().transponder().t; }
     void retire(int) override { retired_ = true; }
-
-    bool controlsLocked = true;
 
 private:
     PhysicsSession& s_;

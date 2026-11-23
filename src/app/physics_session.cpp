@@ -10,7 +10,8 @@ namespace oac::app {
 std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::path& root, const std::string& track,
                                                        const std::string& car, const config::Ini& race,
                                                        const std::filesystem::path& documentsCfg, core::CrtRandom& mainRandom,
-                                                       const std::function<void()>& beforeCar) {
+                                                       const std::function<void()>& beforeCar,
+                                                       physics::KeyboardCarControl::KeyDown keyDown) {
     std::unique_ptr<PhysicsSession> s(new PhysicsSession());
     std::string error;
     s->track_ = physics::loadTrackPhysics(s->core_, root, track, &error);
@@ -33,18 +34,43 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     const physics::WindSettings wind = physics::applyRaceIni(race, s->engine_, mainRandom).wind;
     if (beforeCar) beforeCar();
     s->car_ = std::make_unique<physics::Car>(s->core_, s->engine_, s->track_->surfaces, s->files_->files(&mainRandom, car));
+    // CarAvatar::initPhysics → initControls (0x1400d6f30): Documents'
+    // cfg/controls.ini [HEADER] INPUT_METHOD — WHEEL (DICarControl), X360
+    // (JoypadCarControl), KEYBOARD (KeyboardCarControl), AI (AIDriver) —
+    // into Car::setControllerProvider, directly (not queued). Only the
+    // keyboard is ported.
+    const auto controls = config::Ini::load((documentsCfg / "controls.ini").string());
+    if (keyDown) {
+        const std::string method = controls ? controls->getString("HEADER", "INPUT_METHOD") : std::string();
+        if (method == "KEYBOARD") {
+            s->keyboard_ = std::make_unique<physics::KeyboardCarControl>(*s->car_, s->engine_.trackAI.bestLapSpline,
+                                                                          controls ? &*controls : nullptr, std::move(keyDown));
+            s->car_->setControllerProvider(s->keyboard_.get());
+        } else {
+            std::printf("WARNING: controls.ini INPUT_METHOD=%s: not ported (only KEYBOARD); no controls provider\n",
+                        method.c_str());
+        }
+    }
     physics::makeDynamicTempData(s->engine_, mainRandom);
     s->car_->setupManager().carName = car;
     // DrivingAssistManager's ctor on car 0: Documents' cfg/assists.ini and
     // cfg/controls.ini.
     const auto assists = config::Ini::load((documentsCfg / "assists.ini").string());
-    const auto controls = config::Ini::load((documentsCfg / "controls.ini").string());
     physics::DrivingAssists::read(assists ? &*assists : nullptr, controls ? &*controls : nullptr).apply(*s->car_, s->engine_);
     physics::loadColliderMesh(*s->car_, root, car, *s->files_->car);
-    // The controls locked while the ESC menu holds the car (brake 1, the
-    // page at rest; docs/research/03-car-at-rest.md).
-    s->car_->controls.brake = 1.0f;
+    // Without a provider the caller drives car().controls: brake 1, the
+    // page at rest while the ESC menu locks the car (03-car-at-rest.md).
+    // With one, Car::step's lock gives the same (ESCMenu::render's
+    // setControlsLock(true), queued each frame).
+    if (!s->car_->controlsProvider()) s->car_->controls.brake = 1.0f;
     s->engine_.addCar(s->car_.get());
+    // PhysicsAvatar's evOnPreStep handler (lambda ac4834ed):
+    // stepCommandQueue, the queued lambdas in order.
+    PhysicsSession* q = s.get();
+    s->engine_.onPreStep.push_back([q](double) {
+        auto cmds = std::exchange(q->commandQueue_, {});
+        for (auto& c : cmds) c();
+    });
     // The physics thread's queue, in order.
     const auto pits = s->track_->spawnSet("PIT");
     if (pits.empty()) {
@@ -84,6 +110,13 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     s->car_->transponder().evOnLapCompleted.push_back([self](const physics::OnLapCompletedEvent& e) { self->lapQueue_.push_back(e); });
     s->car_->transponder().evOnSectorSplit.push_back([self](const physics::OnSectorSplitEvent& e) { self->splitQueue_.push_back(e); });
     return s;
+}
+
+void PhysicsSession::lockControlsUntilTime(double time, double start, bool forceToPits) {
+    if (forceToPits) {
+        std::printf("WARNING: lockControlsUntilTime(forceToPits): Car::getPitstopTime not ported; locked for `time` only\n");
+    }
+    executeOnPhysicsThread([this, time, start] { car_->lockControlsUntil(time, start); });
 }
 
 void PhysicsSession::goToSpawnPosition(const std::string& set) {

@@ -13,8 +13,8 @@
 // The aerodynamics: AeroMap and its wings (physics/aero.h).
 //
 // Not reversed yet, so absent: AWD, gear changes, heave springs, DRS, the
-// dynamic wing controllers, the controls provider (CarControls is set by the caller),
-// electronics, the thermal model's heat flows, the fuel consumption.
+// dynamic wing controllers, the force feedback and vibrations of the controls
+// provider (physics/car_controls.h), electronics, the thermal model's heat flows, the fuel consumption.
 
 #include "config/ini.h"
 #include "model/kn5.h"
@@ -26,6 +26,7 @@
 #include "physics/antiroll_bar.h"
 #include "physics/brakes.h"
 #include "physics/car_body.h"
+#include "physics/car_controls.h"
 #include "physics/drivetrain.h"
 #include "physics/engine.h"
 #include "physics/lap_invalidator.h"
@@ -69,15 +70,6 @@ struct CarFiles {
 struct CarBounds {
     core::vec3f min, max;
     float length = 0.0f, width = 0.0f, lengthFront = 0.0f, lengthRear = 0.0f;
-};
-
-// The driver's inputs the ported components read (Car::controls; acs.pdb
-// names). Who fills them is the controls provider — not ported: the caller
-// sets them.
-struct CarControls {
-    float gas = 0, brake = 0, clutch = 0, steer = 0, handBrake = 0;
-    bool gearUp = false, gearDn = false; // the paddles, edge-triggered by GearChanger
-    int requestedGearIndex = -1;         // an H shifter's gate, −1 none
 };
 
 // GearChanger (acs.pdb, 0x18). step (0x1402bab50), in stepComponents before
@@ -155,13 +147,32 @@ public:
     // RaceEngineer::getOptimalBrake (0x14027c320): the brake input at which
     // the axle that locks first just reaches its tyres' grip (SpeedLimiter).
     float getOptimalBrake() const;
-    CarControls controls;
+    CarControls controls; // Car::controls (+0x140)
     // Car::getSpeed (0x140272160): valueCache.speed, set by stepPreCacheValues.
     float getSpeed() const { return speed_; }
     // Car::lightsOn (+0x3c7c): false from Car::Car; Car::step (0x140275da0)
-    // flips it on the controls provider's action 4 — not ported (no
-    // provider). getPhysicsState: statusBytes bit 0.
+    // flips it on a rising getAction(eHeadlightsSwitch) of the provider
+    // (lastLigthSwitchState +0x3c7d). getPhysicsState: statusBytes bit 0.
     bool lightsOn = false;
+
+    // The controls (docs/functions/ksPhysicsAC.md, "The controls").
+    // Car::lockControls (0x1402745f0): isControlsLocked (+0x3d14) = lock.
+    void lockControls(bool lock) { isControlsLocked_ = lock; }
+    bool isControlsLocked() const { return isControlsLocked_; }
+    // Car::lockControlsUntil(time, start) (0x140274600): time 0 → 0; a
+    // lock still ahead (lockControlsTime > physicsTime) is extended by
+    // time; otherwise lockControlsTime = time + start.
+    void lockControlsUntil(double time, double start);
+    double lockControlsTime() const { return lockControlsTime_; }
+    // Car::setControllerProvider (0x140275a70): the old provider deleted
+    // (its virtual destructor with 1) — here the caller owns providers;
+    // the new one set; the RTTI cast to AIDriver (its result unused) and
+    // evOnControlsProviderChanged (no handler ported).
+    void setControllerProvider(ICarControlsProvider* provider) { controlsProvider_ = provider; }
+    ICarControlsProvider* controlsProvider() const { return controlsProvider_; }
+    // Car::blackFlagged (+0x3d20): false from Car::Car; the penalty
+    // manager sets it — not ported.
+    bool blackFlagged() const { return blackFlagged_; }
     // Car::steerLock: car.ini [CONTROLS] STEER_LOCK (Car::initData).
     // CarAvatar::initPhysics (0x1400d7660) copies it into physicsInfo.steerLock.
     float steerLock() const { return steerLock_; }
@@ -253,6 +264,17 @@ private:
     float carHalfWidth_ = 1.0f;
     SpeedLimiter speedLimiter_;        // Car::speedLimiter (+0xaa8)
     bool penaltyWarned_ = false;        // ours: the not-ported warning printed once
+    // The controls (Car::Car: isControlsLocked false, lockControlsTime 0,
+    // controlsProvider null — car_core.c lines of the ctor).
+    bool isControlsLocked_ = false;              // +0x3d14
+    double lockControlsTime_ = 0.0;              // +0x3d18
+    bool blackFlagged_ = false;                  // +0x3d20
+    ICarControlsProvider* controlsProvider_ = nullptr; // +0x3d80
+    bool lastLigthSwitchState_ = false;          // +0x3c7d (acs.pdb's spelling)
+    float vibrationPhase_ = 0.0f;                // +0x3e18
+    float slipVibrationPhase_ = 0.0f;            // +0x3e1c
+    // Car::pollControls (0x140274e70), called by Car::step.
+    void pollControls(float dt);
     // [CONTROLS] STEER_LOCK, STEER_RATIO (Car::initCarData; Car 0x174,
     // 0x178) and Car::step's finalSteerAngleSignal (0x8).
     float steerLock_ = 0.0f, steerRatio_ = 0.0f, finalSteerAngleSignal_ = 0.0f;

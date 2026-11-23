@@ -4,8 +4,9 @@
 // order (docs/functions/acs.md "The session's entry"; the same pieces and
 // order as tools/rest_probe): applyRaceIni, the track's surfaces, the car
 // (Car::Car with the main thread's rand), DynamicTempData, the driving
-// assists, the collider mesh, the controls locked (brake 1, as the
-// original's page shows at rest), then the physics thread's queue:
+// assists, the collider mesh, the controls provider (CarAvatar::
+// initControls: the keyboard; without one brake 1, as the original's page
+// shows at rest), then the physics thread's queue:
 // generateWind, goToSpawnPosition("PIT"), the session (onNewSession), the
 // session's SPAWN_SET, the setup screen. Stepped by PhysicsDriveThread::
 // run's 3 ms clock (physics/drive_loop.h). Not ported: AI cars, the other
@@ -14,6 +15,7 @@
 #include "config/ini.h"
 #include "core/random.h"
 #include "physics/drive_loop.h"
+#include "physics/keyboard_car_control.h"
 #include "physics/session.h"
 #include "physics/session_setup.h"
 
@@ -31,10 +33,36 @@ public:
     // Null after printing the error. `beforeCar` runs where initOffline's
     // car loop draws the skin (after applyRaceIni's draws, before
     // Car::Car's): the caller's chooseSkin.
+    // `keyDown`: GetAsyncKeyState for CarAvatar::initControls' keyboard
+    // provider (controls.ini [HEADER] INPUT_METHOD=KEYBOARD); null: no
+    // provider (the caller sets car().controls itself — --drive).
     static std::unique_ptr<PhysicsSession> create(const std::filesystem::path& root, const std::string& track,
                                                   const std::string& car, const config::Ini& raceIni,
                                                   const std::filesystem::path& documentsCfg, core::CrtRandom& mainRandom,
-                                                  const std::function<void()>& beforeCar);
+                                                  const std::function<void()>& beforeCar,
+                                                  physics::KeyboardCarControl::KeyDown keyDown = {});
+
+    // PhysicsAvatar::executeOnPhysicsThread: queued, run in order by the
+    // next step's evOnPreStep (PhysicsAvatar's stepCommandQueue).
+    void executeOnPhysicsThread(std::function<void()> f) { commandQueue_.push_back(std::move(f)); }
+    // CarAvatar::setControlsLock (0x1400d9f00): lambda fcfb54b1 →
+    // Car::lockControls(lock) on the physics thread.
+    void setControlsLock(bool lock) {
+        executeOnPhysicsThread([this, lock] { car_->lockControls(lock); });
+    }
+    // CarAvatar::lockControlsUntilTime(time, start, forceToPits)
+    // (0x1400d8e20): lambda 82079022 (0x1400cf530) — forceToPits: the
+    // lock lasts Car::getPitstopTime(…).total · 1000 + time and, for car
+    // 0, a main-thread lambda (not ported: a message); else
+    // Car::lockControlsUntil(time, start).
+    void lockControlsUntilTime(double time, double start, bool forceToPits);
+    // CarAvatar::setControlsProvider (0x1400d9f90): lambda da14ae35 →
+    // Car::setControllerProvider on the physics thread.
+    void setControlsProvider(physics::ICarControlsProvider* p) {
+        executeOnPhysicsThread([this, p] { car_->setControllerProvider(p); });
+    }
+    // The keyboard provider initControls made; null without one.
+    physics::KeyboardCarControl* keyboard() { return keyboard_.get(); }
 
     // PhysicsDriveThread::run's pass at wall time `nowMs`.
     void update(double nowMs);
@@ -84,6 +112,8 @@ private:
     float graphicsPitchRad_ = 0.0f;
     std::vector<physics::OnLapCompletedEvent> lapQueue_;
     std::vector<physics::OnSectorSplitEvent> splitQueue_;
+    std::vector<std::function<void()>> commandQueue_;
+    std::unique_ptr<physics::KeyboardCarControl> keyboard_;
 };
 
 } // namespace oac::app
