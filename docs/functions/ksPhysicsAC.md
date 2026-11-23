@@ -2373,3 +2373,86 @@ read live with `tools/ac_transponder_probe` (lap_case5: the sector and
 the finish crossed on the same steps, the same splits; lap_case6: the same
 ms with the original's race start): docs/research/06-driven-case.md, "Lap
 timing".
+
+## The spline locator — `SplineLocator` (0x30), `SplineLocatorData` (0x28), the best-lap spline — ported 2026-11-23
+
+Decompilation `ghidra_projects/decomp/splinelocator.c`, `spline2.c`,
+`airec_load.c`, `raceeng_track.c`; disassembly `locator.asm` (not in git).
+
+**The spline.** `Track::initAISpline` (0x1402782a0, from TrackAvatar::
+initPhysics at 0x1401ca5d4) makes the `AISplineRecorder` (0x448; ctor
+0x140293bf0: three AISplines, two side InterpolatingSplines, recordingStep
+1.5, isActive true, then `load` and `loadHints`), then
+`initStartingBounds`. `AISplineRecorder::load` (0x1402952c0): `<data
+folder>/ai/fast_lane.ai` ("LOOKING FOR: %S", "LOADING SPLINE: %S"; a version
+below 7 is re-saved as 7, "SAVING AND UPDATING TO 7"), the pit lane, the
+side splines (`data/side_l.csv`, `side_r.csv` — "recomputing track
+boundaries from side splines"), "SPLINE POINTS COUNT : %u | PAYLOADS COUNT :
+%u" — only the fast lane is ported. Version 7 ends with
+`InterpolatingSpline::loadGrid` (kml.md); all 129 `.ai` of the install now
+read to their last byte (`ai_spline_info --all`).
+
+**`Track::initStartingBounds`** (0x140278790): `<data folder>/data/
+starting_bounds.ini` — only ks_monza66/full has one — "Loading bounds,
+pcount: %d", `[BOUND_k] MIN, MAX` → `{(u32)(int64)(MIN · (float)n),
+(u32)(int64)(MAX · (float)n)}`.
+
+**`SplineLocator`** (Car +0x3e38): currentSpline (the best-lap spline),
+car, currentIndex, track, normalizedPos, offset, isOutsideLimits.
+`init` (0x1402ab2a0, Car::Car at 0x14026d33a, right before
+StabilityControl::init): index −1, npos −1, offset 0. **`step`**
+(0x1402ab5c0, Car::stepComponents at 0x140276737, before StabilityControl
+and the transponder): the body's position (IRigidBody +0xa0); `0 ≤ npos`
+or NaN (COMISS 0, npos; JBE) → `locateOnSpline`, else with starting bounds
+`locateOnSplineWithBounds`; `normalizedPos` = that; `offset =
+getSignedDistanceFromSpline(pos, npos)`; payload at npos; `w =
+carHalfWidth · 2.0f`; **isOutsideLimits = `(w − offset) < −sides[0]`
+(JC: a NaN counts) or `(−offset − w) > sides[1]`**.
+**`locateOnSpline(spline, p, &i)`** (0x1402ab2f0): with i ≠ −1: d0 =
+(dy² + dx²) + dz² of p − point i, d1 the same for `wrapIndex(i + 1)`;
+`!(d1 ≥ d0)` → i = i + 1 (wrapped); `!(d0 > 2500)` (0x1404bb950: 50 m) →
+`worldToSpline(p, i)`; otherwise (and for i = −1) `i =
+closestPointIndex(p)` first. **`…WithBounds`** (0x1402ab400): i = −1 →
+`closestPointIndexWithBounds`; else as above, the far case without the
+bounds. `reset` (0x1402ab520, Car::forcePosition at 0x14027000c): npos −1,
+index −1. `resetToClosestPoint` (0x1402ab530, Car::resetSplineLocator
+0x140275960): index −1, locate, offset. **`getSides(out, npos)`**
+(0x1402ab130): s = splineToWorld(npos), the payload, d = s − body;
+`cross = fwd.z·dx − fwd.x·dz`; dist = √((dy² + dx²) + dz²) (0 for 0 or
+NaN); sign 1 / 0 / −1 (NaN −1); `out[0] = |sign·dist + sides[0]|`,
+`out[1] = |sides[1] − sign·dist|`.
+
+**`Car::postStep(dt)`** (0x140275430): Car::Car registers lambda e472007d
+on the engine's `evOnStepCompleted` — at 0x14026ef00 it is `MOV RCX,[RCX+8];
+XORPS XMM1,XMM1; JMP postStep`: **dt is 0.0f**. It runs the car's
+evOnStepComplete handlers, `SlipStream::setPosition(body position,
+velocity)` (not ported), then SplineLocatorData (Car +0x3ad0): isOutside
+TrackLimits, **lateralOffset = −offset**, npos, currentIndex, splineLength
+= the spline's length; `getSides(sides, npos)`; **sideVelocity = (sides[0]
+− previous sides[0]) / dt** — ±∞ or NaN in the original; sides; then
+sidesFromIL = the best-lap spline's payload sides at npos.
+`Car::getPhysicsState` copies `npos` into `normalizedSplinePosition` (the
+graphics page's normalizedCarPosition, per frame).
+
+**`Car::carHalfWidth`**: 1.0 among Car::Car's field writes; at its end
+`max(RaceEngineer::getFrontTrack, getRearTrack) · 0.5f + 0.3f`
+(0x3e99999a; `front ≤ rear` → rear); `getFrontTrack` (0x14027c010) =
+`|suspensions[0]->getBasePosition().x · 2.0f|` (ISuspension +0x50,
+0x1404a6864), `getRearTrack` (0x14027c9e0) the same with suspension 2.
+
+**The sectors.** With the spline loaded first, `Track::addTimeLine` records
+each Default line's midpoint position: magione 0.00130686595 (the finish)
+and 0.525482655.
+
+Ported: `core/spline.h` (closestPointIndex, …WithBounds, the grid search,
+worldToSpline, getSignedDistanceFromSpline, wrapPosition),
+`physics/ai_spline.h` (loadGrid), `physics/track_ai.h` (the best-lap
+spline, initStartingBounds), `physics/spline_locator.h`, the car's init,
+step, reset, postStep and carHalfWidth, the sector positions. Not ported:
+buildGrid and `Spline::closestPointIndicesFlat` (no fast lane needs them),
+the pit lane and side splines, the hints, AISplineRecorder's recording.
+Test: `tests/test_spline_locator.cpp`. **Measured equal to the original's
+step for step** (index, normalizedPos and offset bits, isOutsideLimits;
+14193 live samples on the move, 0 differ): docs/research/
+06-driven-case.md, "The spline locator". SplineLocatorData (sides,
+sideVelocity, sidesFromIL) is not compared yet.

@@ -145,6 +145,11 @@ int main(int argc, char** argv) {
     // clockStart + 3 ms a step, as PhysicsDriveThread::run advances it) and
     // set as the session's startTimeMS. Without it 0: the race clock runs
     // from the first step.
+    // --locator-log <file>: after every step, the step counter and car 0's
+    // SplineLocator (currentIndex, normalizedPos and offset as bits,
+    // isOutsideLimits) — ac_transponder_probe's `loc` lines, for
+    // tools/ac_transponder_probe/loc_cmp.py.
+    std::string locatorLogPath;
     bool raceStartGiven = false;
     double raceStartMS = 0.0, raceStartPhysicsTime = 0.0;
     std::uint32_t raceStartStep = 0;
@@ -178,6 +183,7 @@ int main(int argc, char** argv) {
             injectJoints = argv[i + 2];
             ++i;
         }
+        else if (a == "--locator-log") locatorLogPath = argv[i + 1];
         else if (a == "--race-start" && i + 3 < argc) {
             raceStartGiven = true;
             raceStartMS = std::strtod(argv[i + 1], nullptr);
@@ -253,7 +259,8 @@ int main(int argc, char** argv) {
     // The PIT spawn set (TrackAvatar::initRespawnPositionSet) and its entry 0.
     const std::vector<const model::Kn5File*> modelPtrs = trackPhysics->modelPointers();
     // TrackAvatar::initTimeLines, in TrackAvatar's ctor — before any car.
-    physics::initTimeLines(engine.trackTiming, modelPtrs);
+    physics::initTrackAI(engine, trackDir);
+    physics::initTimeLines(engine.trackTiming, engine.trackAI.bestLapSpline, modelPtrs);
     const auto pits = physics::spawnPositionSet(trackSurfaces, modelPtrs, "PIT");
     if (pits.empty()) {
         std::fprintf(stderr, "no AC_PIT_0 in %s\n", trackDir.string().c_str());
@@ -321,6 +328,20 @@ int main(int argc, char** argv) {
         for (auto s : e.splits) std::printf(" %u", s);
         std::printf("\n");
     });
+    std::FILE* locatorLog = locatorLogPath.empty() ? nullptr : std::fopen(locatorLogPath.c_str(), "w");
+    if (locatorLog) {
+        engine.onStepCompleted.push_back([&engine, &c, locatorLog](double) {
+            const auto& l = c.splineLocator();
+            std::uint32_t npos, offset;
+            std::memcpy(&npos, &l.normalizedPos, 4);
+            std::memcpy(&offset, &l.offset, 4);
+            std::fprintf(locatorLog, "loc %u %d %08x %08x %u\n", engine.stepCounter(), l.currentIndex, npos, offset,
+                         l.isOutsideLimits ? 1u : 0u);
+        });
+    }
+    std::printf("sectors:");
+    for (float s : engine.trackTiming.sectorsNormalizedPositions) std::printf(" %.9g", static_cast<double>(s));
+    std::printf("\n");
     // Every line passed (status[i].lastTime changing), events or not — the
     // same view as ac_transponder_probe's.
     engine.onStepCompleted.push_back([&engine, &c, last = std::vector<std::uint32_t>()](double) mutable {

@@ -63,7 +63,7 @@ std::vector<core::mat44f> spawnPositionSet(const TrackSurfaces& track, const std
 // then, when AC_AB_START_L/R and AC_AB_FINISH_L/R all exist, "TRACK IS AN
 // OPENTRACK", addTimeLine(START_L, START_R, ABStart) and (FINISH_L,
 // FINISH_R, ABFinish); then AC_OPEN_FINISH_L/R → addTimeLine(…, Default).
-void initTimeLines(TrackTiming& timing, const std::vector<const model::Kn5File*>& models);
+void initTimeLines(TrackTiming& timing, const AISpline& bestLapSpline, const std::vector<const model::Kn5File*>& models);
 
 class TrackSurfaces {
 public:

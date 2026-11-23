@@ -3,8 +3,8 @@
 // AISpline (acs.pdb 0xe0; docs/functions/ksPhysicsAC.md, "AISpline"): a
 // track's AI line (data/*.ai) — the spline and a payload per point — and
 // the payload at a normalised position. Ported: loadFast (version < 7 and
-// version 7 up to the grid), payloadAtPosition. Not ported: calculateRadius,
-// initStraights, the grid, the sides, saving.
+// version 7 with its grid), payloadAtPosition. Not ported: calculateRadius,
+// initStraights, buildGrid, the sides, saving.
 
 #include "core/math.h"
 #include "core/spline.h"
@@ -52,6 +52,7 @@ public:
     core::InterpolatingSpline spline;         // 0x50
     std::vector<AISplinePayload> payloads;    // 0xc0
     float straightFactor = 0.0f;              // 0xd8: not used yet
+    std::size_t bytesRead = 0;                // ours: where loadFast's reader stopped (ai_spline_info)
 };
 
 } // namespace oac::physics

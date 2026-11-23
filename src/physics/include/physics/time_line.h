@@ -6,6 +6,7 @@
 // through Track::addTimeLine (docs/functions/ksPhysicsAC.md, "Lap timing").
 
 #include "core/math.h"
+#include "physics/ai_spline.h"
 
 #include <vector>
 
@@ -36,14 +37,16 @@ public:
 struct TrackTiming {
     // Track::addTimeLine(p0, p1, type) (0x140278040): a TimeLine with id =
     // the count so far, appended; ABStart and ABFinish set isOpen; any
-    // other type also records the line's midpoint on the best-lap spline in
-    // sectorsNormalizedPositions — not ported (InterpolatingSpline::
-    // worldToSpline, 0x1401f3bf0, read in docs/functions/kml.md).
-    void addTimeLine(const core::vec3f& p0, const core::vec3f& p1, TimeLineType type);
+    // other type also records the line's midpoint ((p1 + p0) · 0.5f per
+    // axis) on the best-lap spline (worldToSpline(mid, −1)) in
+    // sectorsNormalizedPositions.
+    void addTimeLine(const core::vec3f& p0, const core::vec3f& p1, TimeLineType type, const AISpline& bestLapSpline);
+    // Track::getSector(npos) (0x140278220).
+    int getSector(float npos) const;
 
     std::vector<TimeLine> timeLines;               // Track +0x28
     bool isOpen = false;                           // Track +0x88
-    std::vector<float> sectorsNormalizedPositions; // Track +0x130: not filled yet (above)
+    std::vector<float> sectorsNormalizedPositions; // Track +0x130
 };
 
 } // namespace oac::physics

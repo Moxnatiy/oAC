@@ -51,13 +51,30 @@ TimeLineCheck TimeLine::check(const core::vec3f& p) const {
 }
 
 // Track::addTimeLine (0x140278040).
-void TrackTiming::addTimeLine(const core::vec3f& p0, const core::vec3f& p1, TimeLineType type) {
+void TrackTiming::addTimeLine(const core::vec3f& p0, const core::vec3f& p1, TimeLineType type,
+                              const AISpline& bestLapSpline) {
     timeLines.emplace_back(p0, p1, static_cast<int>(timeLines.size()), type);
     // `type − ABStart < 2` (unsigned): ABStart and ABFinish.
-    if (type == TimeLineType::ABStart || type == TimeLineType::ABFinish) isOpen = true;
-    // Otherwise: the midpoint ((p1 + p0) · 0.5f per axis) on the best-lap
-    // spline (AISplineRecorder::getBestLapSpline → worldToSpline(mid, −1))
-    // appended to sectorsNormalizedPositions — not ported (time_line.h).
+    if (type == TimeLineType::ABStart || type == TimeLineType::ABFinish) {
+        isOpen = true;
+        return;
+    }
+    // (p1 + p0) · 0.5f (0x1414196ec) per axis (0x1402780d5..0x140278115).
+    const core::vec3f mid{(p1.x + p0.x) * 0.5f, (p1.y + p0.y) * 0.5f, (p1.z + p0.z) * 0.5f};
+    sectorsNormalizedPositions.push_back(bestLapSpline.spline.worldToSpline(mid, -1));
+}
+
+// Track::getSector (0x140278220): with more than one position, the first k
+// ≥ 1 with s[k−1] < npos < s[k] gives k − 1; otherwise the last index.
+int TrackTiming::getSector(float npos) const {
+    const auto n = sectorsNormalizedPositions.size();
+    if (n > 1) {
+        for (std::size_t k = 1; k < n; ++k) {
+            const float lo = sectorsNormalizedPositions[k - 1];
+            if (lo <= npos && npos != lo && npos < sectorsNormalizedPositions[k]) return static_cast<int>(k) - 1;
+        }
+    }
+    return static_cast<int>(n) - 1;
 }
 
 } // namespace oac::physics

@@ -94,10 +94,13 @@ Not read: the other interpolation modes, the grid (`buildGrid`, `loadGrid`,
 `getSplineDirection`, `closestPointIndex*`, `loadFromCSV`, `reverse`,
 `applyMatrix`, `CubicSpline`.
 
-### `InterpolatingSpline::worldToSpline(p, index)` (0x1401f3bf0) — read 2026-11-23, not ported
+### `InterpolatingSpline::worldToSpline(p, index)` (0x1401f3bf0) — ported 2026-11-23
 
-Decompilation `ghidra_projects/decomp/w2s.c`, disassembly `w2s.asm` (the
-grouping is to be taken from there when ported). index −1: 0 for an empty
+Decompilation `ghidra_projects/decomp/w2s.c`, disassembly `w2s.asm`,
+`locator.asm`. Every distance `(dy² + dx²) + dz²` of world − p, its root
+only when it compares unequal to 0 (UCOMISS + JZ: a NaN gives 0). The
+candidates' comparison is COMISS d1, d2; JNC: a NaN takes the first
+candidate (the a side's u + step, the b side's u − step). index −1: 0 for an empty
 spline, else `closestPointIndexGrid(p)` when a grid exists, else
 `Spline::closestPointIndex(p)`. The normalised positions of the points
 `wrapIndex(index − 1)`, `index`, `index + 1` (each the point's +0xc
@@ -110,5 +113,44 @@ two candidates `(u ∓ step)·span + m` (wrapped into [0, 1] by ±1 on a closed
 spline — `1.0f`, `−1.0f` — or `boundInsideSpline` on an open one), each to
 world and measured against p, u moves to the nearer one, step · 0.5f. The
 result `span·u + m`, wrapped the same way. Used by `Track::addTimeLine`
-(the sector positions) and, by its name, the spline locator — the next
-pass, with `SplineLocator` and the page's `normalizedCarPosition`.
+(the sector positions) and `SplineLocator` (ksPhysicsAC.md).
+
+### The nearest point, the grid, the signed distance — ported 2026-11-23
+
+* **`Spline::closestPointIndex(p, dist)`** (0x1401ed900): no points or p
+  not finite (`vec3f::isFinite` 0x1400663f0: `_fdtest` < 1 on x, y, z) → 0;
+  else from best = 9999999 (0x1404e7b68) every point's `(dy² + dx²) + dz²`
+  of p − point, taken when `!(d ≥ best)` (COMISS; JNC — a NaN is taken);
+  `*dist = √best` when asked. **`closestPointIndexWithBounds`**
+  (0x1401eda10, lambda 8901ba00 at 0x1401ec5e0): the same over the points
+  whose index lies in any `[minIndex, maxIndex]`, the sum `(dx² + dy²) +
+  dz²`.
+* **`InterpolatingSpline::closestPointIndex`** (0x1401f0d80): no points →
+  0; a grid → `closestPointIndexGrid`, else Spline's (a tail jump).
+  **`closestPointIndexGrid`** (0x1401f0da0): `inv = 1.0f /
+  samplingDensity`; `x = (u32)(int64)((p.x − min.x)·inv)`, outside the
+  column count → Spline's search; `z` the same with min.z against the
+  column's cell count; the cell's indices, each clamped to count − 1,
+  searched as above; an empty cell → 0.
+* **`loadGrid(stream)`** (0x1401f31a0): an int; < 1 → `buildGrid`; else
+  "LOADING GRID DATA", a GridData (max (FLT_MIN, 0, FLT_MIN), min (FLT_MAX,
+  0, FLT_MAX), density 10, 10 neighbours) overwritten by maxExtreme (12),
+  minExtreme (12), neighborsConsideredNumber (4), samplingDensity (4); an
+  int column count; per column an int cell count; per cell an int count
+  and that many u32. magione's fast lane: 100 columns, 152 000 indices.
+* **`buildGrid`** (0x1401ef980), read, not ported: the old grid freed,
+  "BUILDING GRID FOR PERFORMANCE", the extent of the points' x and z
+  (strict comparisons) widened by 350 (0x43af0000) on each side, cells of
+  `samplingDensity` m, each cell's centre `((double)i + 0.5)·density + min`
+  (in double, then float) given `Spline::closestPointIndicesFlat(centre,
+  neighborsConsideredNumber)` (not read). In the install only pit lanes and
+  pre-7 files have no grid.
+* **`getSignedDistanceFromSpline(p, t)`** (0x1401f2df0): a =
+  splineToWorld(t); t2 = wrap(0.5f / length + t); d = splineToWorld(t2) −
+  a, normalised by `1.0f / √((dy² + dx²) + dz²)` unless that is 0/NaN; q =
+  p − a, n = q normalised the same way (or q); `cross = (((n.z·d.y −
+  n.y·d.z)·0) + (n.x·d.z − n.z·d.x)) + ((n.y·d.x − n.x·d.y)·0)`; `q² =
+  (qy² + qx²) + qz²`; 0/NaN → 0, else `√q² · cross`.
+* **`Spline::pointAt`** (0x1401ee820): the point's 12 bytes copied (the
+  decompilation's int conversions are a typing artefact), zero out of
+  range.

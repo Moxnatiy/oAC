@@ -24,8 +24,11 @@ bool one(const fs::path& p, bool quiet) {
     if (quiet) saved = std::freopen("/dev/null", "w", stdout); // the loader's own lines
     const bool ok = s.loadFast(p, p.string());
     if (quiet && saved) std::freopen("/dev/tty", "w", stdout);
-    std::fprintf(stderr, "%s: version %d, %u points, %zu payloads, lap %u ms, length %f%s\n", p.string().c_str(), s.version,
-                 s.spline.pointsCount(), s.payloads.size(), s.lapTime, static_cast<double>(s.spline.length()),
+    std::error_code ec;
+    const auto size = static_cast<std::size_t>(fs::file_size(p, ec));
+    std::fprintf(stderr, "%s: version %d, %u points, %zu payloads, lap %u ms, length %f, grid %zu columns, read %zu of %zu bytes%s\n",
+                 p.string().c_str(), s.version, s.spline.pointsCount(), s.payloads.size(), s.lapTime,
+                 static_cast<double>(s.spline.length()), s.spline.grid.size(), s.bytesRead, size,
                  ok ? "" : " (data ended early)");
     return ok;
 }

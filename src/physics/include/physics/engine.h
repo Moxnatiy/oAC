@@ -8,6 +8,7 @@
 #include "core/math.h"
 #include "physics/core.h"
 #include "physics/time_line.h"
+#include "physics/track_ai.h"
 
 #include <cstdint>
 #include <functional>
@@ -70,6 +71,10 @@ public:
     // filled by TrackAvatar::initTimeLines before any car is built (Car::Car
     // hands them to TimeTransponder::init).
     TrackTiming trackTiming;
+    // PhysicsEngine::track's best-lap spline and starting bounds
+    // (physics/track_ai.h), loaded before the time lines (Track::initAISpline
+    // in TrackAvatar::initPhysics, before initTimeLines).
+    TrackAI trackAI;
     std::function<void(float)> windStep;   // an instrument: called right after stepWind
 
     // The fields PhysicsEngine::PhysicsEngine (0x140262430) sets, in its

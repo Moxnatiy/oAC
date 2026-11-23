@@ -153,6 +153,26 @@ its ms (with the race start and `stepCounter % 3`), the splits, validity.
 What stays open: the race start inside our own session (RaceManager::
 startRace's rand, the Drive), the page's lap fields through RaceTimingServices.
 
+## The spline locator (2026-11-23): equal step for step
+
+`ac_transponder_probe` also prints car 0's `SplineLocator` once per step it
+sees (`loc <step> <currentIndex> <normalizedPos bits> <offset bits>
+<isOutsideLimits>`); `rest_probe --locator-log` writes ours after every
+step; `tools/ac_transponder_probe/loc_cmp.py` compares them (a sample is ours
+after its step or after the step before — the probe reads inside the step
+its counter names — or torn: each field from one of the two).
+
+* The probe's busy loop cost the loggers packets (lap_case7, 8: 36–37 lost
+  by both; bit-exact windows of only ~5000 steps in the pits). With a 1 ms
+  sleep per loop (lap_case9) 12 were lost and it still saw 60377 steps.
+* **lap_case9** (respawn packet 13254, race start injected), over the
+  bit-exact window — steps 13556..29124, the pits, the pit exit, the first
+  finish crossing (step 19563, 41823 ms in both) and the track at 56 km/h:
+  **14193 samples, 0 differ** — 13022 equal to ours after the step, 1041 to
+  ours after the step before, 130 torn; 331 distinct spline indices,
+  isOutsideLimits both 0 and 1. lap_case7 and 8 (the pits only): 3941 and
+  3854 samples, 0 differ.
+
 ## Fourth pass (2026-10-31): a lap of magione driven by a bot
 
 **The case.** `tools/ac_drive` (`ac_drive.exe <fast_lane.ai> <s> --pit

@@ -30,6 +30,7 @@
 #include "physics/engine.h"
 #include "physics/lap_invalidator.h"
 #include "physics/time_transponder.h"
+#include "physics/spline_locator.h"
 #include "physics/setup.h"
 #include "physics/setup_screen.h"
 #include "physics/speed_limiter.h"
@@ -135,6 +136,15 @@ public:
     StabilityControl& stabilityControl() { return stabilityControl_; }
     const LapInvalidator& lapInvalidator() const { return lapInvalidator_; } // Car::lapInvalidator (+0x3a18)
     TimeTransponder& transponder() { return transponder_; }                  // Car::transponder (+0x1f8)
+    const SplineLocator& splineLocator() const { return splineLocator_; }    // Car::splineLocator (+0x3e38)
+    const SplineLocatorData& splineLocatorData() const { return splineLocatorData_; } // +0x3ad0
+    float carHalfWidth() const { return carHalfWidth_; }
+    // Car::postStep(dt) (0x140275430): run by Car::Car's handler on the
+    // engine's evOnStepCompleted (lambda e472007d, 0x14026ef00: `XORPS
+    // XMM1,XMM1; JMP postStep` — dt is 0.0f): the car's evOnStepComplete
+    // handlers and SlipStream::setPosition (not ported), then
+    // splineLocatorData from the locator — sideVelocity divides by that 0.
+    void postStep(float dt);
     const TimeTransponder& transponder() const { return transponder_; }
     AeroMap& aeroMap() { return aero_; } // Car::aeroMap (+0xab8)
     float ballastKG() const { return ballastKG_; }
@@ -234,6 +244,13 @@ private:
     StabilityControl stabilityControl_; // Car::stabilityControl (+0x34f0)
     LapInvalidator lapInvalidator_;     // Car::lapInvalidator (+0x3a18)
     TimeTransponder transponder_;       // Car::transponder (+0x1f8)
+    SplineLocator splineLocator_;       // Car::splineLocator (+0x3e38)
+    SplineLocatorData splineLocatorData_; // Car::splineLocatorData (+0x3ad0)
+    // Car::carHalfWidth: 1.0 from Car::Car's field writes, then at its end
+    // max(RaceEngineer::getFrontTrack, getRearTrack) · 0.5f (0x3f000000) +
+    // 0.3f (0x3e99999a); each track |suspension's getBasePosition().x ·
+    // 2.0f| (0x14027c010 front: suspension 0; 0x14027c9e0 rear: 2).
+    float carHalfWidth_ = 1.0f;
     SpeedLimiter speedLimiter_;        // Car::speedLimiter (+0xaa8)
     bool penaltyWarned_ = false;        // ours: the not-ported warning printed once
     // [CONTROLS] STEER_LOCK, STEER_RATIO (Car::initCarData; Car 0x174,

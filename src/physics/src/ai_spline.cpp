@@ -161,11 +161,47 @@ bool AISpline::loadFast(std::span<const std::uint8_t> data, const std::string& d
             payloads.push_back(pl);
             prev = p;
         }
-        // InterpolatingSpline::loadGrid: not ported (the rest of the file).
+        // InterpolatingSpline::loadGrid (0x1401f31a0): an int; below 1 →
+        // buildGrid (0x1401ef980: "BUILDING GRID FOR PERFORMANCE", the grid
+        // made from the points — read, not ported: no fast lane of the
+        // install lacks a grid, only pit lanes and old versions); else
+        // "LOADING GRID DATA", a GridData with the ctor's values, then
+        // maxExtreme, minExtreme (12 bytes each), neighborsConsideredNumber,
+        // samplingDensity; an int x count, per x an int z count, per cell an
+        // int count and that many u32 point indices.
+        const std::int32_t gridFlag = r.get<std::int32_t>();
+        if (gridFlag < 1) {
+            std::printf("BUILDING GRID FOR PERFORMANCE\n");
+            std::printf("WARNING: InterpolatingSpline::buildGrid is not ported; no grid\n");
+        } else {
+            std::printf("LOADING GRID DATA\n");
+            core::GridData g;
+            g.maxExtreme.x = r.get<float>();
+            g.maxExtreme.y = r.get<float>();
+            g.maxExtreme.z = r.get<float>();
+            g.minExtreme.x = r.get<float>();
+            g.minExtreme.y = r.get<float>();
+            g.minExtreme.z = r.get<float>();
+            g.neighborsConsideredNumber = r.get<std::uint32_t>();
+            g.samplingDensity = r.get<float>();
+            spline.gridData = g;
+            const std::int32_t nx = r.get<std::int32_t>();
+            for (std::int32_t x = 0; x < nx && r.ok; ++x) {
+                auto& column = spline.grid.emplace_back();
+                const std::int32_t nz = r.get<std::int32_t>();
+                for (std::int32_t z = 0; z < nz && r.ok; ++z) {
+                    auto& cell = column.emplace_back();
+                    const std::int32_t k = r.get<std::int32_t>();
+                    if (k > 0) cell.resize(static_cast<std::size_t>(k));
+                    for (std::int32_t i = 0; i < k && r.ok; ++i) cell[static_cast<std::size_t>(i)] = r.get<std::uint32_t>();
+                }
+            }
+        }
     }
     if (payloads.size() > 1)
         payloads[0].forwardVector = normalize(sub(spline.pointAt(0), spline.pointAt(spline.pointsCount() - 1)));
     spline.computeSplineLength();
+    bytesRead = r.at;
     return r.ok;
 }
 

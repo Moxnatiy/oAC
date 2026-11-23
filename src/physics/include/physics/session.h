@@ -42,6 +42,13 @@ struct TrackPhysics {
 std::unique_ptr<TrackPhysics> loadTrackPhysics(PhysicsCore& core, const std::filesystem::path& root, const std::string& track,
                                                std::string* error);
 
+// Track::initAISpline (0x1402782a0) as far as the physics reads it:
+// AISplineRecorder::load's best-lap spline (`<trackDir>/ai/fast_lane.ai`,
+// "LOOKING FOR: %S", "LOADING SPLINE: %S"; a version below 7 is saved back
+// as 7 by the original — not done here) into engine.trackAI, then
+// initStartingBounds over `<trackDir>/data/starting_bounds.ini`.
+void initTrackAI(PhysicsEngine& engine, const std::filesystem::path& trackDir);
+
 // The car's files: data.acd (or data/) read with the engine's readers.
 struct CarFilesOwned {
     explicit CarFilesOwned(vfs::CarData d) : data(std::move(d)) {}

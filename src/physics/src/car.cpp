@@ -123,16 +123,28 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     setupManager_ = std::make_unique<SetupManager>();
     AntirollBar* arbs[2] = {&antirollBars_[0], &antirollBars_[1]};
     setupManager_->initItems(s, t, brakeSystem_.get(), arbs, &aero_.wings, drivetrain_.get());
-    // Telemetry, SplineLocator: not ported. StabilityControl::init (0x1402bfa30).
+    // Telemetry: not ported. SplineLocator::init (the call at 0x14026d33a)
+    // on the track's best-lap spline, then StabilityControl::init (0x1402bfa30).
+    splineLocator_.init(&engine_.trackAI.bestLapSpline);
     stabilityControl_.init();
     // DriftModeComponent, PerformanceMeter, LapInvalidator, PenaltyManager
     // inits (not ported), damageZoneLevel cleared, then TimeTransponder::init
     // (the call at 0x14026d3a8) on the track's timing lines.
     transponder_.init(engine_.trackTiming);
+    // The handler on the engine's evOnStepCompleted (Car::Car's
+    // Event<double>::addHandler after the evOnNewSessionPhysics one): Car::
+    // postStep with dt 0.0f (lambda e472007d, 0x14026ef00).
+    engine_.onStepCompleted.push_back([this](double) { postStep(0.0f); });
     // The end of Car::Car (0x14026d687..0x14026d717): powerClassIndex =
     // getMaxPowerW · (1.0f / getTotalMass(true)), printed with the power in
     // HP (· 0.00134102f, 0x1404f7864) and the mass. carHalfWidth (max of
-    // RaceEngineer's front and rear track · 0.5f + 0.3f) is not ported.
+    // RaceEngineer's front and rear track · 0.5f + 0.3f, below).
+    {
+        const float front = std::fabs(suspensions_[0]->getBasePosition().x * 2.0f); // 0x1404a6864
+        const float rear = std::fabs(suspensions_[2]->getBasePosition().x * 2.0f);
+        const float track = front <= rear ? rear : front;
+        carHalfWidth_ = track * 0.5f + 0.300000012f; // 0x3e99999a
+    }
     const float inv = 1.0f / getTotalMass(true);
     powerClassIndex_ = drivetrain_->acEngine.getMaxPowerW() * inv;
     std::printf("POWER CLASS INDEX: %f (%s) PW:%f (%f HP) W:%f\n", static_cast<double>(powerClassIndex_), files.unixName.c_str(),
@@ -267,7 +279,25 @@ void Car::forcePosition(const core::vec3f& p, bool invalidateLap) {
     body_->stop();
     fuelTankBody_->stop();
     framesToSleep_ = 50;
-    // SplineLocator::reset: not ported.
+    splineLocator_.reset(); // the call at 0x14027000c
+}
+
+void Car::postStep(float dt) {
+    // evOnStepComplete handlers, SlipStream::setPosition: not ported.
+    const core::vec3f pos = body_->getPosition();
+    splineLocatorData_.isOutsideTrackLimits = splineLocator_.isOutsideLimits;
+    splineLocatorData_.lateralOffset = -splineLocator_.offset;
+    splineLocatorData_.npos = splineLocator_.normalizedPos;
+    splineLocatorData_.currentIndex = static_cast<std::uint32_t>(splineLocator_.currentIndex);
+    splineLocatorData_.splineLength = splineLocator_.currentSpline->spline.length();
+    float sides[2];
+    splineLocator_.getSides(sides, splineLocatorData_.npos, pos);
+    splineLocatorData_.sideVelocity = (sides[0] - splineLocatorData_.sides[0]) / dt;
+    splineLocatorData_.sides[0] = sides[0];
+    splineLocatorData_.sides[1] = sides[1];
+    const AISplinePayload pl = engine_.trackAI.bestLapSpline.payloadAtPosition(splineLocator_.normalizedPos);
+    splineLocatorData_.sidesFromIL[0] = pl.sides[0];
+    splineLocatorData_.sidesFromIL[1] = pl.sides[1];
 }
 
 void Car::stepPreCacheValues(float) {
@@ -529,6 +559,8 @@ void Car::step(float dt) {
             penaltyWarned_ = true;
         }
     }
+    // SplineLocator::step (the call at 0x140276737), every car.
+    splineLocator_.step(body_->getPosition(), engine_.trackAI.startingBounds, carHalfWidth_);
     {
         StabilityControlInputs in;
         in.mass = body_->getMass();

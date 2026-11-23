@@ -77,6 +77,173 @@ int Spline::wrapIndex(int i) const {
     return i;
 }
 
+namespace {
+
+// vec3f::isFinite (0x1400663f0): _fdtest(c) < 1 for x, y, z — neither an
+// infinity nor a NaN.
+bool isFinite(const vec3f& p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); }
+
+constexpr float kFarSq = 9999999.0f; // 0x1404e7b68, the search's first best
+
+} // namespace
+
+std::uint32_t Spline::closestPointIndex(const vec3f& p, float* dist) const {
+    if (points.empty() || !isFinite(p)) return 0;
+    float best = kFarSq;
+    std::uint32_t found = 0;
+    for (std::uint32_t i = 0; i < points.size(); ++i) {
+        const vec3f& q = points[i].point;
+        const float dy = p.y - q.y, dx = p.x - q.x, dz = p.z - q.z;
+        const float d = (dy * dy + dx * dx) + dz * dz;
+        if (!(d >= best)) { // COMISS d, best; JNC (0x1401ed9b3): a NaN is taken
+            best = d;
+            found = i;
+        }
+    }
+    if (dist) *dist = std::sqrt(best);
+    return found;
+}
+
+std::uint32_t Spline::closestPointIndexWithBounds(const vec3f& p, const std::vector<SplineIndexBound>& bounds,
+                                                  float* dist) const {
+    if (points.empty() || !isFinite(p)) return 0;
+    float best = kFarSq;
+    std::uint32_t found = 0;
+    for (std::uint32_t c = 0; c < points.size(); ++c) {
+        bool in = false;
+        for (const SplineIndexBound& b : bounds)
+            if (b.minIndex <= c && c <= b.maxIndex) in = true;
+        if (in) {
+            const vec3f& q = points[c].point;
+            const float dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z;
+            const float d = (dx * dx + dy * dy) + dz * dz; // the lambda's order (0x1401ec5e0)
+            if (!(d >= best)) { // JNC at 0x1401ec674
+                best = d;
+                found = c;
+            }
+        }
+    }
+    if (dist) *dist = std::sqrt(best);
+    return found;
+}
+
+std::uint32_t InterpolatingSpline::closestPointIndex(const vec3f& p, float* dist) const {
+    if (points.empty()) return 0;
+    if (gridData) return closestPointIndexGrid(p, dist);
+    return Spline::closestPointIndex(p, dist);
+}
+
+std::uint32_t InterpolatingSpline::closestPointIndexGrid(const vec3f& p, float* dist) const {
+    const GridData& g = *gridData;
+    const float inv = 1.0f / g.samplingDensity; // 1.0f at 0x1414196f0
+    // CVTTSS2SI to 64 bits, the low 32 bits taken as unsigned: a cell left
+    // of the grid wraps to a huge index and falls outside.
+    const auto ix = static_cast<std::uint32_t>(static_cast<std::int64_t>((p.x - g.minExtreme.x) * inv));
+    if (ix >= grid.size()) return Spline::closestPointIndex(p, dist);
+    const auto iz = static_cast<std::uint32_t>(static_cast<std::int64_t>((p.z - g.minExtreme.z) * inv));
+    if (iz >= grid[ix].size()) return Spline::closestPointIndex(p, dist);
+    const auto& cell = grid[ix][iz];
+    float best = kFarSq;
+    std::uint32_t found = 0;
+    const auto top = static_cast<std::uint32_t>(points.size()) - 1;
+    for (const std::uint32_t raw : cell) {
+        const std::uint32_t i = raw > top ? top : raw;
+        const vec3f& q = points[i].point;
+        const float dy = p.y - q.y, dx = p.x - q.x, dz = p.z - q.z;
+        const float d = (dy * dy + dx * dx) + dz * dz;
+        if (!(d >= best)) { // JNC at 0x1401f0f32
+            best = d;
+            found = i;
+        }
+    }
+    if (dist) *dist = std::sqrt(best);
+    return found;
+}
+
+float InterpolatingSpline::wrapPosition(float t) const {
+    if (!isClosed()) return boundInsideSpline(t);
+    if (!(t >= 0.0f)) t = t + 1.0f;
+    if (t > 1.0f) t = t + -1.0f; // 0x1404abb9c
+    return t;
+}
+
+// worldToSpline (0x1401f3bf0), the grouping from its disassembly.
+float InterpolatingSpline::worldToSpline(const vec3f& p, int index) const {
+    if (index == -1) {
+        if (points.empty()) index = 0;
+        else if (gridData) index = static_cast<int>(closestPointIndexGrid(p, nullptr));
+        else index = static_cast<int>(Spline::closestPointIndex(p, nullptr));
+    }
+    const float a = getNormalizedPosition(static_cast<std::uint32_t>(wrapIndex(index - 1)));
+    const float m = getNormalizedPosition(static_cast<std::uint32_t>(wrapIndex(index)));
+    const float b = getNormalizedPosition(static_cast<std::uint32_t>(wrapIndex(index + 1)));
+    auto distTo = [&](float t) {
+        const vec3f w = splineToWorld(t);
+        const float dy = w.y - p.y, dx = w.x - p.x, dz = w.z - p.z;
+        return distOrZero((dy * dy + dx * dx) + dz * dz);
+    };
+    const float da = distTo(a);
+    const float db = distTo(b);
+    float u = 0.5f;     // 0x1414196ec
+    float step = 0.25f; // 0x1404ada50
+    float span;
+    if (!(da < db)) {
+        // COMISS da, db; JNC (da ≥ db, or unordered): towards b.
+        span = b - m;
+        if (!(span >= 0.0f)) span = span + 1.0f;
+        for (int k = 0; k < 10; ++k) {
+            const float lo = u - step;
+            const float d1 = distTo(wrapPosition(lo * span + m));
+            const float d2 = distTo(wrapPosition((step + u) * span + m));
+            u = step + u;
+            if (!(d1 >= d2)) u = lo; // COMISS d1, d2; JNC: a NaN takes lo (0x1401f4120)
+            step = step * 0.5f;
+        }
+    } else {
+        // Towards a: span = a − m, mirrored to −(1 − span) when positive.
+        span = a - m;
+        if (span > 0.0f) span = -(1.0f - span);
+        for (int k = 0; k < 10; ++k) {
+            const float hi = step + u;
+            const float d1 = distTo(wrapPosition(hi * span + m));
+            const float d2 = distTo(wrapPosition((u - step) * span + m));
+            u = u - step;
+            if (!(d1 >= d2)) u = hi; // COMISS d1, d2; JNC keeps u − step; a NaN takes hi
+            step = step * 0.5f;
+        }
+    }
+    return wrapPosition(span * u + m);
+}
+
+// getSignedDistanceFromSpline (0x1401f2df0), the grouping from its disassembly.
+float InterpolatingSpline::getSignedDistanceFromSpline(const vec3f& p, float t) const {
+    const vec3f a = splineToWorld(t);
+    const float t2 = wrapPosition(0.5f / length() + t);
+    const vec3f b = splineToWorld(t2);
+    float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const float dl = std::sqrt((dy * dy + dx * dx) + dz * dz);
+    if (dl < 0.0f || dl > 0.0f) { // UCOMISS + JZ: 0 and NaN skip
+        const float inv = 1.0f / dl;
+        dx = dx * inv;
+        dy = dy * inv;
+        dz = dz * inv;
+    }
+    const float qx = p.x - a.x, qy = p.y - a.y, qz = p.z - a.z;
+    const float ql = std::sqrt((qy * qy + qx * qx) + qz * qz);
+    float nx = qx, ny = qy, nz = qz;
+    if (ql < 0.0f || ql > 0.0f) {
+        const float inv = 1.0f / ql;
+        nx = qx * inv;
+        ny = qy * inv;
+        nz = qz * inv;
+    }
+    // The cross product's y with the x and z terms kept times 0.
+    const float cross = (((nz * dy - ny * dz) * 0.0f) + (nx * dz - nz * dx)) + ((ny * dx - nx * dy) * 0.0f);
+    const float q2 = (qy * qy + qx * qx) + qz * qz;
+    if (!(q2 < 0.0f || q2 > 0.0f)) return 0.0f;
+    return std::sqrt(q2) * cross;
+}
+
 float InterpolatingSpline::getNormalizedPosition(std::uint32_t i) const {
     if (points.empty()) return 0.0f;
     const float len = length();

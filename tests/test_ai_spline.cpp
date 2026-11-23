@@ -78,9 +78,33 @@ int main() {
         put(v7, 0.0f);                     // skipped
         put(v7, 0.0f);                     // grade
     }
+    // loadGrid (0x1401f31a0): flag 1, max (110, 0, 10), min (−10, 0, −10),
+    // 10 neighbours, 10 m cells; 2 columns of 1 cell: {0} and {1, 7}.
+    put(v7, std::int32_t{1});
+    for (float f : {110.0f, 0.0f, 10.0f, -10.0f, 0.0f, -10.0f}) put(v7, f);
+    put(v7, std::uint32_t{10});
+    put(v7, 10.0f);
+    put(v7, std::int32_t{2});
+    put(v7, std::int32_t{1});
+    put(v7, std::int32_t{1});
+    put(v7, std::uint32_t{0});
+    put(v7, std::int32_t{1});
+    put(v7, std::int32_t{2});
+    put(v7, std::uint32_t{1});
+    put(v7, std::uint32_t{7});
     physics::AISpline b;
     CHECK(b.loadFast(v7, "v7.ai"));
     CHECK(b.spline.pointsCount() == 2 && b.payloads.size() == 2 && !b.spline.isClosed());
+    CHECK(b.spline.gridData && b.spline.gridData->minExtreme.x == -10.0f && b.spline.gridData->samplingDensity == 10.0f);
+    CHECK(b.spline.grid.size() == 2 && b.spline.grid[1][0].size() == 2 && b.spline.grid[1][0][1] == 7);
+    CHECK(b.bytesRead == v7.size());
+    // The grid: (5, 0, 0) is cell (1, 1) — outside column 1's single cell →
+    // the full search → point 0; (12, 0, 0) is cell (2, 1) → outside → full
+    // search; (−5, 0, −5) is cell (0, 0) → {0}; (5, 0, −5) is cell (1, 0) →
+    // {1, 7 clamped to 1} → point 1.
+    CHECK(b.spline.closestPointIndex({-5.0f, 0.0f, -5.0f}, nullptr) == 0);
+    CHECK(b.spline.closestPointIndex({5.0f, 0.0f, -5.0f}, nullptr) == 1);
+    CHECK(b.spline.closestPointIndex({5.0f, 0.0f, 0.0f}, nullptr) == 0);
     // payloadAtPosition at 0: payload 0 exactly; the forward vectors
     // normalised (payload 1: (100, 0, 0) − (0, 0, 0)).
     const physics::AISplinePayload p0 = b.payloadAtPosition(0.0f);

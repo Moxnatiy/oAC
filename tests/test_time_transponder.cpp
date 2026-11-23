@@ -26,8 +26,10 @@ int main() {
     // Finish at z = 0 (line 0), a split at x = 100 (line 1); both crossed
     // by moving along +x.
     TrackTiming track;
-    track.addTimeLine({0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 5.0f}, TimeLineType::Default);
-    track.addTimeLine({100.0f, 0.0f, -5.0f}, {100.0f, 0.0f, 5.0f}, TimeLineType::Default);
+    const AISpline noSpline; // no points: each sector position 0
+    track.addTimeLine({0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 5.0f}, TimeLineType::Default, noSpline);
+    track.addTimeLine({100.0f, 0.0f, -5.0f}, {100.0f, 0.0f, 5.0f}, TimeLineType::Default, noSpline);
+    CHECK(track.sectorsNormalizedPositions.size() == 2);
     CHECK(track.timeLines.size() == 2 && track.timeLines[1].id == 1 && !track.isOpen);
 
     TimeTransponder tt;

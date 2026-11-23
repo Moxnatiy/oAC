@@ -28,6 +28,8 @@
 //                               then each line's isValid/lastResponse/lastTime
 //                               — whenever any of them except t changes, or t
 //                               goes back.
+//   loc <step> <currentIndex> <normalizedPos bits> <offset bits> <isOutsideLimits>
+//                               Car::splineLocator, once per step seen
 
 #include <windows.h>
 #include <tlhelp32.h>
@@ -179,9 +181,28 @@ int main(int argc, char** argv) {
     print("start", s0, s1, p0, p1, prev);
     const ULONGLONG endAt = GetTickCount64() + static_cast<ULONGLONG>(seconds * 1000.0);
     ULONGLONG nextClock = 0;
+    std::uint32_t lastLocStep = 0;
     while (GetTickCount64() < endAt) {
         const State s = sample(s0, s1, p0, p1);
         if (!s.sameExceptT(prev) || s.t < prev.t) print("change", s0, s1, p0, p1, s);
+        // Car::splineLocator (+0x3e38): currentIndex +0x10, normalizedPos
+        // +0x20, offset +0x24, isOutsideLimits +0x28 — once per step seen,
+        // from a read bracketed by one step counter (the locator may still
+        // hold the step before's values: SplineLocator::step runs inside
+        // the step the counter already names). Floats as their bits.
+        {
+            const std::uint32_t a = rd<std::uint32_t>(engine + kStepCounter);
+            const std::uintptr_t loc = car + 0x3e38;
+            const auto index = rd<std::int32_t>(loc + 0x10);
+            const auto npos = rd<std::uint32_t>(loc + 0x20);
+            const auto offset = rd<std::uint32_t>(loc + 0x24);
+            const auto outside = rd<std::uint8_t>(loc + 0x28);
+            const std::uint32_t b = rd<std::uint32_t>(engine + kStepCounter);
+            if (a == b && a != lastLocStep) {
+                std::printf("loc %u %d %08x %08x %u\n", a, index, npos, offset, outside);
+                lastLocStep = a;
+            }
+        }
         if (GetTickCount64() >= nextClock && s0 == s1) {
             // PhysicsEngine::physicsTime (+0x20) and sessionInfo.startTimeMS
             // (+0x170 + 0x8), both double ms; read after the step check, so
@@ -195,6 +216,10 @@ int main(int argc, char** argv) {
             nextClock = GetTickCount64() + 500;
         }
         prev = s;
+        // A busy loop took the bottle's CPU from the loggers (lap_case7, 8:
+        // 36–37 packets lost by both, against 11–17 without the locator
+        // reads); a 1 ms sleep still sees most 3 ms steps.
+        Sleep(1);
     }
     print("end", s0, s1, p0, p1, prev);
     return 0;

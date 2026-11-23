@@ -37,6 +37,18 @@ std::vector<core::mat44f> TrackPhysics::spawnSet(const std::string& name) const 
     return spawnPositionSet(surfaces, modelPointers(), name);
 }
 
+void initTrackAI(PhysicsEngine& engine, const fs::path& trackDir) {
+    const fs::path fast = trackDir / "ai" / "fast_lane.ai";
+    std::printf("LOOKING FOR: %s\n", fast.string().c_str());
+    std::error_code ec;
+    if (fs::is_regular_file(fast, ec)) {
+        std::printf("LOADING SPLINE: %s\n", fast.string().c_str());
+        engine.trackAI.bestLapSpline.loadFast(fast, fast.string());
+    }
+    const auto bounds = config::Ini::load((trackDir / "data" / "starting_bounds.ini").string());
+    initStartingBounds(engine.trackAI, bounds ? &*bounds : nullptr);
+}
+
 std::unique_ptr<TrackPhysics> loadTrackPhysics(PhysicsCore& core, const fs::path& root, const std::string& track,
                                                std::string* error) {
     const fs::path trackDir = root / "content" / "tracks" / track;
