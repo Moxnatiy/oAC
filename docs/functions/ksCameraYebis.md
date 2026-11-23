@@ -453,3 +453,357 @@ only the scene renderer, no YEBIS; the measure is the original started with
 wrapper), `getAutoExposureLimits`, `resetYebisStates`'s callers,
 `KGLYebisParticle*` (heat shimmer particles), and the fields behind
 `_padding_` above.
+
+---
+
+# `DriverModel` (`ksCameraYebis.lib`, `DriverModel.obj`)
+
+Reversed 2026-11-23 for the driver, the steering-wheel animation and the
+cockpit camera's head. The data side is docs/research/07-driver-model.md. The
+class is `GameObject`-based and owns the driver mesh of one `CarAvatar`;
+`CarAvatar::update` (0x1400db830) calls `update` once per frame, and
+`CarAvatar` builds it with `isHR` = whether this is the cockpit (`COCKPIT_HR`)
+variant.
+
+## The class (acs.pdb, size 0x180 = 384)
+
+`tools/pdb_type.py "Game Files/acs.pdb" DriverModel`:
+
+| offset | size | type | name |
+|---|---|---|---|
+| 0x0 | 0x58 | `GameObject` | *(base)* |
+| 0x58 | 8 | `Node *` | `driver_root` — the driver's kn5 root, from `KN5IO::load` |
+| 0x60 | 1 | `bool` | `lockAnimation` |
+| 0x64 | 0x14 | `HeadMovement` | `headMovement` |
+| 0x78 | 2 | `unsigned short` | `driverIniVersion` (default 1, `[HEADER] VERSION`) |
+| 0x7a | 1 | `bool` | `isHR` (the ctor's 3rd argument) |
+| 0x7b | 1 | `bool` | `animationEnabled` (default true) |
+| 0x7c | 1 | `bool` | `paddleShifts` (default false) |
+| 0x7d | 1 | `bool` | `shiftHandsInverted` |
+| 0x7e | 1 | `bool` | `debugHideHeadMode` (default false) |
+| 0x80 | 4 | `PaddleShiftStatus` | `paddleShiftStatus` |
+| 0x84 | 4 | `ShiftAnimationStatus` | `shiftAnimationStatus` |
+| 0x88 | 8 | `AnimationPlayer *` | `steerPlayer` — `animations/steer.ksanim` |
+| 0x90 | 8 | `AnimationPlayer *` | `shiftPlayer` |
+| 0x98 | 8 | `AnimationPlayer *` | `shiftDownPlayer` |
+| 0xa0 | 0x18 | `AnimationBlender` | `shiftBlender` |
+| 0xb8 | 1 | `bool` | `forceHidden` (default false) |
+| 0xc0 | 8 | `CarAvatar *` | `car` |
+| 0xc8 | 8 | `Node *` | `neckNode` |
+| 0xd0 | 0x40 | `mat44f` | `nextRestMatrix` (zeroed) |
+| 0x110 | 0xc | `vec3f` | `localAcc` (zeroed) |
+| 0x120 | 0x18 | `std::vector<Renderable *>` | `headHideNodes` |
+| 0x138 | 4 | `float` | `headAnimationTime` |
+| 0x13c | 4 | `float` | `headAnimationMult` (default 5.0) |
+| 0x140 | 4 | `float` | `headMaxRAD` (default 0.65) |
+| 0x144 | 4 | `float` | `animationLock` |
+| 0x148 | 4 | `float` | `shiftBlendTime` |
+| 0x14c | 0x10 | `ShiftAnimationTimings` | `shiftTimings` |
+| 0x15c | 4 | `float` | `oldRpm` |
+| 0x160 | 1 | `bool` | `preLoadShift` |
+| 0x164 | 4 | `int` | `preLoadRPM` |
+| 0x168 | 4 | `int` | `lastGear` |
+| 0x170 | 8 | `double` | `gearChangeTimer` (default 0.3) |
+| 0x178 | 8 | `double` | `gearTimer` |
+
+`HeadMovement` (0x14) and `ShiftAnimationTimings` (0x10) are the two ini
+structs; the ctor's defaults name their fields (below). `Node` is 0xe0 with
+`matrix` +0x8, `nodes` +0x90, `name` +0xb8, `isActive` +0xd8; `Renderable` is
+0x108 with `castShadows` +0xe0 and `isVisible` +0xe1 (acs.pdb) — the two bools
+`update` writes.
+
+## The constructor (0x1400f76d0, ~1775 lines)
+
+Order, with what each part reads. The machine-made inventory (104 claims, each
+kept only because its verbatim line was found: 1 rejected) is
+`ghidra_projects/helper/driver_model_ctor.partial.jsonl`; everything cited here
+was opened in the decompilation.
+
+1. `GameObject(name)` with `"DRIVER_" + car->unixName`.
+2. Defaults (immediates in the ctor, so they hold when a key is absent — and in
+   the install most of these keys **are** absent): `headMovement.maxG = 1.0`,
+   `rollMaxDeg = −12.0`, `pitchMaxDeg = −10.0`, `yawMaxDeg = 20.0`,
+   `filter = 0.15`; `driverIniVersion = 1`; `shiftTimings` `blendTimeMult = 0.5`,
+   `positiveTimeMult = 1.0`, `staticTimeMult = 0.5`, `negativeTimeMult = 1.0`;
+   `gearChangeTimer = 0.3`; `headAnimationMult = 5.0`; `headMaxRAD = 0.65`.
+3. `content/cars/<car>/data/drivetrain.ini` through `CarAvatar::openINI`:
+   `[GEARBOX] CHANGE_DN_TIME` (ms) `× 0.0010000000474974513f` (0x3a83126f)
+   → `gearChangeTimer`.
+4. `Event<OnReplayStatusChanged>::addHandler` on `sim->evOnReplayStatusChanged`
+   with a lambda on `this`.
+5. `KN5IO` is built from the manager in the ctor's 2nd argument; the car's
+   `content/cars/<car>/data/driver3d.ini` is opened (also through
+   `CarAvatar::openINI` — so `data.acd` wins over `data/`, as elsewhere):
+   * `[HEADER] VERSION` when `hasKey` → `driverIniVersion` (4 cars of 178: 2);
+   * `[SHIFT_ANIMATION] INVERT_SHIFTING_HANDS > 0` → `shiftHandsInverted`;
+   * `[HEAD_ANIMATION]` when `hasSection`: `SPEED` → `headAnimationMult`,
+     `MAX_DEGREES` `× 0.01745299994945526f` (0x3c8ef998 — **not** 0.017453292)
+     → `headMaxRAD`. No car of the install has this section, so the defaults are
+     what the original uses.
+6. `content/cars/<car>/driver_base_pos.knh` is tested with `Path::fileExists`;
+   when present the game prints `"USING DEFAULT DRIVER SYSTEM\n"` and:
+   * `[MODEL] NAME` → the mesh `content/driver/<NAME>.kn5` (and
+     `content/driver/<NAME>_B.kn5` on the `isHR` branch, line 444). The
+     `[MODEL] POSITION` key (168 of 179 cars have it) is **not read here** — no
+     `POSITION` string exists in the ctor or anywhere in this dump; its reader
+     is not established;
+   * per-skin texture folders through `DriverModel::loadDriverSkin` (7 calls,
+     0x1400f891e … 0x1400f8edc), each adding `content/texture/driver_<skin>_nm`
+     with `KN5IO::addTextureFolder`;
+   * `Node *root = KN5IO::load(io, path)` → `driver_root`, then
+     `GraphicsManager::compile(driver_root)`;
+   * `loadDriverBasePos(ifstream(knh), driver_root, isHR)` — **the `.knh`
+     reader**, next section;
+   * `content/cars/<car>/animations/steer.ksanim` (hard-coded path; the key
+     `[STEER_ANIMATION] NAME` exists in every car's ini but the ctor never
+     reads it) — the tail is the next section.
+
+`Node` offsets the tail uses (acs.pdb): `nodes` +0x90, `parent` +0xa8,
+`addChild` = vtable +8 (`Node::addChild` 0x14020dd80 pushes into `nodes` and
+sets `parent`, after removing the child from its old parent through vtable
++0x20).
+
+### The tail of the ctor: the animations (lines ~940–1300)
+
+7. **The steering wheel.** `content/cars/<car>/animations/steer.ksanim`, when
+   `Path::fileExists`: `Animation::load` into a new `AnimationPlayer` over
+   `driver_root` with `eAllNodes` (`operator_new(0x28)`; the player is 0x28
+   bytes) → `steerPlayer` (+0x88). Then `INIReader::getFloat` — its mangled name
+   `?getFloat@INIReader@@QEAAMAEBV?$basic_string@_W...@@0@Z` takes **two**
+   `wstring`s, no default argument — `[STEER_ANIMATION] LOCK` → `animationLock`
+   (+0x144). No unit conversion.
+8. **The shift animation, two shapes.** With `shift.ksanim` already built as the
+   path:
+   * `Path::fileExists(shift.ksanim)` **true** → `shiftDownPlayer = nullptr`;
+     the single H-pattern animation is used.
+   * **false** → the path is replaced by
+     `content/cars/<car>/animations/shift_up.ksanim`, and a **pair** is built:
+     `shiftDownPlayer` (+0x98) from `animations/shift_dw.ksanim`, and a new
+     plain `Node` (`operator_new(0xe0)` = `sizeof(Node)`, not a `Renderable`)
+     named `DRIVER:FINGERS_L` (`!shiftHandsInverted`) or `DRIVER:FINGERS_R`
+     (inverted). That node is *inserted between the hand and its children*: its
+     `nodes` = the hand's `nodes` vector, the hand's vector is cleared,
+     `hand->addChild(fingers)` (vtable +8), and every moved child's
+     `parent (+0xa8)` is set to the new node. The hand is
+     `DRIVER:RIG_HAND_L` (`!shiftHandsInverted`) / `DRIVER:RIG_HAND_R`.
+     Then `shiftBlender.addTargetNode(fingers, true)` (0x14021b060),
+     `shiftDownPlayer->activateNodes(fingers)`, and **`paddleShifts = true`**.
+     So `paddleShifts` is decided by the presence of the `shift_up`/`shift_dw`
+     pair, **not** by an ini key: `[PADDLE_SHIFT]` (3 cars) is never read here.
+9. **`shiftPlayer`.** The same path is tested again; when it exists,
+   `Animation::load` → `AnimationPlayer` (`0x28`) → `shiftPlayer` (+0x90), then
+   its target node, by `paddleShifts`:
+   * `!paddleShifts` (H shifter): `findChildByName(DRIVER:RIG_Clave_R)`, or
+     `DRIVER:RIG_Clave_L` when `shiftHandsInverted`; missing →
+     `printf("ERROR: COULDN'T FIND DRIVER:RIG_Clave_R\n")` (its `_L` twin
+     likewise).
+   * `paddleShifts`: the same hand-and-fingers insertion as step 8, on
+     `DRIVER:RIG_HAND_R` → `DRIVER:FINGERS_R` (`!shiftHandsInverted`) or
+     `DRIVER:RIG_HAND_L` → `DRIVER:FINGERS_L`.
+
+   Note the asymmetry: the down-shift pair takes the **L** hand when not
+   inverted, the paddle pair the **R** hand.
+   Then `shiftBlender.addTargetNode(node, true)` and
+   `shiftPlayer->activateNodes(node)`.
+
+### The tail of the ctor: the timing keys (lines ~1300–1420)
+
+10. `[SHIFT_ANIMATION] PRELOAD_RPM` (`getInt`) → `preLoadRPM` (+0x164).
+11. `[SHIFT_ANIMATION]` `BLEND_TIME`, `POSITIVE_TIME`, `STATIC_TIME`,
+    `NEGATIVE_TIME` (`getFloat` each), and each **multiplier is 1000.0f divided
+    by the key** (milliseconds → the reciprocal of seconds; the immediate is
+    `0x447a0000` = 1000.0, loaded once before the first read and kept):
+    `blendTimeMult = 1000 / BLEND_TIME`, `positiveTimeMult = 1000 /
+    POSITIVE_TIME`, `staticTimeMult = 1000 / STATIC_TIME`,
+    `negativeTimeMult = 1000 / NEGATIVE_TIME` — `ShiftAnimationTimings` at
+    +0x14c is `{blendTimeMult, positiveTimeMult, staticTimeMult,
+    negativeTimeMult}` (acs.pdb).
+    Each is then checked with `isfinite`; not finite → the value is replaced
+    (**2.0** for `blendTimeMult`, **1.0** for the other three) and an error
+    printed. An absent key makes `getFloat` return 0, so `1000/0 = inf` takes
+    this path; and the original's own error strings are **swapped** against the
+    fields — a non-finite `negativeTimeMult` prints `"ERROR: SHIFT ANIMATION
+    STATIC_TIME CANNOT BE 0\n"` and a non-finite `staticTimeMult` prints
+    `"ERROR: SHIFT ANIMATION NEGATIVE_TIME CANNOT BE 0\n"` (the checks run
+    blend, positive, negative, static in that order; the strings blend,
+    positive, static, negative).
+12. `DRIVER:RIG_Nek` through `findChildByName(root, name, 1)` → `neckNode`
+    (+0xc8); no error when missing.
+
+### The tail of the ctor: the hides and the head (lines ~1420–1775)
+
+13. **`[HIDE_OBJECT_N]`**, `N` from 0 by a `std::wostringstream`:
+    `"HIDE_OBJECT_" << N`; the loop **ends at the first N whose section does
+    not exist** (`hasSection`), so a gap hides nothing further. Each iteration
+    reads `getString(section, "NAME")`, resolves it with
+    `findChildByName(driver_root, name, 1)`, and on success calls
+    `addNodeHierarchyToHeadHide(node)` — the whole subtree is registered, not
+    the node alone.
+14. **`[HEAD_MOVEMENT]`**, when `hasSection`:
+    `FILTER` → `filterToLerpDeltaK(value, 0.016666668f)` (0x3c888889 = 1/60 as
+    a float; the function at 0x1400663b0 is just `a / b`) →
+    `headMovement.filter`; then `PITCH_MAX_DEG` → `pitchMaxDeg`,
+    `YAW_MAX_DEG` → `yawMaxDeg`, `ROLL_MAX_DEG` → `rollMaxDeg`, `MAX_G` →
+    `maxG`, each a plain `getFloat` with no conversion at the read.
+    When the section is **absent** the same division is applied to the default
+    0.15, so after the ctor `filter` is always "period × 60": 0.15 s → 9.0.
+    There is **no** `NAME` key under this section (the string the earlier notes
+    attributed to it is `[HIDE_OBJECT_N] NAME`).
+15. `if (driverIniVersion < 2)`: `pitchMaxDeg`, `yawMaxDeg`, `rollMaxDeg` each
+    `× 0.66666669f` (0x3f2aaaab = 2/3 as a float) — the version-1 ini's degrees
+    were written for a larger range. Four cars of the install are version 2.
+16. **The console.** `Console::addVarLambda(sim->getConsole(), "hideHead",
+    <lambda>, false, 1.0f)` (0x3f800000; the lambda's body is its own
+    `dtor$…` pair at 0x140468930/0x14046893c, not read yet).
+17. **`[DRIVER] HIDE` of `system/cfg/assetto_corsa.ini`**: when that reader is
+    ready and has the section, `hide = getInt("DRIVER","HIDE") != 0 ||
+    Sim::isVrRoom(sim)`; `Node::setActive(driver_root, !hide)`; then
+    `forceHidden = !Node::getActive(driver_root)` — the state is **read back**,
+    so a `driver_root` that cannot be deactivated still gets `forceHidden`
+    false.
+18. Only for **car 0** (`CarAvatar::getGuid(car) == 0`): `Console::addVar` for
+    `headRoll`, `headPitch`, `headYaw`, `headMaxG`, `headFilter`, each bound to
+    `&headMovement.rollMaxDeg` / `.pitchMaxDeg` / `.yawMaxDeg` / `.maxG` /
+    `.filter`, with the last argument 1.0f (0x3f800000). The debug variables of
+    the other cars do not exist.
+
+## `.knh` — `loadDriverBasePos(istream &, Node *root, bool isHR)` (0x1400fb0a0)
+
+The whole format is this one recursive function. A record:
+
+| bytes | meaning |
+|---|---|
+| 4 | `int32 nameLength` |
+| `nameLength` | UTF-8 name, `ksDecodeUtf8` → `std::wstring` |
+| 64 | `mat44f`: 16 floats, the file's order is the order of `Node::matrix` |
+| 4 | `int32 childCount` → that many records, read recursively |
+
+* If `!isHR` and the name **starts with** `"MODEL:"`
+  (`find(name, L"MODEL:", 0, 6) == 0`), `"_B"` is inserted at `length − 4`: the
+  external-view driver uses the `_B` nodes.
+* The node is looked up **from the root** every time:
+  `root->vtable[+0x28](name, 1)` = `Node::findChildByName(name, bool)` (acs.pdb;
+  the `bool` is 1 here, its meaning not established).
+* When the node is found, the 16 floats are copied to `node + 8` =
+  `Node::matrix`. When it is not found the matrix is read and dropped.
+* So the file is a **flat list of (name → rest matrix) overrides** applied to the
+  driver kn5 the car chose: `driver_base_pos.knh` re-seats the driver's rig for
+  that car. The first record of `lotus_elise_sc` is `SCENE_ROOT` with the
+  identity and childCount 1, then `MODEL: steer…` (checked against the file's
+  bytes: `0a 00 00 00` "SCENE_ROOT", then 16 floats ending in `80 3f` = M44 1.0,
+  then `01 00 00 00`, then `10 00 00 00` "MODEL: steer…").
+
+## `update(dt)` (0x1400fb5d0)
+
+Per frame, from `CarAvatar::update`:
+
+1. `dt' = dt`; in a replay (`ReplayManager::isInReplaymode`)
+   `dt' = dt · replayManager->timeMult`; if `!animationEnabled`, `dt' = 0`.
+2. **Distance cull**: with `d(x,y,z)` the difference of
+   `car->physicsState.worldMatrix` and `Sim::getSceneCamera(sim)->matrix`
+   translation rows (read in the order `M42`, `M41`, `M43`), if
+   `40000.0f < dy² + dx² + dz²` (0x471c4000 — 200 m squared) the function
+   **returns**.
+3. **The steering wheel** (`steerPlayer`, when set):
+   * `!lockAnimation`: `x = CarAvatar::getGraphicSteerDeg(car) · (−1.0f / animationLock)`;
+     if `x < −1.0f || x > 1.0f` then `x = fmodf(x, 1.0f)`; the position is
+     `(x + 1.0f) · 0.5f` → `AnimationPlayer::setCurrentPos(steerPlayer, pos, false)`.
+     So the animation is keyed over `[−lock, +lock]` → `[0, 1]`, and
+     `animationLock` is the half-range in degrees (`[STEER_ANIMATION] LOCK`,
+     360 in 155 of 178 cars).
+   * `lockAnimation`: read `getCurrentPos` and re-apply it — unless it is 0, in
+     which case `setCurrentPos` is skipped entirely.
+4. **Gear changes** (`shiftPlayer` set and `!lockAnimation`):
+   * no paddles: `changed = lastGear != physicsState.gear`;
+   * paddles: a state machine on `gearTimer`/`gearChangeTimer` (both `double`):
+     the pair (2 → 1) (neutral to reverse) waits `gearChangeTimer < gearTimer`
+     before counting as a change; every other pair resets `gearTimer = 0` and
+     counts. On the wait path `gearTimer = dt + gearTimer` happens **after** the
+     test.
+   * on a change, when `shiftAnimationStatus == eNoShift` and
+     `−1 < gear ≤ physicsInfo.maxGear + 1`: `gearTimer = 0`,
+     `shiftAnimationStatus = eBlendToZero`, `shiftBlendTime = 0`,
+     `paddleShiftStatus = (gear <= lastGear) + ePaddleShiftingUp`.
+     Then `lastGear = gear` and `preLoadShift` is cleared.
+   * then `animateHShifter(dt')` (no paddles) or `animatePaddles(dt')`.
+5. **Hiding the head**: `hide = !ACCameraManager::isCameraOnBoard(sim->cameraManager, car)`,
+   forced to `false` by `debugHideHeadMode`; then for every `Renderable` in
+   `headHideNodes`: `isVisible (+0xe1) = !hide`. If `sim->useProView`, the same
+   flag also goes to every node of `driver_root`'s `nodes` vector as
+   `isActive (+0xd8) = !hide`.
+6. `neckNode && !lockAnimation` → `updateHeadMovement(dt, dt', &car->physicsState.accG)`
+   — the **unscaled** `dt` first, the scaled one second (the two `float &` args).
+
+## `updateHeadMovement(dt, dt', accG)` (0x1400fb9a0)
+
+Called from `update` only when `neckNode != nullptr && !lockAnimation`. The
+arguments are references: the **unscaled** `dt`, the scaled `dt'` (replay time
+multiplier, zeroed when animations are off), and `car->physicsState.accG` (a
+`vec3f`). Every offset below is `DriverModel`; `HeadMovement` sits at +0x64:
+`maxG` +0x64, `rollMaxDeg` +0x68, `pitchMaxDeg` +0x6c, `yawMaxDeg` +0x70,
+`filter` +0x74.
+
+1. **Smoothing**, per axis, with one factor for all three
+   (asm 0x1400fba48–0x1400fbab0): `k = clamp(filter · dt, 0, 1)` (bounds 1.0 at
+   0x1414196f0 and 0.0); then
+   `localAcc.{x,y,z} += (accG.{x,y,z} − localAcc.{x,y,z}) · k`
+   (`localAcc` +0x110). The **unscaled** `dt`.
+2. **Three rotations.** Each is `mat44f::createFromAxisAngle` (0x1400571a0) with
+   the game's own degrees→radians `0.01745299994945526f` (0x1414196dc — the same
+   constant as `[HEAD_ANIMATION] MAX_DEGREES`), applied as
+   `(clamp(acc, −maxG, maxG) / maxG · maxDeg) · 0.017453f` (the clamp's lower
+   bound is the XOR with −0.0, 0x1414197a0; the division is a real `DIVSS` at
+   0x1400fbad5):
+   * `roll` about **(0,0,1)** — `localAcc.x`, `rollMaxDeg`;
+   * `pitch` about **(1,0,0)** — `localAcc.z`, `pitchMaxDeg`;
+   * `yaw` about **(0,1,0)** — `localAcc.x`, `yawMaxDeg`.
+   `localAcc.y` is **never used** (the acceleration is the car's `accG`: x is
+   lateral, z longitudinal — roll and yaw from lateral G, pitch from
+   longitudinal G).
+3. **The timer.** `step = headAnimationMult · dt'`; if
+   `|headAnimationTime| <= step` then `headAnimationTime = 0`, else
+   `headAnimationTime −= sign(headAnimationTime) · step` (the sign from a
+   compare, −1.0 at 0x1404abb9c). Then a fourth rotation about **(0,1,0)**
+   with `headAnimationTime` as the angle — **radians**, no conversion.
+4. **The composition**, four `DirectX::XMMatrixMultiply` calls (0x140056cf0: M1
+   in XMM0–3, M2 by pointer in RDX, result `M1 · M2`; checked in the callee's
+   own first instructions):
+   `neckNode->matrix = (roll · pitch) · (headAnim · yaw) · nextRestMatrix`
+   (0x1400fbc68, 0x1400fbcb5, 0x1400fbcea, 0x1400fbd33). Each intermediate is
+   written to `neckNode->matrix` (+0x8) as it is produced; the last write is the
+   surviving value.
+5. **`nextRestMatrix`** (+0xd0) is the neck's **rest pose**: the ctor copies
+   `neckNode->matrix` into it immediately after `DRIVER:RIG_Nek` is found
+   (lines 1442–1465). Nothing in `update` or here writes it, so the head is
+   recomputed from the rest pose every frame instead of accumulating. Whether
+   anything updates it later is not established.
+
+Not established: who sets `headAnimationTime` to a non-zero value — the only
+write found is 0 in the ctor; `update` does not touch it.
+
+## The small methods
+
+* `getEyesPosition()` (0x1400fb020): with `neckNode`, the local point
+  `(0.0, 0.12999999523162842f, 0.14000000059604645f)` (bits 0x3e051eb8,
+  0x3e0f5c29 — 0.13 and 0.14 as float immediates: 13 cm up and 14 cm forward of
+  the neck) through `Node::localToWorld`; without it, `(0, 0, 0)`.
+* `getShiftDownPlayerCurrentPosition()` (0x1400fb080): 0 or
+  `shiftDownPlayer->currentPos`.
+* `addNodeHierarchyToHeadHide(Node *)` (0x1400fa790): RTTI-cast the node to
+  `Renderable` and push it into `headHideNodes` when it is one; recurse over
+  `nodes` — so a whole subtree is registered.
+* `loadDriverSkin(KN5IO &, INIReader &, wstring const&, wstring const&)`
+  (0x1400fb260): builds `content/texture/driver_<name>_nm` (the strings
+  `"content/texture/driver_"` and `"_nm"`), tests `folderExists`, and adds it
+  with `KN5IO::addTextureFolder`; called seven times from the ctor (the driver's
+  skins). Its own ini keys are not inventoried.
+
+## Not read yet
+
+`animateHShifter` (0x1400fa8b0), `animatePaddles` (0x1400fac40),
+`setLockedPosition` (0x1400fb580), `setVisible` (0x1400fb5a0), the
+`onReplayStatusChanged` lambda, the `hideHead` console lambda (0x140468930),
+`AnimationPlayer::update`, and `FormDriverModel` (the showroom form,
+`SystemApps.lib`). Also not established: the reader of `[MODEL] POSITION` (not
+this ctor), who reads `[PADDLE_SHIFT]`, `[CLAIM_ANIMATION]`,
+`[CELEBRATE_ANIMATION]`, and who sets `headAnimationTime`.
