@@ -352,6 +352,23 @@ shader resource), viewed as D32_FLOAT (0x28), dimension TEXTURE2D or
 TEXTURE2DMS); the back buffer's view as `screenRenderTarget`; the four
 depth states; fullscreen when asked (`***** GOING FULLSCREEN ***`).
 
+## Alpha to coverage — a defect of ours, found 2026-11-23
+
+Blend state 2 (`eAlphaToCoverage`, every kn5 material with `alphaTested`:
+`ksPerPixelAT`, `ksTree`, `ksGrass` — magione has five, among them its
+trees and its grass billboards) is drawn by ours with
+`enable_alpha_to_coverage` on a **one-sample** target (the screen's colour
+target is always 1 sample here). Measured on the pit indicator
+(`content/objects3D/pit_indicator.kn5`, DXT5, alpha 0 on 171 266 texels
+and 255 on 88 911 of 262 144): its shadow is drawn, its main-pass pixels
+are not — none. With alpha to coverage off the meshes appear (as opaque
+quads). The original in the bottle runs in safe mode (log.txt: `trying
+safe mode`), so it too draws these with one sample and alpha to coverage,
+and draws them. What D3D11 (and the bottle's translation of it) does with
+alpha to coverage at one sample — which alpha covers the sample — is not
+measured; why ours covers nothing is not established either. Open: it
+hides magione's trees and grass billboards from our frames too.
+
 ## Not read yet
 
 `createDeviceAndSwapChain`, `kglInit`, `kglOpenWindow`, `kglResizeBuffers`,

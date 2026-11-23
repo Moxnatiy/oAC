@@ -1347,3 +1347,65 @@ the rear lights are lit (1, 0, 0) as in the original's shot. Inputs not
 ported: `Car::lightsOn` stays false (no controls provider), action 10 is 0
 (the controls locked), `kersIsCharging` false (no ERS); `isInPitlane`
 from each tyre's last surface, sampled per frame (the original per step).
+
+## `PitStop` (PitStop.obj, acs.pdb 0x240) — the pit indicator, read 2026-11-23
+
+Made by `Sim::Sim` (0x140194818). Fields (acs.pdb): `evPitStopCommit`
+0x58, `evPitStopOver` 0x70, `strategies` 0x88, `displayingPitMenu` 0xa0,
+`pitTimer` 0xa4, `pitRandomModifier` 0xa8 (ctor 0), `maxPitTimer` 0xac,
+`currentStrategyIndex` 0xb0, `fuelTime` 0xb4, `repairTime` 0xb8, `tyreTime`
+0xbc, `indicatorOnlyInPitline` 0xc0 (ctor true), `mouseSteeringEnabled`
+0xc1, `avatar` 0xc8, `sim` 0xd0, `Model* pitIndicator` 0xd8, `vec3f
+pitPosition` 0xe0, `desiredTyreCompound` 0xf0, `font` 0x110, `PitStopState
+state` 0x120 (ctor **Finished**), `parentControl` 0x128, the GUI's buttons
+0x130..0x180, textures 0x188/0x1b0/0x1d8, `newCompound` 0x200, `wings`
+0x208, `psi` 0x220, `getFuel` 0x238, `rbody`/`rsusp`/`rengine` 0x23c..e.
+`PitStopState`: Idle 0, WaitingForDriver 1, Choosing 2, Operating 3,
+Finished 4, Undefined 5. The ctor draws no random number.
+
+**The indicator (ctor 0x1400a55d0).** `new Model("PIT_INDICATOR")`,
+`Model::load("content/objects3D/pit_indicator.kn5")` with a fresh KN5IO,
+`GraphicsManager::compile`, `sim->trackNode->addChild` (vtable +8); its
+matrix (all four rows) = `TrackAvatar::getSpawnPosition("PIT",
+car 0's getSpawnPositionIndex("PIT"))` and `pitPosition` its translation.
+`CarAvatar::getSpawnPositionIndex` (0x1400d3730) →
+`CarRaceInfo::getSpawnPositionIndex` (0x1400e8050) =
+`spawnPositionIndex[set]` (a `map<wstring, int>`: `operator[]`, 0 for a key
+never written). Then Documents' `cfg/gameplay.ini` (INIReaderDocuments):
+`[PIT_INDICATOR] ONLY_IN_PITLINE` → `indicatorOnlyInPitline = 0 < value`
+when the key exists (not read by the functions below).
+`pit_indicator.kn5`: one material `PIT_indicator` (`ksPerPixelAT`, alpha
+test → eAlphaToCoverage), one mesh `Pit_Indicator`, a 512² DXT5 texture.
+
+**`update(dt)`** (0x1400ab190), the indicator's part: car 0 black-flagged
+(CarAvatar +0x1000) → return. In a replay, a session other than Race /
+Qualify / Practice, or `sim->pauseMenu` visible (+0x110, Control +0x150)
+→ indicator inactive (Node `isActive` +0xd8), return. `isRaceOver(0)` or
+`sim->escMenu` visible → state Undefined. Then by state: **Idle**: car 0
+`isInPitlane` → indicator active, WaitingForDriver; **WaitingForDriver** →
+`isInPitPosition` and the pit menu (not ported); **Finished**: inactive,
+then `isCarOutOfPitArea`; **Undefined**: inactive, `pitTimer = 0`, then
+`isCarOutOfPitArea`; out of the area → Idle; **default**: inactive, Idle.
+Last, car 0 not in the pit lane and state ≠ Undefined → Idle.
+`isCarOutOfPitArea` (0x1400a9840): not `isInsidePitArea` → indicator
+**active**, true. `isInsidePitArea` (0x1400a9af0): `d² = (dy² + dx²) + dz²`
+of pitPosition − car 0's bodyMatrix row 4 (CarAvatar +0x254..0x25c), `d =
+d² == 0 (or NaN) ? 0 : SQRTSS`, `d < 3` (0x1414196f8; SETC).
+
+So on a grid start (far from the pit box) the first update makes the
+indicator active and the state Idle — it shows at the pit box.
+
+**Ported** (`app/pit_stop`): the indicator's creation and those states;
+WaitingForDriver / Choosing / Operating keep their state (the pit menu is
+not ported); the pause menu and isRaceOver are false. **Measured**
+(`tools/ac_pit_probe/run.sh 5`, 2026-11-23, magione, race from the grid):
+the original's PitStop is in state Idle, `pitPosition` (-71.1407013,
+5.05911636, -75.6775208) = AC_PIT_0 after the ray, the indicator active,
+its matrix and matrixWS the spawn matrix — ours holds the same values.
+
+The green triangles on the asphalt in the original's start-camera shots
+lie ahead of the car (z < −98), where no PIT spawn is: they are not this
+indicator, which sits behind the start camera there. What draws them is
+not established. Ours draws nothing with `ksPerPixelAT` at all (kgl.md,
+"Alpha to coverage") — the indicator, set in front of the camera, casts
+its shadow but is not drawn.

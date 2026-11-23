@@ -36,6 +36,7 @@
 #include "camera_mode_start.h"
 #include "car_animations.h"
 #include "car_brake_lights.h"
+#include "pit_stop.h"
 
 #include <array>
 #include "skin_choice.h"
@@ -468,6 +469,7 @@ int main(int argc, char** argv) {
     std::optional<app::StartCameraOut> startCameraOut;
     std::optional<app::CarAnimations> carAnimations;
     std::optional<app::CarBrakeLights> brakeLights;
+    std::optional<app::PitStop> pitStop;
     // CarAvatar::updateInPitlaneState's input: each tyre's last copied
     // SurfaceDef isPitlane (Car::getPhysicsState copies it only when the
     // tyre's surfaceDef is not null). Sampled once per frame here, the
@@ -537,6 +539,12 @@ int main(int argc, char** argv) {
             // Then CarBrakeLights (0x1400d674e) on data/lights.ini.
             const auto lightsIni = physicsSession->carDataIni("lights.ini");
             brakeLights.emplace(lightsIni ? &*lightsIni : nullptr, session->carNode, *screen.graphics(), mainRng);
+            // Sim::Sim's PitStop (0x140194818): the pit indicator at car
+            // 0's PIT spawn (getSpawnPositionIndex: the map's default 0 →
+            // AC_PIT_0) under the track node.
+            const auto gameplayIni = config::Ini::load((documents / "cfg" / "gameplay.ini").string());
+            pitStop.emplace(opt.root, *screen.graphics(), *session->scene, physicsSession->pitPosition(),
+                            gameplayIni ? &*gameplayIni : nullptr);
         }
         if (!session->scene && !view.init(*device, session->geometry, &error)) {
             std::printf("ERROR: %s\n", error.c_str());
@@ -654,6 +662,19 @@ int main(int argc, char** argv) {
                 if (const physics::SurfaceDef* s = c.tyre(i).surfaceDef()) tyrePitlane[i] = s->isPitlane;
             in.inPitlane = tyrePitlane[0] || tyrePitlane[1] || tyrePitlane[2] || tyrePitlane[3];
             brakeLights->update(dt, in);
+        }
+        // PitStop::update (a Sim game object; its order against the cars'
+        // objects is not read).
+        if (pitStop && raceManager) {
+            app::PitStopInput in;
+            in.sessionType = raceManager->currentSession.sessionType;
+            // pauseMenu: the in-race pause menu, not ported (hidden);
+            // isRaceOver: not ported (false before a race ends).
+            in.escMenuVisible = menuOpen;
+            in.carInPitlane = tyrePitlane[0] || tyrePitlane[1] || tyrePitlane[2] || tyrePitlane[3];
+            const core::mat44f& b = session->carNode->matrix; // CarAvatar::bodyMatrix
+            in.carPosition = {b.M41, b.M42, b.M43};
+            pitStop->update(dt, in);
         }
         {
             int ww = 0, wh = 0;
