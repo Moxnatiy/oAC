@@ -1,6 +1,9 @@
 #include "race_manager.h"
 
+#include <algorithm>
+#include <cstdio>
 #include <limits>
+#include <stdexcept>
 
 namespace oac::app {
 
@@ -15,11 +18,209 @@ void RaceManager::setCurrentSession(unsigned index) {
     // An offline race: 1.7976931348623157e+308 (DBL_MAX) until started.
     if (currentSession.sessionType == SessionType::Race) currentSession.startTime = std::numeric_limits<double>::max();
     else currentSession.startTime = ksGetTime_();
+    // The physics' penalty mode: a race CutGas (0), else InvalidateLap (1).
+    if (setPhysicsPenaltyMode) setPhysicsPenaltyMode(currentSession.sessionType == SessionType::Race ? 0 : 1);
+    // Every car: resetMandatoryPit's per-car work, inline.
+    if (cars_)
+        for (int i = 0; i < cars_->count(); ++i) cars_->resetMandatoryPit(i);
     pitWindowStartTime = 0.0f;
     pitWindowEndTime = 0.0f;
     timeRaceEnded = false;
     isTimedLastLap = false;
     currentSession.isOver = false;
+    for (RealTimeCarDesc& d : carsRealTimePosition) {
+        d.crossedForTheFirstTime = false;
+        d.approxPos = -1.0f; // 0xbf800000
+    }
+    // The Sim's evOnNewSession with a copy of the session and its index.
+    for (const auto& h : evOnNewSession) h(currentSession, currentSessionIndex);
+    for (RaceStatusCarDesc& s : carsRaceStatus) {
+        s.resetTimer = 5.0f; // 0x40a00000
+        if (cars_) cars_->setControlsLock(s.car, false);
+        s.retired = false;
+    }
+    // multiplayerStatus.completedFlags cleared (online), ACClient::
+    // resetCurrentLaps (online); then the timing services and the pits.
+    if (rts) rts->resetCurrentLaps(sectorCount_);
+    resetMandatoryPit();
+}
+
+void RaceManager::attachCars(IRaceCars* cars, int sectorCount, double now) {
+    cars_ = cars;
+    sectorCount_ = sectorCount;
+    rts = std::make_unique<RaceTimingServices>(
+        cars->count(), now, [this](int i) { return cars_->info(i); },
+        [this] { return currentSession.sessionType == SessionType::Race; });
+    carsRaceStatus.clear();
+    carsRealTimePosition.clear();
+    for (int i = 0; i < cars->count(); ++i) {
+        carsRaceStatus.push_back({i, 5.0f, false, 0.0f, 5.0f});
+        carsRealTimePosition.push_back({i, false, -1.0f});
+    }
+    leaderboardHistory.resize(sessions.size());
+    resetCurrentLaps();
+}
+
+void RaceManager::onLapCompleted(const physics::OnLapCompletedEvent& ev) {
+    if (rts) rts->onLapCompleted(ev, cars_ ? cars_->info(static_cast<int>(ev.carIndex)).compoundShortName : "", sectorCount_);
+    bool completed = false;
+    if (currentSession.sessionType == SessionType::Qualify) {
+        completed = currentSession.overtime_ms > 0.0f;
+    } else if (currentSession.sessionType == SessionType::Race) {
+        if (!currentSession.isTimedRace) {
+            if (currentSession.leaderCompletedLaps < ev.lapCount) currentSession.leaderCompletedLaps = ev.lapCount;
+            if (!currentSession.isOver && isRaceOver(static_cast<int>(ev.carIndex))) currentSession.isOver = true;
+            completed = currentSession.isOver;
+        } else if (timeRaceEnded) {
+            if (hasAdditionalLap) { // RaceManager +0xae, not the session's
+                // The extra lap: the flag on the lap after it.
+                if (isTimedLastLap) setHasCompletedFlag(static_cast<int>(ev.carIndex), true);
+                isTimedLastLap = true;
+            } else {
+                completed = true;
+            }
+        }
+    }
+    if (completed) setHasCompletedFlag(static_cast<int>(ev.carIndex), true);
+    // RaceManager's own evOnLapCompleted handlers: none here.
+}
+
+bool RaceManager::isRaceOver(int car) {
+    if (currentSession.sessionType != SessionType::Race || !cars_) return false;
+    if (!currentSession.isTimedRace && static_cast<unsigned>(currentSession.laps) <= getLapCount(car)) return true;
+    if (!currentSession.isOver) return false;
+    const int c = carsRaceStatus[static_cast<std::size_t>(car)].car;
+    if (getHasCompletedFlag(c)) return true;
+    if (cars_->isInPit(c)) return true;
+    // COMISS 1.0f, [CarAvatar +0x1278]; JA (0x14013eba1): see RaceCarInfo.
+    return 1.0f > cars_->info(c).raceOverField1278;
+}
+
+void RaceManager::updateCarsRealTimePositions(float dt) {
+    for (RealTimeCarDesc& d : carsRealTimePosition)
+        if (cars_->normalizedSplinePosition(d.car) < 0.5f && getTimeToSessionStart() < 0.0) d.crossedForTheFirstTime = true;
+    // MSVC 2013's std::_Sort: insertion below 33 elements — stable.
+    std::stable_sort(carsRealTimePosition.begin(), carsRealTimePosition.end(),
+                     [this](const RealTimeCarDesc& a, const RealTimeCarDesc& b) {
+                         const bool ra = cars_->isRetired(a.car), rb = cars_->isRetired(b.car);
+                         if (!ra && rb) return true;
+                         if (ra && !rb) return false;
+                         const bool ca = cars_->isConnected(a.car), cb = cars_->isConnected(b.car);
+                         if (ca && !cb) return true;
+                         if (!ca && cb) return false;
+                         const unsigned la = getLapCount(a.car), lb = getLapCount(b.car);
+                         if (la != lb) return lb < la;
+                         if (la == 0 && a.crossedForTheFirstTime != b.crossedForTheFirstTime)
+                             return b.crossedForTheFirstTime < a.crossedForTheFirstTime;
+                         return cars_->normalizedSplinePosition(b.car) < cars_->normalizedSplinePosition(a.car);
+                     });
+    for (std::size_t i = 0; i < carsRealTimePosition.size(); ++i) {
+        RealTimeCarDesc& d = carsRealTimePosition[i];
+        if (d.approxPos == -1.0f) d.approxPos = static_cast<float>(i);
+        d.approxPos = (static_cast<float>(i) - d.approxPos) * dt + d.approxPos;
+    }
+    std::stable_sort(carsRealTimePosition.begin(), carsRealTimePosition.end(),
+                     [](const RealTimeCarDesc& a, const RealTimeCarDesc& b) { return a.approxPos < b.approxPos; });
+}
+
+void RaceManager::updateCarsEndRace(float dt) {
+    bool allOver = true;
+    for (RaceStatusCarDesc& s : carsRaceStatus) {
+        if (!isRaceOver(s.car)) {
+            allOver = false;
+            continue;
+        }
+        if (cars_->isInPit(s.car)) continue;
+        s.resetTimer = s.resetTimer - dt;
+        if (s.resetTimer < 0.0f && s.car == 0 && cameraManager_ && !fadePending()) {
+            // Lambda 254d89be (0x140133c00).
+            const int c = s.car;
+            cameraManager_->registerToFadeInEvent([this, c](bool) {
+                cars_->goToSpawnPosition(c, "PIT");
+                cars_->setControlsLock(c, true);
+            }, this);
+            cameraManager_->fadeIn({FadeMode::Color, 0.0f, 2.5f, this});
+        }
+    }
+    if (!allOver) return;
+    const bool displayerActive = endSessionDisplayerActive && endSessionDisplayerActive();
+    if (!displayerActive && cameraManager_ && !fadePending()) {
+        // Lambda 76cc1ff4 (0x140133c90); the session leaderboard's hiding is
+        // the app's (displayResults).
+        cameraManager_->registerToFadeInEvent([this](bool) {
+            for (int i = 0; i < cars_->count(); ++i) {
+                if (!cars_->isInPit(i)) cars_->goToSpawnPosition(i, "PIT");
+                cars_->setControlsLock(i, true);
+            }
+            if (displayResults) displayResults();
+        }, this);
+        cameraManager_->fadeIn({FadeMode::Color, 0.0f, 2.5f, this});
+    }
+}
+
+void RaceManager::resetInvalidStateCarsToPits(float dt) {
+    if (autoflipRecovery == 0.0f || !cars_) return;
+    if (0.5f < dt) dt = 0.5f; // 0x3f000000
+    for (RaceStatusCarDesc& s : carsRaceStatus) {
+        const int onGround = cars_->tyresWithLoad(s.car);
+        if (onGround >= 0) {
+            if (onGround < 2) s.invalidStateTimer = dt + s.invalidStateTimer;
+            else s.invalidStateTimer = 0.0f;
+        }
+        if (s.maxInvalidStateTimer <= s.invalidStateTimer) {
+            std::printf("INVALID STATE RESET\n");
+            cars_->goToSpawnPosition(s.car, "PIT");
+            s.invalidStateTimer = 0.0f;
+        }
+    }
+}
+
+void RaceManager::resetMandatoryPit() {
+    if (cars_)
+        for (int i = 0; i < cars_->count(); ++i) cars_->resetMandatoryPit(i);
+    pitWindowStartTime = 0.0f;
+    pitWindowEndTime = 0.0f;
+}
+
+void RaceManager::resetCurrentLaps() {
+    if (rts) rts->resetCurrentLaps(sectorCount_);
+}
+
+int RaceManager::getCarRealTimePosition(int car) {
+    if (currentSession.sessionType == SessionType::Race && !hasSessionStarted()) return cars_->spawnPositionIndex(car, "START");
+    for (std::size_t i = 0; i < carsRealTimePosition.size(); ++i)
+        if (carsRealTimePosition[i].car == car) return static_cast<int>(i);
+    throw std::logic_error("guid not found in getCarRealTimePosition");
+}
+
+int RaceManager::getCarLeaderboardPosition(int car) {
+    if (!rts) return -1;
+    const int p = rts->getCarLeaderboardPosition(car);
+    return p == -1 ? getCarRealTimePosition(car) : p;
+}
+
+Lap RaceManager::getBestLap(int car) {
+    if (rts) return rts->getBestLap(car);
+    Lap l;
+    l.time = cars_->info(car).physicsBestLap;
+    return l;
+}
+
+Lap RaceManager::getLastLap(int car) {
+    if (rts) return rts->getLastLap(car);
+    Lap l;
+    l.time = cars_->info(car).physicsLastLap;
+    return l;
+}
+
+unsigned RaceManager::getLapCount(int car) {
+    if (rts) return static_cast<unsigned>(rts->getLapCount(car));
+    return cars_->info(car).physicsLapCount;
+}
+
+int RaceManager::getInstanceBestLap(int car) {
+    if (rts) return rts->getInstanceBestTime(car);
+    return static_cast<int>(cars_->info(car).physicsBestLap);
 }
 
 void RaceManager::restartCurrentSession() {
@@ -49,6 +250,8 @@ void RaceManager::startRace(float delayMS) {
     if (currentSession.sessionType == SessionType::Race && getTimeToSessionStart() > 0.0) {
         const float offset = static_cast<float>(rng_->rand()) * 3.0518509e-5f * 2000.0f - 1000.0f;
         currentSession.startTime = static_cast<double>(delayMS) + gameNow_() + static_cast<double>(offset);
+        // Lambda 8ad8d2e7 on the physics thread: setCurrentSessionStartTime.
+        if (setPhysicsSessionStartTime) setPhysicsSessionStartTime(currentSession.startTime);
     }
     leaderLastLap = false;
 }
@@ -58,37 +261,70 @@ void RaceManager::update(float dt) {
     // dt · 1000 (0x447a0000), and the physics is told (lambda 0abb9387).
     if (pauseMode) {
         currentSession.startTime = static_cast<double>(dt * 1000.0f) + currentSession.startTime;
+        if (setPhysicsSessionStartTime) setPhysicsSessionStartTime(currentSession.startTime);
         return;
     }
-    // getTimeToSessionStart() < 0 → resetInvalidStateCarsToPits (cars).
+    if (getTimeToSessionStart() < 0.0) resetInvalidStateCarsToPits(dt);
     // The duration and the time since the start, floats: durationMinutes ·
     // 60 (0x42700000) · 1000 (0x447a0000); (float)(now − startTime).
     const float duration = currentSession.durationMinutes * 60.0f * 1000.0f;
     const float elapsed = static_cast<float>(gameNow_() - currentSession.startTime);
     if (currentSession.sessionType == SessionType::Race) {
-        // isRaceOver / updateCarsRealTimePositions, the retirements and
-        // updateCarsEndRace: cars. A timed race ends with its time.
+        if (cars_ && !isRaceOver(0)) updateCarsRealTimePositions(dt);
         if (currentSession.isTimedRace && !timeRaceEnded && duration < elapsed) {
             timeRaceEnded = true;
             currentSession.isOver = true;
         }
+        if (!currentSession.isOver) {
+            // A car retired in its physics state (CarAvatar +0xa0c) and not
+            // yet announced: "Driver <guid> : <name>" / "Retired".
+            for (RaceStatusCarDesc& s : carsRaceStatus) {
+                if (s.retired || !cars_->info(s.car).physicsIsRetired) continue;
+                if (systemMessage)
+                    systemMessage("Driver " + std::to_string(s.car) + " : " + (driverName ? driverName(s.car) : ""), "Retired");
+                s.retired = true;
+            }
+        } else if (cars_) {
+            updateCarsEndRace(dt);
+        }
     }
     // Past the duration, once (overtime_ms still −1 (0xbf800000)): the
-    // fastest best lap among the cars · overTimeMult, at least 10000
-    // (0x461c4000); a session other than qualify gets 0. No cars here: the
-    // best lap is 0.
+    // smallest non-zero best lap of the race-status cars (getBestLap) ·
+    // overTimeMult, at least 10000 (0x461c4000); a session other than
+    // qualify gets 0.
     if (currentSession.startTime != 0.0 && 0.0f < currentSession.durationMinutes && duration < elapsed &&
         currentSession.overtime_ms == -1.0f) {
-        float overtime = 0.0f * overTimeMult;
+        float best = 0.0f;
+        for (const RaceStatusCarDesc& s : carsRaceStatus) {
+            if (best == 0.0f) best = static_cast<float>(getBestLap(s.car).time);
+            const unsigned t = getBestLap(s.car).time;
+            if (t != 0 && static_cast<float>(t) < best) best = static_cast<float>(t);
+        }
+        float overtime = best * overTimeMult;
         if (overtime < 10000.0f) overtime = 10000.0f;
         currentSession.overtime_ms = overtime;
         if (currentSession.sessionType != SessionType::Qualify) currentSession.overtime_ms = 0.0f;
     }
-    // Every car has completed: true unless an offline qualify in its
-    // overtime finds a car that has not (cars in the pits completed). No
-    // cars here: true. (The qualify's fade when car 0 completes on track,
-    // lambda 8a29b852, needs the cars too.)
-    const bool allCompleted = true;
+    // An offline qualify in its overtime (≥ 0): every car in the pits gets
+    // the completed flag; allCompleted while every car has it; car 0
+    // completed and on track, the camera idle → lambda 8a29b852
+    // (0x140133ef0: car 0 to "PIT", controls locked) on a 2.5 s fade.
+    bool allCompleted = true;
+    if (currentSession.sessionType == SessionType::Qualify && currentSession.overtime_ms >= 0.0f && cars_ &&
+        !carsRaceStatus.empty()) {
+        for (const RaceStatusCarDesc& s : carsRaceStatus) {
+            if (cars_->isInPit(s.car)) setHasCompletedFlag(s.car, true);
+            if (allCompleted && !getHasCompletedFlag(s.car)) allCompleted = false;
+        }
+        const int c0 = carsRaceStatus.front().car;
+        if (getHasCompletedFlag(c0) && !cars_->isInPit(c0) && cameraManager_ && !fadePending()) {
+            cameraManager_->registerToFadeInEvent([this, c0](bool) {
+                cars_->goToSpawnPosition(c0, "PIT");
+                cars_->setControlsLock(c0, true);
+            }, this);
+            cameraManager_->fadeIn({FadeMode::Color, 0.0f, 2.5f, this});
+        }
+    }
     const float overtime = currentSession.overtime_ms;
     if (overtime != -1.0f && (overtime < elapsed - duration || allCompleted) &&
         currentSessionIndex < static_cast<int>(sessions.size()) - 1 && cameraManager_ != nullptr &&

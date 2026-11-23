@@ -1,16 +1,20 @@
 #pragma once
 
-// RaceManager (acs.pdb, 0x218 bytes), the session part: the sessions from
-// race.ini, the current one, its clock, the race start, the time-driven
-// session flow, restart and skip. docs/functions/acs.md, "The race
-// control screen's clicks" and "The race session". The cars (laps, pits,
-// retirements, the end of a lap race), the leaderboard, the timing
-// services, the online client and the physics' share are not ported: the
-// window has no cars yet.
+// RaceManager (acs.pdb, 0x218 bytes): the sessions from race.ini, the
+// current one, its clock, the race start, the session flow, restart and
+// skip; with cars attached (IRaceCars) the laps, positions, retirements,
+// the end of a race, the timing services. docs/functions/acs.md, "The race
+// control screen's clicks", "The race session", "RaceManager whole". The
+// online client and the replay branches are not ported.
 
 #include "camera_fade.h"
 #include "core/random.h"
+#include "race_cars.h"
 #include "race_session.h"
+#include "race_timing_services.h"
+
+#include <memory>
+#include <string>
 
 #include <functional>
 #include <vector>
@@ -68,6 +72,63 @@ public:
     }
     unsigned getSessionCount() const { return static_cast<unsigned>(sessions.size()); }
 
+    // --- The cars (docs/functions/acs.md, "RaceManager whole") ---
+    // initOffline's RaceTimingServices (made at its end, before
+    // resetCurrentLaps) and loadSessions' per-car lists: a race-status entry
+    // {car, resetTimer 5.0 (0x40a00000), retired false, invalidStateTimer 0,
+    // maxInvalidStateTimer 5.0} and a real-time entry {car, false, −1} per
+    // car; leaderboardHistory sized to the session count; lambda 12a6a1fd on
+    // every car's evOnLapCompleted (the app calls onLapCompleted). Then
+    // resetCurrentLaps (initOffline's end). `sectorCount` is the track's.
+    void attachCars(IRaceCars* cars, int sectorCount, double now);
+    // onLapCompleted (0x14013f380).
+    void onLapCompleted(const physics::OnLapCompletedEvent& ev);
+    bool isRaceOver(int car);                    // 0x14013eae0
+    void updateCarsRealTimePositions(float dt);  // 0x1401428b0
+    void updateCarsEndRace(float dt);            // 0x140142650
+    void resetInvalidStateCarsToPits(float dt);  // 0x140140340
+    void resetMandatoryPit();                    // 0x140140600
+    void resetCurrentLaps();                     // 0x140140300
+    int getCarRealTimePosition(int car);         // 0x140137f90
+    int getCarLeaderboardPosition(int car);      // 0x140137ee0
+    // The getters' offline branches (RaceTimingServices, else the car's
+    // physics state); online and replay branches not ported.
+    unsigned getBestLap() const { return rts ? rts->globalBestlap : 0u; } // 0x140137e80
+    Lap getBestLap(int car);                     // 0x140137c00
+    Lap getLastLap(int car);                     // 0x1401387c0
+    unsigned getLapCount(int car);               // 0x140138570
+    int getInstanceBestLap(int car);             // 0x140138400
+    bool getHasCompletedFlag(int car) { return rts && rts->getHasCompletedFlag(car); } // 0x140138390
+    void setHasCompletedFlag(int car, bool v) { if (rts) rts->setHasCompletedFlag(car, v); } // 0x140141270
+    unsigned getLeaderLapCount() const { return currentSession.leaderCompletedLaps; } // 0x140138a00
+    int getSessionTotalTime(int car) { return rts ? static_cast<int>(rts->getTotalTime(car)) : 0; } // 0x140139ee0
+
+    std::unique_ptr<RaceTimingServices> rts;              // 0x170
+    std::vector<RealTimeCarDesc> carsRealTimePosition;    // 0x1a0
+    std::vector<RaceStatusCarDesc> carsRaceStatus;        // 0x1b8
+    std::vector<std::vector<LeaderboardEntry>> leaderboardHistory; // 0x1e8
+    bool officialSpecialEvent = false;                    // 0xa1 (isOfficialSpecialEvent 0x14019a450)
+    // The physics' share: setCurrentSession sets PhysicsEngine::penaltyMode
+    // (a race CutGas 0, else InvalidateLap 1); startRace's and update's
+    // lambdas (8ad8d2e7, 0abb9387) set PhysicsEngine::sessionInfo.
+    // startTimeMS on the physics thread.
+    std::function<void(int)> setPhysicsPenaltyMode;
+    std::function<void(double)> setPhysicsSessionStartTime;
+    // The Sim's evOnNewSession (setCurrentSession fires it with the new
+    // session and its index).
+    std::vector<std::function<void(const Session&, int)>> evOnNewSession;
+    // SystemMessage::addMessage(text, title, eDefault).
+    std::function<void(const std::string&, const std::string&)> systemMessage;
+    // The driver names (CarAvatar::driverInfo.name), for the retirement message.
+    std::function<std::string(int)> driverName;
+    // AUTOFLIP_RECOVERY from the options (sim->optionsManager.options;
+    // a missing key is inserted as 0).
+    float autoflipRecovery = 0.0f;
+    // The end-session displayer and the session leaderboard
+    // (updateCarsEndRace's lambda 76cc1ff4): null when absent.
+    std::function<bool()> endSessionDisplayerActive;
+    std::function<void()> displayResults;
+
     std::vector<Session> sessions;   // 0x188
     Session currentSession;          // 0xe8
     bool pauseMode = false;          // 0xa3 — set by the pause menu (not ported)
@@ -77,6 +138,7 @@ public:
     float overTimeMult = 1.5f;
     bool timeRaceEnded = false;      // 0xac
     bool isTimedLastLap = false;     // 0xad
+    bool hasAdditionalLap = false;   // 0xae: who sets it offline is not read (0 from the ctor's zeroing)
     float pitWindowStartTime = 0.0f; // 0xb0
     float pitWindowEndTime = 0.0f;   // 0xb4
     bool leaderLastLap = false;      // 0xe0
@@ -91,6 +153,9 @@ private:
     std::function<double()> gameNow_;
     CameraFade* cameraManager_; // sim->cameraManager
     core::CrtRandom* rng_;
+    IRaceCars* cars_ = nullptr;
+    int sectorCount_ = 0;
+    bool fadePending() const { return cameraManager_ && cameraManager_->onFadeInFinishedListenersCount() != 0; }
 };
 
 } // namespace oac::app

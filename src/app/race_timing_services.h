@@ -38,6 +38,8 @@ struct RaceCarInfo {
     bool isInPit = false;            // CarAvatar::isInPit (0x1400d8bd0)
     std::uint32_t physicsLapCount = 0; // physicsState.lapCount
     std::uint32_t physicsBestLap = 0;  // physicsState.bestLap
+    std::uint32_t physicsLastLap = 0;  // physicsState.lastLap
+    bool physicsIsRetired = false;     // physicsState.isRetired (CarAvatar +0xa0c)
     // isRaceOver's last test reads a float at CarAvatar +0x1278, where
     // acs.pdb has `bool isHeatChargingBatteries` and padding: what it holds
     // is not established; 0 here (the bool false, the padding 0).

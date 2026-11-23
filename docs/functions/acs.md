@@ -1722,3 +1722,77 @@ events give the original page's transitions (0/0/0 → 0/1/119209 →
 1/0/60034). Not ported: the queues and their wiring into the app,
 RaceManager::onLapCompleted's race-over logic, the leaderboard, the other
 split getters, shutdown.
+
+## RaceManager whole — the car-side functions (read 2026-11-23)
+
+`tools/decomp_view.py ghidra_projects/decomp/racemanager_all.c <addr>…`
+(the decompilation without its noise); `rm_lambdas.c`, `israceover.asm`,
+`rm_misc.asm`. Online (ACClient) branches are the multiplayer block's and
+are not ported; replay-mode branches wait for ReplayManager.
+
+**acs.pdb's CarAvatar is 0x12a0 bytes; `Sim::addCar` allocates 0x12a8.**
+`resetMandatoryPit` clears a qword at +0x12a0, past the PDB's layout, and
+`isRaceOver` compares a float at +0x1278 where the PDB has `bool
+isHeatChargingBatteries`. The PDB's CarAvatar is short by 8 bytes
+somewhere; the fields used here up to +0x1298 (wasInPitlane +0x1295,
+pitLaneEntryTime +0x1298) agree with the code. What +0x1278 and +0x12a0
+are is not established (a live read of a CarAvatar would settle it).
+
+**The getters** (offline: the RaceTimingServices call, else the stated
+fallback): getBestLap() → `raceTimingServices->globalBestlap`, 0 without
+it; getHasCompletedFlag / setHasCompletedFlag → RTS; getInstanceBestLap →
+RTS::getInstanceBestTime, without RTS `physicsState.bestLap`; getLapCount →
+RTS, without it `physicsState.lapCount`; getLaps → RTS (replay: the
+replay's); getLastSplit, getSplit (both), getBestSplit, isBestSplit (0
+time → false) → RTS; getLeaderLapCount → `currentSession.
+leaderCompletedLaps`; getLeaderboard → RTS (replay: the replay's);
+getLeaderboardFromSession(i): i ≥ the current index → getLeaderboard, else
+`leaderboardHistory[i]`; getSessionHistory(i): `sessionHistoryList[i]` or
+an empty OnSessionEndEvent; getSessionTotalTime(car) → RTS::getTotalTime
+truncated to int; getCurrentSession / Index / Type → the fields;
+getInvertedGridPositions, getPitWindowStart/End, hasExtraLap,
+getTimetoWait → online only (offline 0 / false); isOfficialSpecialEvent →
+the field; resetCurrentLaps → RTS::resetCurrentLaps.
+**getCarLeaderboardPosition(car)** (0x140137ee0): replay → the replay's;
+RTS → its position, −1 → `getCarRealTimePosition(car)`; no RTS → −1.
+
+**`isRaceOver(car)`** (0x14013eae0): a race only — a lap race over when
+the car's `getLapCount ≥ laps`; once `isOver`: the car's completed flag,
+or it is in the pits, or `1.0f > float at CarAvatar +0x1278` (COMISS + JA
+at 0x14013eba1; the field above) → true; else false.
+
+**`getCarRealTimePosition(car)`** (0x140137f90): replay → 0; a race not
+started → the car's `getSpawnPositionIndex("START")`; else its index in
+`carsRealTimePosition` (by guid); absent → `throw logic_error("guid not
+found in getCarRealTimePosition")`.
+
+**`updateCarsRealTimePositions(dt)`** (0x1401428b0): each entry whose car
+has `physicsState.normalizedSplinePosition < 0.5` (+0x984) while
+getTimeToSessionStart < 0 → `crossedForTheFirstTime = true`; sorted by
+lambda bb2d590c (0x140134bf0): a car not retired (`raceEngineer->car->
+isRetired`, Car +0xf0) before a retired one, connected before not
+(CarAvatar::isConnected), more laps (getLapCount) first; equal laps of 0:
+crossed-for-the-first-time first; equal laps: the larger
+normalizedSplinePosition first. Then per position i: approxPos −1 → i;
+`approxPos = ((float)i − approxPos)·dt + approxPos`; sorted again by
+approxPos ascending (lambda 9c0ab8d3).
+**Sorting**: MSVC 2013's `std::_Sort` sorts up to 32 elements by
+insertion (`_ISORT_MAX` 32: the `0x20 <` test in its code) — stable; so
+`std::stable_sort` gives the same order for ≤ 32 cars (the leaderboard
+too). Over 32 it is an introsort — not ported.
+
+**`updateCarsEndRace(dt)`** (0x140142650): for every race-status entry:
+`isRaceOver(guid)` → if the car is not in the pits, `resetTimer −= dt`;
+below 0, for car 0 with a camera manager and no fade pending: lambda
+254d89be (0x140133c00: `goToSpawnPosition("PIT")`, `setControlsLock(true)`)
+on a 2.5 s fade (0x40200000). Any entry not over → done. All over: with no
+EndSessionDisplayer or it inactive (GameObject::isActive +0x30) and no fade
+pending: lambda 76cc1ff4 (0x140133c90: the session leaderboard hidden;
+every car not in the pits to "PIT"; every car's controls locked;
+`EndSessionDisplayer::displayResults`) on a 2.5 s fade.
+
+**`resetMandatoryPit`** (0x140140600): per car `lockControlsUntilTime(0,
+0, false)`, `resetPenalty(true)`, pitLaneEntryTime 0 (+0x1298),
+wasInPitlane false (+0x1295), the qword at +0x12a0 0; then the pit window
+0/0. **`checkMandatoryPit(car, t0, t1)`** (0x140136830): car 0 only, with a
+pit window; reads ACClient's session — online only.
