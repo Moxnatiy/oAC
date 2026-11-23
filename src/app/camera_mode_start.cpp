@@ -77,7 +77,9 @@ StartCameraOut CameraModeStart::updateCar(float dt, const StartCameraCar& car, c
         targetPos_ = {jx + ex, ey, jz + ez};
     }
     const float b = targetCarPosBlend_;
-    const float s = (3.0f - b * 2.0f) * b * b;
+    // s = (3 − b·2)·(b·b): b·b is its own MULSS (0x140060933), then the
+    // product (0x140060960).
+    const float s = (3.0f - b * 2.0f) * (b * b);
     const core::vec3f look{(targetCarPos_.x - currentTarget_.x) * s + currentTarget_.x,
                            (targetCarPos_.y - currentTarget_.y) * s + currentTarget_.y,
                            (targetCarPos_.z - currentTarget_.z) * s + currentTarget_.z};

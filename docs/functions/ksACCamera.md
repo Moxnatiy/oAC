@@ -44,14 +44,20 @@ Fields: `GameObject` 0x0; `cameras` (vector of ACCamera) 0x58; `camera`
   (counter + 1); targetCarPosBlend 0; panVel = rand()·(1/32767)·0.2 +
   0.1. posBlend > 1: posBlend 0, currentPos = targetPos, a new targetPos =
   e + jitter (x, z: rand()·(1/32767)·0.6 − 0.3). The look point = lerp(
-  currentTarget, targetCarPos, (3 − 2·b)·b·b) (b = targetCarPosBlend);
+  currentTarget, targetCarPos, (3 − b·2)·(b·b)) (b = targetCarPosBlend;
+  b·b is its own product, 0x140060933, the decompilation prints it
+  ungrouped);
   b += dt·panVel while dt < 0.5; posBlend += dt·0.04 (0x3d23d70a); the
   camera matrix = `mat44f::createTarget(e, look)`; fov (0x8) 40, nearPlane
   (0x70) 0.1, farPlane (0x74) 15000 (0x466a6000), exposure (0x19c) 30,
   0x1a4 2000; `setShadowMapsSplits(5, 25, 250, 500)`; phase += dt (dt <
   1); the audio listener.
 
-**Needs** car 0's physics state (contact points, body matrix, driver eyes,
-in-pit) — the app has no physics car yet; the camera follows once it does.
-The grouping of each expression is still to be taken from the
-disassembly before the port.
+**Ported** (`src/app/camera_mode_start.cpp`) on car 0's physics state
+(`app::PhysicsSession`). Grouping checked against the disassembly: the
+blend (above) and `mat44f::createTarget` (0x14005ff60): the squared
+lengths are `(x²+y²)+z²` for the heading, `(r.y²+r.x²)+r.z²` and
+`(u.y²+u.x²)+u.z²` for the next two, each normalised by one DIVSS of 1.0
+and three products. Not checked: no frame of the original's start camera
+can be compared pixel for pixel, the rand() jitter depending on the main
+thread's seed (srand(now)).
