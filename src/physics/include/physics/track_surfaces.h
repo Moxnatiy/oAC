@@ -10,6 +10,7 @@
 #include "core/math.h"
 #include "model/kn5.h"
 #include "physics/core.h"
+#include "physics/time_line.h"
 
 #include <cstdint>
 #include <functional>
@@ -53,6 +54,16 @@ class TrackSurfaces;
 // getSpawnPosition (0x1401c8200) returns entry `index`.
 std::vector<core::mat44f> spawnPositionSet(const TrackSurfaces& track, const std::vector<const model::Kn5File*>& models,
                                            const std::string& set);
+
+// TrackAvatar::initTimeLines (0x1401cbc90, from TrackAvatar::TrackAvatar),
+// over the same trees (Node::findChildByName(name, true), 0x14020de40:
+// children in order, depth first, pre-order): for n = 0, 1, … while both
+// AC_TIME_<n>_L and AC_TIME_<n>_R exist, Track::addTimeLine(L, R, Default)
+// with each node's local translation (Node::matrix M41..M43, +0x38..+0x40);
+// then, when AC_AB_START_L/R and AC_AB_FINISH_L/R all exist, "TRACK IS AN
+// OPENTRACK", addTimeLine(START_L, START_R, ABStart) and (FINISH_L,
+// FINISH_R, ABFinish); then AC_OPEN_FINISH_L/R → addTimeLine(…, Default).
+void initTimeLines(TrackTiming& timing, const std::vector<const model::Kn5File*>& models);
 
 class TrackSurfaces {
 public:

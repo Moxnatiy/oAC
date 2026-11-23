@@ -6,6 +6,9 @@
 //     --channels  first/last value of every physics field
 //     --dump n    with --stats: the field's values record by record instead
 //     --packet k  with --dump: start at packetId k instead of a time
+//     --physics-at  with --dump: after each record's packetId, the packetId of
+//                 the last physics record logged before it (the loggers'
+//                 QPC) — which step a graphics-page value belongs to
 //     --stats     mean, standard deviation, min, max and exact zeros of each element of a
 //                 physics field over the records from <s> seconds after the
 //                 first one (default 0): a settled value and its spread
@@ -67,7 +70,7 @@ int stats(const ShmLog& log, const char* field, double from) {
 
 // --dump n: the field's values record by record (packetId first), n records
 // from <s> seconds on — for patterns a mean cannot show.
-int dump(const ShmLog& log, const char* field, double from, int count, long fromPacket) {
+int dump(const ShmLog& log, const char* field, double from, int count, long fromPacket, bool physicsAt) {
     const FieldInfo* info = nullptr;
     PageKind kind = PageKind::Physics;
     for (auto k : {PageKind::Physics, PageKind::Graphics, PageKind::Static}) {
@@ -87,11 +90,19 @@ int dump(const ShmLog& log, const char* field, double from, int count, long from
     const double freq = static_cast<double>(log.header.qpcFrequency);
     const auto start = pages.front()->qpc;
     int shown = 0;
+    const auto physics = log.pages(PageKind::Physics);
+    std::size_t ph = 0;
     for (const auto* p : pages) {
         if (static_cast<double>(p->qpc - start) / freq < from) continue;
         if (p->packetId() < fromPacket) continue;
         if (shown++ == count) break;
         std::printf("%d", p->packetId());
+        if (physicsAt) {
+            // The last physics record the logger read before this one (by
+            // the logger's own QPC stamps; -1 before the first).
+            while (ph < physics.size() && physics[ph]->qpc <= p->qpc) ++ph;
+            std::printf(" %d", ph == 0 ? -1 : physics[ph - 1]->packetId());
+        }
         // %.9g: every float printed round-trips to its exact bits.
         for (int i = 0; i < info->count; ++i) std::printf(" %.9g", fieldValue(p->bytes, *info, i));
         std::printf("\n");
@@ -111,6 +122,7 @@ int main(int argc, char** argv) {
     int dumpCount = 0;
     double from = 0.0;
     long fromPacket = -1;
+    bool physicsAt = false;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--channels") channels = true;
@@ -118,6 +130,7 @@ int main(int argc, char** argv) {
         else if (a == "--from" && i + 1 < argc) from = std::atof(argv[++i]);
         else if (a == "--dump" && i + 1 < argc) dumpCount = std::atoi(argv[++i]);
         else if (a == "--packet" && i + 1 < argc) fromPacket = std::atol(argv[++i]);
+        else if (a == "--physics-at") physicsAt = true;
         else {
             std::fprintf(stderr, "unknown argument %s\n", a.c_str());
             return 2;
@@ -166,7 +179,7 @@ int main(int argc, char** argv) {
             }
         }
     }
-    if (statsField && dumpCount > 0) return dump(*log, statsField, from, dumpCount, fromPacket);
+    if (statsField && dumpCount > 0) return dump(*log, statsField, from, dumpCount, fromPacket, physicsAt);
     if (statsField) return stats(*log, statsField, from);
     return 0;
 }

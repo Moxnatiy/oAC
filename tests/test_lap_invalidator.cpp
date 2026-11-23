@@ -34,7 +34,8 @@ int main() {
     in.penaltyMode = PenaltyMode::CutDetection;
     in.speedMS = 20.0f; // 72 km/h > 35
     l.step(in);
-    CHECK(l.isInPenaltyZone() && l.penaltyRequested() && l.lastBlackFlagTime() == 2.0f);
+    // CutDetection above 35 km/h with a black-flag surface: TimeTransponder::addCut.
+    CHECK(l.isInPenaltyZone() && l.cutsRequested() == 1 && !l.penaltyRequested() && l.lastBlackFlagTime() == 2.0f);
     // Back on track: the zone is left.
     in.surfaces = {&track, &track, &track, &track};
     l.step(in);

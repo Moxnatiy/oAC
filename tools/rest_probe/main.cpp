@@ -235,6 +235,8 @@ int main(int argc, char** argv) {
     physics::TrackSurfaces& trackSurfaces = trackPhysics->surfaces;
     // The PIT spawn set (TrackAvatar::initRespawnPositionSet) and its entry 0.
     const std::vector<const model::Kn5File*> modelPtrs = trackPhysics->modelPointers();
+    // TrackAvatar::initTimeLines, in TrackAvatar's ctor — before any car.
+    physics::initTimeLines(engine.trackTiming, modelPtrs);
     const auto pits = physics::spawnPositionSet(trackSurfaces, modelPtrs, "PIT");
     if (pits.empty()) {
         std::fprintf(stderr, "no AC_PIT_0 in %s\n", trackDir.string().c_str());
@@ -289,6 +291,19 @@ int main(int argc, char** argv) {
         };
     }
     physics::Car c(core, engine, trackSurfaces, carFiles->files(&mainRandom, car));
+    // The transponder's events with the step they came on — the measure
+    // against the original's graphics page (iLastTime, lastSectorTime).
+    std::printf("time lines: %zu\n", engine.trackTiming.timeLines.size());
+    c.transponder().evOnSectorSplit.push_back([&engine](const physics::OnSectorSplitEvent& e) {
+        std::printf("SECTOR SPLIT step %u: sector %u time %u cuts %u\n", engine.stepCounter(), e.sectorIndex,
+                    e.sectorTime, e.cuts);
+    });
+    c.transponder().evOnLapCompleted.push_back([&engine](const physics::OnLapCompletedEvent& e) {
+        std::printf("LAP COMPLETED step %u: time %u count %u valid %d cuts %d splits", engine.stepCounter(), e.lapTime,
+                    e.lapCount, e.isValid ? 1 : 0, e.cuts);
+        for (auto s : e.splits) std::printf(" %u", s);
+        std::printf("\n");
+    });
     // initOffline's DynamicTempData, after the cars (main thread's rand).
     if (!raceIniPath.empty()) physics::makeDynamicTempData(engine, mainRandom);
     c.setupManager().carName = car;

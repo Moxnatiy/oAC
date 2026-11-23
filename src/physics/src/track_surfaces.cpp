@@ -219,4 +219,32 @@ std::vector<core::mat44f> spawnPositionSet(const TrackSurfaces& track, const std
     return out;
 }
 
+void initTimeLines(TrackTiming& timing, const std::vector<const model::Kn5File*>& models) {
+    auto find = [&](const std::string& name) -> const model::Kn5Node* {
+        for (const auto* m : models) {
+            if (const auto* n = findNode(m->root, name)) return n;
+        }
+        return nullptr;
+    };
+    auto pos = [](const model::Kn5Node* n) { return core::vec3f{n->matrix.M41, n->matrix.M42, n->matrix.M43}; };
+    for (int n = 0;; ++n) {
+        const auto* l = find("AC_TIME_" + std::to_string(n) + "_L");
+        const auto* r = find("AC_TIME_" + std::to_string(n) + "_R");
+        if (!l || !r) break;
+        timing.addTimeLine(pos(l), pos(r), TimeLineType::Default);
+    }
+    const auto* sl = find("AC_AB_START_L");
+    const auto* sr = find("AC_AB_START_R");
+    const auto* fl = find("AC_AB_FINISH_L");
+    const auto* fr = find("AC_AB_FINISH_R");
+    if (sl && sr && fl && fr) {
+        std::printf("TRACK IS AN OPENTRACK\n");
+        timing.addTimeLine(pos(sl), pos(sr), TimeLineType::ABStart);
+        timing.addTimeLine(pos(fl), pos(fr), TimeLineType::ABFinish);
+    }
+    const auto* ol = find("AC_OPEN_FINISH_L");
+    const auto* orr = find("AC_OPEN_FINISH_R");
+    if (ol && orr) timing.addTimeLine(pos(ol), pos(orr), TimeLineType::Default);
+}
+
 } // namespace oac::physics

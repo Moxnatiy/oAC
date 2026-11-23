@@ -192,6 +192,8 @@ public:
     float thermalInput() const { return thermalInput_; } // TyreStatus::thermalInput
     const core::vec3f& contactPoint() const { return contactPoint_; }
     const core::vec3f& contactNormal() const { return contactNormal_; }
+    // Tyre::getWorldPosition (0x140280630): Tyre::worldPosition, a copy.
+    const core::vec3f& worldPosition() const { return worldPosition_; }
     const core::vec3f& roadHeading() const { return roadHeading_; }
     // Tyre::unmodifiedContactPoint: the ray's hit point, written in
     // Tyre::step (0x140283800) only on contact with M22 > 0.35, before the

@@ -7,6 +7,7 @@
 #include "config/curve.h"
 #include "core/math.h"
 #include "physics/core.h"
+#include "physics/time_line.h"
 
 #include <cstdint>
 #include <functional>
@@ -65,6 +66,10 @@ public:
     std::vector<std::function<void(double)>> onPreStep;      // evOnPreStep
     std::vector<std::function<void(double)>> onStepCompleted; // evOnStepCompleted (with physicsTime)
     std::function<void(float)> trackStep;  // Track::step — not reversed yet
+    // PhysicsEngine::track's timing lines (Track +0x28, +0x88, +0x130),
+    // filled by TrackAvatar::initTimeLines before any car is built (Car::Car
+    // hands them to TimeTransponder::init).
+    TrackTiming trackTiming;
     std::function<void(float)> windStep;   // an instrument: called right after stepWind
 
     // The fields PhysicsEngine::PhysicsEngine (0x140262430) sets, in its

@@ -125,6 +125,10 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     setupManager_->initItems(s, t, brakeSystem_.get(), arbs, &aero_.wings, drivetrain_.get());
     // Telemetry, SplineLocator: not ported. StabilityControl::init (0x1402bfa30).
     stabilityControl_.init();
+    // DriftModeComponent, PerformanceMeter, LapInvalidator, PenaltyManager
+    // inits (not ported), damageZoneLevel cleared, then TimeTransponder::init
+    // (the call at 0x14026d3a8) on the track's timing lines.
+    transponder_.init(engine_.trackTiming);
     // The end of Car::Car (0x14026d687..0x14026d717): powerClassIndex =
     // getMaxPowerW · (1.0f / getTotalMass(true)), printed with the power in
     // HP (· 0.00134102f, 0x1404f7864) and the mass. carHalfWidth (max of
@@ -242,7 +246,7 @@ void Car::initColliderMesh(const model::Kn5Node& mesh, const core::mat44f& matri
     body_->addMeshCollider(verts, mesh.indices, matrix, 4, 0x1e, physicsGUID_ + 1);
 }
 
-void Car::forcePosition(const core::vec3f& p, bool) {
+void Car::forcePosition(const core::vec3f& p, bool invalidateLap) {
     core::vec3f pos = p;
     pos.y = pos.y + getBaseCarHeight() + 0.01f; // 0x3c23d70a
     reset();
@@ -257,7 +261,9 @@ void Car::forcePosition(const core::vec3f& p, bool) {
     brakeSystem_->reset(engine_.ambientTemperature);
     for (auto& t : tyres_) t->reset();
     drivetrain_->setCurrentGear(1, true, controls.gas);
-    // TimeTransponder::invalidate, evOnForcedPositionCompleted: not ported.
+    // TimeTransponder::invalidate when asked (the call at 0x14026ff94);
+    // evOnForcedPositionCompleted: not ported.
+    if (invalidateLap) transponder_.invalidate();
     body_->stop();
     fuelTankBody_->stop();
     framesToSleep_ = 50;
@@ -505,7 +511,7 @@ void Car::step(float dt) {
     // DriftModeComponent, PerformanceMeter (not ported — none touches the
     // bodies), LapInvalidator::step (0x1402c0580), PenaltyManager (not
     // ported); then SplineLocator (not ported), StabilityControl::step
-    // (0x1402bfa50); TimeTransponder, FuelLapEvaluator: not ported.
+    // (0x1402bfa50); TimeTransponder (below); FuelLapEvaluator: not ported.
     {
         LapInvalidatorInputs in;
         in.physicsTime = engine_.physicsTime();
@@ -517,6 +523,7 @@ void Car::step(float dt) {
         in.hasControlsProvider = true;
         in.speedMS = speed_;
         lapInvalidator_.step(in);
+        for (int c = 0; c < lapInvalidator_.cutsRequested(); ++c) transponder_.addCut();
         if (lapInvalidator_.penaltyRequested() && !penaltyWarned_) {
             std::printf("WARNING: a penalty (PenaltyMode %d) is not ported\n", engine_.penaltyMode);
             penaltyWarned_ = true;
@@ -530,6 +537,18 @@ void Car::step(float dt) {
         for (int i = 0; i < 4; ++i) in.slipAngleRAD[i] = tyres_[i]->status().slipAngleRAD;
         if (const auto torque = stabilityControl_.step(dt, in)) body_->addLocalTorque(*torque);
     }
+    {
+        // TimeTransponder::step (the call at 0x140276755), every car.
+        TimeTransponderInputs in;
+        in.tyre0WorldPosition = tyres_[0]->worldPosition();
+        in.sessionType = engine_.sessionInfo().type;
+        in.sessionStartTimeMS = engine_.sessionInfo().startTimeMS;
+        in.physicsTime = engine_.physicsTime();
+        in.stepCounter = engine_.stepCounter();
+        in.physicsGUID = physicsGUID_;
+        transponder_.step(engine_.trackTiming, in);
+    }
+    // FuelLapEvaluator::step: not ported.
 }
 
 } // namespace oac::physics

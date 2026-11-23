@@ -18,6 +18,8 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
         std::printf("ERROR: %s\n", error.c_str());
         return nullptr;
     }
+    // TrackAvatar::initTimeLines, in TrackAvatar's ctor — before any car.
+    physics::initTimeLines(s->engine_.trackTiming, s->track_->modelPointers());
     s->files_ = physics::loadCarFiles(root, car, &error);
     if (!s->files_) {
         std::printf("ERROR: %s\n", error.c_str());

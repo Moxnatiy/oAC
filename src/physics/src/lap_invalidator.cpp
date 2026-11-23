@@ -5,6 +5,7 @@ namespace oac::physics {
 // LapInvalidator::step (0x1402c0580).
 void LapInvalidator::step(const LapInvalidatorInputs& in) {
     penaltyRequested_ = false;
+    cutsRequested_ = 0;
     // Within collisionSafeTime of the last car–car collision nothing counts
     // (COMISD + JNC, 0x1402c05a8: unordered counts as "within").
     if (!(in.physicsTime - in.lastCollisionWithCarTime >= collisionSafeTime_)) {
@@ -50,18 +51,20 @@ void LapInvalidator::step(const LapInvalidatorInputs& in) {
 }
 
 // LapInvalidator::onEnterPenaltyZone (0x1402c03d0): what each mode asks for.
-// CutGas: with blackFlagTime > 0 and above 35 km/h, Car::addPenalty(time).
-// InvalidateLap: TimeTransponder::addCut. RecoverTime (once per zone):
-// with PerformanceMeter data, Car::addPenalty(5.0) and penaltyPerfTarget =
-// the current split's t + 5.0. CutDetection: with blackFlagTime > 0 and
-// above 35 km/h, TimeTransponder::addCut. None of these is ported: the
-// request is reported.
+// CutGas: with blackFlagTime > 0 and above 35 km/h, Car::addPenalty(time)
+// — not ported, reported. InvalidateLap: TimeTransponder::addCut (the call
+// at 0x1402c0475). RecoverTime (once per zone): with PerformanceMeter data,
+// Car::addPenalty(5.0) and penaltyPerfTarget = the current split's t + 5.0
+// — not ported, reported. CutDetection: with blackFlagTime > 0 and above
+// 35 km/h (speed · 3.6f > 35.0f, 0x40666666, 0x420c0000), addCut.
 void LapInvalidator::onEnterPenaltyZone(const LapInvalidatorInputs& in, int, float blackFlagTime) {
     const bool fast = in.speedMS * 3.6f > 35.0f;
     switch (in.penaltyMode) {
-    case PenaltyMode::CutGas:
-    case PenaltyMode::CutDetection: penaltyRequested_ = 0.0f < blackFlagTime && fast; break;
-    case PenaltyMode::InvalidateLap:
+    case PenaltyMode::CutGas: penaltyRequested_ = 0.0f < blackFlagTime && fast; break;
+    case PenaltyMode::CutDetection:
+        if (0.0f < blackFlagTime && fast) ++cutsRequested_;
+        break;
+    case PenaltyMode::InvalidateLap: ++cutsRequested_; break;
     case PenaltyMode::RecoverTime: penaltyRequested_ = true; break;
     case PenaltyMode::Nothing: break;
     }

@@ -7,10 +7,10 @@
 // Car::stepComponents' tail).
 //
 // Not ported: what a penalty zone does — Car::addPenalty, clearPenalty,
-// getPenaltyTime (PenaltyMode CutGas), TimeTransponder::addCut
-// (InvalidateLap, CutDetection), PerformanceMeter (RecoverTime). `step`
-// reports the request instead (`penaltyRequested`), and the car prints that
-// it is not ported.
+// getPenaltyTime (PenaltyMode CutGas), PerformanceMeter (RecoverTime).
+// `step` reports the request instead (`penaltyRequested`), and the car prints
+// that it is not ported. TimeTransponder::addCut (InvalidateLap,
+// CutDetection) is counted (`cutsRequested`) and applied by the car.
 
 #include "physics/track_surfaces.h"
 
@@ -44,6 +44,9 @@ public:
     // Set by the last step when onEnterPenaltyZone (0x1402c03d0) or the
     // CutGas clear asked for an effect that is not ported.
     bool penaltyRequested() const { return penaltyRequested_; }
+    // TimeTransponder::addCut calls the last step made (InvalidateLap,
+    // CutDetection); the car applies them to its transponder right away.
+    int cutsRequested() const { return cutsRequested_; }
 
 private:
     void onEnterPenaltyZone(const LapInvalidatorInputs& in, int tyresOut, float blackFlagTime);
@@ -55,7 +58,8 @@ private:
     int currentTyresOut_ = -1;          // +0x10
     bool isInPenaltyZone_ = false;      // +0x14
     float lastBlackFlagTime_ = 0.0f;    // +0x18
-    bool penaltyRequested_ = false;     // ours: not in the original
+    bool penaltyRequested_ = false;
+    int cutsRequested_ = 0; // ours: not in the original     // ours: not in the original
 };
 
 } // namespace oac::physics

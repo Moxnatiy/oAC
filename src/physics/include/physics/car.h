@@ -29,6 +29,7 @@
 #include "physics/drivetrain.h"
 #include "physics/engine.h"
 #include "physics/lap_invalidator.h"
+#include "physics/time_transponder.h"
 #include "physics/setup.h"
 #include "physics/setup_screen.h"
 #include "physics/speed_limiter.h"
@@ -96,7 +97,8 @@ public:
     // Car::forceRotation (0x140270040) to face `dir`, Car::forcePosition
     // (0x14026fe10) with `pos` on the ground (lifted by getBaseCarHeight +
     // 0.01), both as CarAvatar::forcePosition's physics-thread lambda calls
-    // them. TimeTransponder, the spline locator, the damage: not ported.
+    // them (forcePosition's TimeTransponder::invalidate included). The
+    // spline locator, the damage: not ported.
     void forceRotation(const core::vec3f& dir);
     void forcePosition(const core::vec3f& pos, bool invalidateLap);
     // Car::initColliderMesh (0x140273b20), called by CarAvatar::initPhysics
@@ -132,6 +134,8 @@ public:
     AutoShifter& autoShift() { return autoShift_; }
     StabilityControl& stabilityControl() { return stabilityControl_; }
     const LapInvalidator& lapInvalidator() const { return lapInvalidator_; } // Car::lapInvalidator (+0x3a18)
+    TimeTransponder& transponder() { return transponder_; }                  // Car::transponder (+0x1f8)
+    const TimeTransponder& transponder() const { return transponder_; }
     AeroMap& aeroMap() { return aero_; } // Car::aeroMap (+0xab8)
     float ballastKG() const { return ballastKG_; }
     float airDensity() const { return aero_.airDensity; } // aeroMap.airDensity
@@ -229,7 +233,8 @@ private:
     TractionControl tractionControl_; // Car::tractionControl
     StabilityControl stabilityControl_; // Car::stabilityControl (+0x34f0)
     LapInvalidator lapInvalidator_;     // Car::lapInvalidator (+0x3a18)
-    SpeedLimiter speedLimiter_;         // Car::speedLimiter (+0xaa8)
+    TimeTransponder transponder_;       // Car::transponder (+0x1f8)
+    SpeedLimiter speedLimiter_;        // Car::speedLimiter (+0xaa8)
     bool penaltyWarned_ = false;        // ours: the not-ported warning printed once
     // [CONTROLS] STEER_LOCK, STEER_RATIO (Car::initCarData; Car 0x174,
     // 0x178) and Car::step's finalSteerAngleSignal (0x8).

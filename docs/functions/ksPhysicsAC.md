@@ -2243,3 +2243,130 @@ b's`.
 
 Ported: `physics/ai_spline.h` (loadFast with both readers, payloadAt
 Position; the grid of version 7 not read).
+
+## Lap timing — `TimeLine` (0x38), `TimeTransponder` (0x98), `Track`'s time lines — ported 2026-11-23
+
+Decompilation `ghidra_projects/decomp/timetransponder.c`, `timeline.c`,
+`oddtime.c`; disassembly `timing.asm` (not in git). The helper model's
+step lists of `step`, `onTimeLinePassed`, `lap`, `split`
+(`ghidra_projects/helper/timetransponder/`) agreed line for line with this
+reading.
+
+**Where the lines come from.** `TrackAvatar::initTimeLines` (0x1401cbc90,
+called by `TrackAvatar::TrackAvatar` at 0x1401c5780, before any car) looks
+up nodes under `sim->trackNode` with `Node::findChildByName(name, true)`
+(vtable +0x28; `MOV R8B,1` at every call): for n = 0, 1, … `AC_TIME_<n>_L`
+and `AC_TIME_<n>_R` — both found → `Track::addTimeLine(L, R, Default)` with
+each node's **local** translation (`Node::matrix` M41..M43, +0x38..+0x40);
+the first missing pair ends the loop. Then `AC_AB_START_L/R` and
+`AC_AB_FINISH_L/R`, all four found → `TRACK IS AN OPENTRACK`, `addTimeLine(
+START_L, START_R, ABStart)`, `addTimeLine(FINISH_L, FINISH_R, ABFinish)`;
+then `AC_OPEN_FINISH_L/R` → `addTimeLine(…, Default)`. Line 0 is the
+finish; line k > 0 ends sector k − 1. magione: 2 lines.
+
+**`Track::addTimeLine(p0, p1, type)`** (0x140278040): `TimeLine(p0, p1, id =
+timeLines.size(), type)` appended. `type − ABStart < 2` → `isOpen = true`;
+otherwise the midpoint `((p1 + p0) · 0.5f)` per axis (0x1414196ec) on the
+best-lap spline (`AISplineRecorder::getBestLapSpline` 0x1402951a0 =
+`&bestLapSpline`; `InterpolatingSpline::worldToSpline(mid, −1)`, kml.md)
+appended to `sectorsNormalizedPositions` (Track +0x130). **`Track::
+getSector(pos)`** (0x140278220, only `evaluateTimeFromTrackSpline` calls
+it): the first k ≥ 1 with `s[k−1] < pos < s[k]` → k − 1 (`s[k−1] ≤ pos` and
+`pos ≠ s[k−1]`), else size − 1.
+
+**`TimeLine::TimeLine(p0, p1, id, type)`** (0x1402cadb0, from the
+disassembly): both points copied, then **both y set to 0**; `length` =
+`(dy² + dx²) + dz²` of p0 − p1 (squared — no root); the direction (dx, dy,
+dz) = p0 − p1, its root `√((dy² + dx²) + dz²)`, normalised by `1.0f / len`
+(0x1414196f0) unless it compares equal to 0 (UCOMISS + JZ, an unordered
+one too); `planeNormal = (dy·0 − dz, dz·0 − dx·0, dx − dy·0)` — the zero
+products are computed.
+
+**`TimeLine::check(p)`** (0x1402caef0): only p.x and p.z read; `d0 =
+((−p0.y)² + (p.x − p0.x)²) + (p.z − p0.z)²` > length (COMISS + JA: a NaN
+stays in range) → `eOutOfRange` (0); the same for p1; else `((−p0.y)·n.y +
+(p.x − p0.x)·n.x) + (p.z − p0.z)·n.z > 0` (SETA) → `ePositiveSide` (2), else
+`eNegativeSide` (1). So a line covers the lens where both ends are within
+the line's length.
+
+**`TimeTransponder`** (Car +0x1f8): `t` (ms of the current lap), `lastLap`,
+`bestLap`, `lapCount`, `finishLinePassed`, `wasLastLapValid`, `status`
+(TimeLineStatus {isValid, lastResponse, lastTime}, 0xc each), `lastLapSplits`,
+`bestLapSplits` (sized and cleared only — none of the transponder's own
+functions writes it), `currentSplits`, `car`, `isFirstLapArmed`, `cuts`,
+`extInvalid`, `openTrackState`, `isOpenTrack`. `Car::Car` (0x14026bf00)
+zeroes all; **`init(car)`** (0x1402907c0, the call at 0x14026d3a8 after
+PenaltyManager::init): counters and cuts 0, finishLinePassed and
+wasLastLapValid false, `isOpenTrack = track->isOpen`, status resized to the
+line count, the three split vectors to the same count with 0.
+
+**`step(dt)`** (0x1402911f0, Car::stepComponents' call at 0x140276755,
+every car, after StabilityControl): `finishLinePassed = false`; for each
+line i: r = `check(tyres[0].getWorldPosition())` (0x140280630:
+`Tyre::worldPosition`); `st = getStatus(i)` (out of range: "ERROR:
+TimeTransponder::getStatus, index out of bound:" and ksGenerateCrash);
+r == Positive and `st.lastResponse` == Negative → on a closed track and a
+`Default` line: `onTimeLinePassed(i, i == 0)`, then `valid =
+wasLastLapValid && isValid()`, i == 0 → `lap(valid)`, else `split(i − 1)`;
+on an open track: `ABStart` → openTrackState Started, cuts 0, t 0,
+extInvalid false; `ABFinish` → `onTimeLinePassed(i, true)`, `lap(true)`,
+NotStarted. Every line: `st.lastResponse = r` (after `lap`, which clears
+the statuses). Then, unless a Race (SessionType 3) whose `startTimeMS −
+physicsTime > 0`: **`t = (uint)(int64)((double)t + 3.0)`** (3.0 at
+0x1404c80e8, the add at 0x140291399) — the clock counts steps, not dt — and
+on an open track not started, cuts and t back to 0.
+
+**`onTimeLinePassed(i, isFinish)`** (0x140290c20): `status[i].isValid =
+true`; **`time = (uint)(int64)(getOddTimeOffset() + (double)t)`** where
+`PhysicsEngine::getOddTimeOffset` (0x140263a90) is `(double)(stepCounter %
+3)` (stepCounter unsigned) — 0, 1 or 2 ms on top of the 3-ms clock;
+`status[i].lastTime = time`. Not the finish: i == 1 → `currentSplits[0] =
+status[1].lastTime`; else `currentSplits[i−1] = status[i].lastTime −
+status[i−1].lastTime`. The finish: `Car::getPenaltyTime() > 0` →
+`setBlackFlag(true, eCut)`, invalidate; else `PenaltyManager::
+checkBlackFlag` → `setBlackFlag(true, eJumpStart)`, invalidate; else
+finishLinePassed true and, **when `isValid()`**: wasLastLapValid true;
+`t < bestLap || bestLap == 0` (**t**, not time: CMP at 0x140290d00) →
+bestLap = time; lapCount + 1; lastLap = time; `lastLapSplits[0] =
+status[1].lastTime`, `lastLapSplits[k] = (k == n−1 ? status[0] :
+status[k+1]).lastTime − status[k].lastTime` (with one line it reads past
+`status` — not measured); **t = 0**. Not valid: wasLastLapValid false;
+lapCount 0 and isFirstLapArmed → t 0, cuts 0, Kers::reset / ERS::reset when
+present. Either way extInvalid false and `PenaltyManager::
+decreasePitPenaltyLaps(lastLap != 0)`.
+
+**`lap(valid)`** (0x140290a50): nothing while `lastLap == 0`; otherwise
+prints `LAP VALID: %d CUTS:%d, COUNT: %u`, fires `Car::evOnLapCompleted`
+with OnLapCompletedEvent {carIndex = physicsGUID, lapTime = **lastLap** (the
+last *valid* lap — an invalid crossing re-sends it), lapCount, splits =
+`getLastLapSplits()` (0x1402906b0, a copy), eventTime = physicsTime,
+isValid = valid, cuts}, clears every status {false, 0, 0} and cuts.
+**`split(i)`** (0x140291150): `evOnSectorSplit` {physicsGUID, i,
+currentSplits[i], cuts}. **`isValid`** (0x140290980): open track → true;
+any status not valid → false; else `status` non-empty and !extInvalid.
+**`invalidate`** (0x1402908f0; Car::forcePosition's call at 0x14026ff94):
+statuses {false, 0, 0}, currentSplits 0. **`reset`** (0x140290e60): t,
+lastLap, bestLap, lapCount, cuts 0, extInvalid false, statuses {false, 0,
+0}, bestLapSplits and lastLapSplits 0, NotStarted (currentSplits,
+finishLinePassed, wasLastLapValid, isFirstLapArmed kept). `addCut`
+(0x140290680, from LapInvalidator::onEnterPenaltyZone at 0x1402c0475 —
+InvalidateLap always, CutDetection with a black-flag surface above
+35 km/h), `armFirstLap` (0x140290690, lambda b580276a's call at
+0x1400d0a12 — who queues it is not read).
+
+**What the graphics page shows** (`SharedMemoryWriter::update`,
+0x140186230): `iCurrentTime` = `RaceManager::getCurrentLap(avatar).time`,
+offline `CarAvatar::physicsState.lapTime` — `Car::getPhysicsState`
+(0x140270d70) copies `transponder.t`, `lastLap`, `bestLap`, `lapCount` into
+the physics state, which the avatar takes once per graphics frame. The
+lap and sector fields (iLastTime, lastSectorTime, completedLaps) come from
+RaceManager's getters over RaceTimingServices' LapDB, fed by the events —
+not read yet.
+
+Ported: `physics/time_line.h` (TimeLine, TrackTiming::addTimeLine without
+the sector positions), `physics/time_transponder.h` (whole; the penalty
+manager, black flags, KERS/ERS resets not ported), `physics::
+initTimeLines` (track_surfaces.h) over the track's kn5 trees, the car's
+step, init and forcePosition's invalidate, LapInvalidator's addCut. Test:
+`tests/test_time_transponder.cpp`. Measured on lap3: docs/research/
+06-driven-case.md, "Lap timing".

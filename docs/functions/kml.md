@@ -90,6 +90,25 @@ step**. Last `m_length = total`. `points[0].pointLength` is not touched.
 
 Ported: `core/spline.h` (Spline, InterpolatingSpline with Catmull-Rom).
 Not read: the other interpolation modes, the grid (`buildGrid`, `loadGrid`,
-`saveGrid`, `closestPointIndexGrid`), `worldToSpline`, `getPointSmooth`,
+`saveGrid`, `closestPointIndexGrid`), `getPointSmooth`,
 `getSplineDirection`, `closestPointIndex*`, `loadFromCSV`, `reverse`,
 `applyMatrix`, `CubicSpline`.
+
+### `InterpolatingSpline::worldToSpline(p, index)` (0x1401f3bf0) — read 2026-11-23, not ported
+
+Decompilation `ghidra_projects/decomp/w2s.c`, disassembly `w2s.asm` (the
+grouping is to be taken from there when ported). index −1: 0 for an empty
+spline, else `closestPointIndexGrid(p)` when a grid exists, else
+`Spline::closestPointIndex(p)`. The normalised positions of the points
+`wrapIndex(index − 1)`, `index`, `index + 1` (each the point's +0xc
+length / `Spline::length()`, 0 for an empty or zero-length spline): a, m,
+b. The distances from p to `splineToWorld(a)` and `splineToWorld(b)`
+(square root only when non-zero). The nearer side (b when |b| ≤ |a|) sets
+the span — `b − m` (+1 when negative), or `a − m` mirrored to `−(1 − (a −
+m))` when positive — then **10 halvings** from u = 0.5 with step 0.25: the
+two candidates `(u ∓ step)·span + m` (wrapped into [0, 1] by ±1 on a closed
+spline — `1.0f`, `−1.0f` — or `boundInsideSpline` on an open one), each to
+world and measured against p, u moves to the nearer one, step · 0.5f. The
+result `span·u + m`, wrapped the same way. Used by `Track::addTimeLine`
+(the sector positions) and, by its name, the spline locator — the next
+pass, with `SplineLocator` and the page's `normalizedCarPosition`.

@@ -77,6 +77,49 @@ Physics reads the lock only there and in `AutoBlip::step`.
 | `orig_brakehold` | unlocked; brake held across the respawn (92580) | step 0 identical to the unlocked ones |
 | `orig_case2` | a fresh session after acs.exe had crashed; `pit` sent after 30 s; Drive; the case 1 inputs | no respawn in the log (no zero-load packet); before it the car carried 10 730 N against its 10 066 N weight, with a pit crew at the car (PitStop) — not understood, not used |
 
+## Lap timing (2026-11-23): the transponder on lap3
+
+The measure: the original's graphics page over lap3 (`orig_lap3.oacshm`,
+`shm_log_info --stats <field> --dump N --physics-at`, the new column giving
+the last physics packet the logger read before each graphics record)
+against `rest_probe`'s transponder events (`SECTOR SPLIT`, `LAP COMPLETED`
+with the step counter), same command as the fourth pass.
+
+| | the original (graphics page) | ours |
+|---|---|---|
+| time lines | — | 2 (AC_TIME_0, AC_TIME_1) |
+| sector 0 | `lastSectorTime` 119209 (≡ 1 mod 3: stepCounter % 3 = 1) | 147799 at step 49267 (49267 % 3 = 1) |
+| lap | `iLastTime` 179243, valid, `lastSectorTime` → 60034 | 207374 at step 69125, valid, splits 147799 / 59575 |
+
+* **`iCurrentTime` is `transponder.t`** (acs.md / ksPhysicsAC.md): over the
+  whole log it is `3·(P − 9228)` for the physics packet P the logger read
+  last — 3 ms a step, as `step` adds — and drops to 3 right after the lap.
+* **The clock's origin differs**: ours runs from the first step (rest_probe
+  sets no race start), the original's from packet 9228 − L (L: how many
+  steps the graphics frame's physics state is behind the last packet the
+  logger read — not established). The race start (`RaceManager::startRace`:
+  drive + 10000 ± 1000 ms on the main thread's rand →
+  `setCurrentSessionStartTime`) is not modelled in rest_probe. So the
+  absolute times differ by a constant 28590 ms.
+* **The sector line is crossed inside the bit-exact window** (packet ≈
+  48965, the window ends at 62127): the original's crossing, from its `t`,
+  is at packet 48965 − L; ours at the step that pairs with packet 48966
+  (±1 in the pairing of our step counter with packets). One to three steps
+  apart, with L unknown — **not established as equal**. The instrument that
+  settles it: poll the original's `Car::transponder` (+0x1f8: `status[i]
+  .lastTime`, `t`) with `PhysicsEngine::stepCounter`, as `ac_setup_probe`
+  does for the setup — a live run.
+* **The finish is outside the window** (packet ≈ 68975, after the two lost
+  packets at 62127): ours' second sector is 153 steps shorter (59575
+  against 60034) — the car's own divergence after the unknown inputs, not
+  the transponder's.
+* The arithmetic matches exactly where it does not depend on the origin:
+  `stepCounter % 3` on each crossing time (1 at the sector, 2 at the finish
+  in both), the last split = lap − sector (60034 = 179243 − 119209), the
+  first crossing of a lap counted only when every line was passed.
+
+Physics unchanged: the run is still bit-exact for 44 975 steps.
+
 ## Fourth pass (2026-10-31): a lap of magione driven by a bot
 
 **The case.** `tools/ac_drive` (`ac_drive.exe <fast_lane.ai> <s> --pit
