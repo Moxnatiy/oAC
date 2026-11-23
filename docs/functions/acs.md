@@ -1403,9 +1403,9 @@ the original's PitStop is in state Idle, `pitPosition` (-71.1407013,
 5.05911636, -75.6775208) = AC_PIT_0 after the ray, the indicator active,
 its matrix and matrixWS the spawn matrix — ours holds the same values.
 
-The green triangles on the asphalt in the original's start-camera shots
-lie ahead of the car (z < −98), where no PIT spawn is: they are not this
-indicator, which sits behind the start camera there. What draws them is
-not established. Ours draws nothing with `ksPerPixelAT` at all (kgl.md,
-"Alpha to coverage") — the indicator, set in front of the camera, casts
-its shadow but is not drawn.
+The indicator's texture is a red marker (its opaque texels average RGB
+(235, 40, 47)) on a thin upright panel up to 4 m tall. The green
+triangles on the asphalt in the original's start-camera shots are not it:
+they lie ahead of the car (z < −98), where no PIT spawn is, while the
+indicator sits behind the start camera there. What draws them is not
+established.

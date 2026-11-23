@@ -285,6 +285,42 @@ int main(int argc, char** argv) {
     }
     std::printf("kgl_probe: depth target: %d of %u pixel channels differ by more than 1/255\n", bad3, W * H * 4);
     bad += bad3;
+
+    // A fourth frame: blend state 2 (alpha to coverage, the kn5 materials
+    // with alphaTested) on the one-sample screen, cleared black: the GL quad
+    // with alpha 1 on the left half, alpha 0.25 on the right. A covered
+    // pixel takes the quad's colour, an uncovered one keeps the clear.
+    const float a1[4] = {0.25f, 0.5f, 0.75f, 1.0f}, aq[4] = {0.25f, 0.5f, 0.75f, 0.25f};
+    MeshVertex a2c[12];
+    quad(a2c, -1, 1, 0, -1, 0.5f, a1);
+    quad(a2c + 6, 0, 1, 1, -1, 0.5f, aq);
+    KGLVertexBuffer* vbA2c = kglCreateVertexBuffer(sizeof a2c, sizeof(MeshVertex), a2c);
+    cmd = SDL_AcquireGPUCommandBuffer(dev);
+    kglBeginFrame(cmd, target, W, H);
+    kglSetViewport(0, 0, static_cast<float>(W), static_cast<float>(H));
+    kglClearColor(clear);
+    kglSetDepthState(2);
+    kglSetBlendState(2);
+    kglSetShader(gl);
+    kglSetVertexBuffer(vbA2c);
+    kglDraw(12, 0);
+    kglSetBlendState(0);
+    kglEndFrame();
+    copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_DownloadFromGPUTexture(copy, &src, &dst);
+    SDL_EndGPUCopyPass(copy);
+    fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    SDL_WaitForGPUFences(dev, true, &fence, 1);
+    SDL_ReleaseGPUFence(dev, fence);
+    std::memcpy(pixels.data(), SDL_MapGPUTransferBuffer(dev, tb, false), pixels.size());
+    SDL_UnmapGPUTransferBuffer(dev, tb);
+    int coveredLeft = 0, coveredRight = 0;
+    for (std::uint32_t y = 0; y < H; ++y)
+        for (std::uint32_t x = 0; x < W; ++x)
+            if (pixels[(y * W + x) * 4 + 2] != 0) ++(x < W / 2 ? coveredLeft : coveredRight);
+    std::printf("kgl_probe: alpha to coverage, one sample: alpha 1 covers %d of %u pixels, alpha 0.25 %d of %u\n",
+                coveredLeft, W * H / 2, coveredRight, W * H / 2);
+    kglDestroyVertexBuffer(vbA2c);
     kglDestroyTexture(colorTex);
     kglDestroyRenderTarget(color);
     kglDestroyRenderTarget(depth);
