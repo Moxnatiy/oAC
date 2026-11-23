@@ -55,6 +55,12 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     session.type = race.getInt("SESSION_0", "TYPE").value_or(0);
     session.laps = race.getInt("SESSION_0", "LAPS").value_or(0);
     session.timeSecs = static_cast<double>(race.getFloat("SESSION_0", "DURATION_MINUTES").value_or(0.0f) * 60.0f);
+    // PhysicsAvatar's lambda 910a5785 copies startTimeMS = session.
+    // startTime: an offline race's is DBL_MAX until RaceManager::startRace
+    // (setCurrentSession, 0x140140df0), so the lap clock stands until the
+    // start. Other sessions: ksGetTime() at setCurrentSession — 0 here (the
+    // physics clock has not started; not measured against the original).
+    if (session.type == 3) session.startTimeMS = 1.7976931348623157e+308;
     std::string spawnSet = race.getString("SESSION_0", "SPAWN_SET");
     if (spawnSet.empty()) spawnSet = "PIT";
     const auto second = s->track_->spawnSet(spawnSet);
@@ -72,7 +78,21 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     s->graphicsPitchRad_ = s->files_->car->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f;
     s->driverEyes_ = s->files_->car->getVector3("GRAPHICS", "DRIVEREYES").value_or(core::vec3f{});
     s->pitPosition_ = pits[0];
+    // CarAvatar's handlers on the Car's evOnLapCompleted / evOnSectorSplit:
+    // into the queues (BufferedChannel).
+    PhysicsSession* self = s.get();
+    s->car_->transponder().evOnLapCompleted.push_back([self](const physics::OnLapCompletedEvent& e) { self->lapQueue_.push_back(e); });
+    s->car_->transponder().evOnSectorSplit.push_back([self](const physics::OnSectorSplitEvent& e) { self->splitQueue_.push_back(e); });
     return s;
+}
+
+void PhysicsSession::goToSpawnPosition(const std::string& set) {
+    const auto spawns = track_->spawnSet(set);
+    if (spawns.empty()) {
+        std::printf("ERROR: no AC_%s_0 in the track\n", set.c_str());
+        return;
+    }
+    physics::goToSpawnPosition(*car_, set, spawns[0]);
 }
 
 void PhysicsSession::update(double nowMs) {

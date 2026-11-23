@@ -61,6 +61,9 @@ public:
     // ends with core->setNoCollisionSteps(250) (0xfa).
     void onNewSession(const SessionInfo& info);
     const SessionInfo& sessionInfo() const { return sessionInfo_; }
+    // setCurrentSessionStartTime (0x140264590): sessionInfo.startTimeMS = t
+    // (RaceManager::startRace's lambda on the physics thread).
+    void setCurrentSessionStartTime(double t) { sessionInfo_.startTimeMS = t; }
     // hasSessionStarted (0x140263c70): t + startTimeMS < physicsTime.
     bool hasSessionStarted(double t) const { return t + sessionInfo_.startTimeMS < physicsTime_; }
 

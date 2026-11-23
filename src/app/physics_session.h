@@ -21,6 +21,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace oac::app {
 
@@ -54,6 +56,15 @@ public:
     // CarAvatar::openINI: one of the car's data files (data.acd first);
     // nullopt when it is absent.
     std::optional<config::Ini> carDataIni(const std::string& name) const;
+    physics::PhysicsEngine& engine() { return engine_; }
+    // CarAvatar::goToSpawnPosition(set): entry 0 of the track's set (the
+    // car's index, 0), as the physics thread's queued lambda does it.
+    void goToSpawnPosition(const std::string& set);
+    // CarAvatar::lapQueue (+0x11f8) and splitQueue (+0x1220): the
+    // transponder's events pushed on the physics step; CarAvatar::
+    // updateFromChannels (0x1400dd390) takes them once per frame, laps first.
+    std::vector<physics::OnLapCompletedEvent> takeLaps() { return std::exchange(lapQueue_, {}); }
+    std::vector<physics::OnSectorSplitEvent> takeSplits() { return std::exchange(splitQueue_, {}); }
 
 private:
     PhysicsSession() : engine_(core_) {}
@@ -68,6 +79,8 @@ private:
     core::vec3f graphicsOffset_, driverEyes_;
     core::mat44f pitPosition_;
     float graphicsPitchRad_ = 0.0f;
+    std::vector<physics::OnLapCompletedEvent> lapQueue_;
+    std::vector<physics::OnSectorSplitEvent> splitQueue_;
 };
 
 } // namespace oac::app

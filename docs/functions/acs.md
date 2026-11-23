@@ -1903,3 +1903,17 @@ count (none → a division by zero in the original; only called with laps).
 **`processDragResults`** (0x140166d70): positions resized to 2; the laps
 from the `DragMode` game object's map (car → laps) — DragMode is not
 ported, nor is this.
+
+**In the app (2026-11-23)**: `app/physics_race_cars.h` is the one car's
+IRaceCars over PhysicsSession (isInPit as CameraModeStart's, the spline
+position from SplineLocatorData, the transponder's lap counts and t, the
+tyres' loads; the black flag, the physics state's isRetired, the compound
+short name, the mandatory-pit penalties not ported). `main.cpp` attaches it
+before setCurrentSession(0), routes setCurrentSession's penalty mode and
+startRace's start time into the PhysicsEngine (`setCurrentSessionStartTime`
+0x140264590), and each frame, before RaceManager::update, hands the
+transponder's queued laps to `onLapCompleted` and splits to the timing
+services (updateFromChannels' order: laps first). PhysicsSession gives the
+physics an offline race's `startTimeMS = DBL_MAX` (the session's start,
+copied by PhysicsAvatar's lambda 910a5785) so the lap clock stands until
+the Drive's startRace. Not measured in the app: no lap is driven there yet.

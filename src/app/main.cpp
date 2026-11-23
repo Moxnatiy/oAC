@@ -46,6 +46,7 @@
 
 #include <array>
 #include "skin_choice.h"
+#include "physics_race_cars.h"
 #include "physics_session.h"
 #include "splash_screen.h"
 #include "sun_animator.h"
@@ -582,6 +583,7 @@ int main(int argc, char** argv) {
     std::optional<app::SunAnimator> sunAnimator;
     app::WeatherManager weatherManager; // Sim::Sim's WEATHER_MANAGER game object
     std::unique_ptr<app::PhysicsSession> physicsSession;
+    std::optional<app::PhysicsRaceCars> raceCars; // what RaceManager reads of car 0
     std::optional<app::CameraModeStart> startCamera;
     std::optional<app::StartCameraOut> startCameraOut;
     std::optional<app::CarAnimations> carAnimations;
@@ -755,6 +757,18 @@ int main(int argc, char** argv) {
         cameraFade.emplace();
         raceManager.emplace(raceSessions, [] { return nowMS(); }, [&] { return gameNow; }, &*cameraFade, &mainRng);
         raceManager->overTimeMult = overTimeMult;
+        if (physicsSession) {
+            // The physics' share (setCurrentSession's penalty mode, the
+            // race start's lambdas) and the cars: initOffline's timing
+            // services and loadSessions' per-car lists. The car's guiName
+            // (ui_car.json) is not read: the car's folder name.
+            raceManager->setPhysicsPenaltyMode = [&](int m) { physicsSession->engine().penaltyMode = m; };
+            raceManager->setPhysicsSessionStartTime = [&](double t) { physicsSession->engine().setCurrentSessionStartTime(t); };
+            raceCars.emplace(*physicsSession, car);
+            raceManager->attachCars(&*raceCars,
+                                    static_cast<int>(physicsSession->engine().trackTiming.sectorsNormalizedPositions.size()),
+                                    nowMS());
+        }
         raceManager->setCurrentSession(0);
         startingLights.emplace(guiTextures, mainRng);
         raceControl.restartCurrentSession = [&] { raceManager->restartCurrentSession(); };
@@ -896,6 +910,16 @@ int main(int argc, char** argv) {
         // ksGetTime()), then the tree's update (RaceManager::update) when
         // deltaT > 0; the race control reads the session against the clock.
         gameNow = nowMS();
+        // CarAvatar::update → updateFromChannels (0x1400dd390): the queued
+        // laps (→ RaceManager::onLapCompleted, lambda 12a6a1fd), then the
+        // splits (→ RaceTimingServices::onSectorSplit, lambda f13f7862).
+        // Where CarAvatar stands among the tree's game objects against
+        // RaceManager is not read: before it here.
+        if (raceManager && physicsSession && dt > 0.0f) {
+            for (const auto& e : physicsSession->takeLaps()) raceManager->onLapCompleted(e);
+            for (const auto& e : physicsSession->takeSplits())
+                if (raceManager->rts) raceManager->rts->onSectorSplit(e);
+        }
         if (raceManager && dt > 0.0f) raceManager->update(dt);
         if (raceManager) {
             raceControl.sessions = raceManager->sessions;
