@@ -21,6 +21,15 @@ docs=~/Documents/"Assetto Corsa"
 mkdir -p "$out"
 out=${out:A}
 cd "$root"
+# The shot lossless: ScreenCapturer's ctor reads system/cfg/assetto_corsa.ini
+# [SCREENSHOT] FORMAT (PNG → imageFormat 1, JPG → 0, BMP → 2; the install
+# has JPG), and kglSaveScreenCapture (0x1400187b0) maps 0 → D3DX11's JPG,
+# 2 → BMP, 3 → DDS, anything else (1, "PNG" too) → JPG — so BMP is the only
+# lossless one. The file is switched to BMP for this run and put back after.
+acini="$G/system/cfg/assetto_corsa.ini"
+cp "$acini" "$out/.assetto_corsa.ini.orig"
+trap 'cp "$out/.assetto_corsa.ini.orig" "$acini" && rm -f "$out/.assetto_corsa.ini.orig"' EXIT
+sed 's/^FORMAT=JPG/FORMAT=BMP/' "$out/.assetto_corsa.ini.orig" > "$acini"
 marker=$(mktemp)
 SteamAppId=244210 SteamGameId=244210 \
   $C/wine --bottle assettocorsa --workdir "$G" "$G/acs.exe" > /dev/null 2>&1 &

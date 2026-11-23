@@ -745,8 +745,12 @@ frame byte for byte the one drawn before by hand.
   240.)
 * `SunAnimator` (0x88: baseAngle 0x58, cloudSpeed 0x5c, timeMult 0x60 = 1,
   timePassed 0x64, velocityMultiplier 0x68 = TIME_MULT, startTime 0x70,
-  skybox 0x78, sim 0x80) — `update(dt)` 0x1401adc10, nothing while the
-  pause menu shows; outside a replay: `timePassed = dt + timePassed`;
+  skybox 0x78, sim 0x80) — `update(dt)` 0x1401adc10, nothing while
+  `sim->pauseMenu` is visible (0x1401adc35: Sim +0x110 → Control +0x150 —
+  the in-race PauseMenu; the ESCMenu shown after loading does **not**
+  stop it: measured 2026-11-23, the original's angle had moved 0.0442°,
+  ~10 s, by a shot 4 s after TIME TO INIT with the ESC menu up — the first
+  frame's dt holds the load); outside a replay: `timePassed = dt + timePassed`;
   `cloudOffset = ((timePassed·0.0044)·vel)·cloudSpeed` (0x3b902de0);
   `angle = clamp(((timePassed·0.0044)·vel) + baseAngle)`: above 80 → 80,
   below −80 or a NaN → −80; `gameTime = (dt·timeMult)·1000 + gameTime`;
@@ -755,9 +759,31 @@ frame byte for byte the one drawn before by hand.
   `getSunDirection(a, b, c)` 0x1401adad0 (for `setSunDirection`, the
   custom direction): not ported.
 
-Ported: `GraphicsManager` (render), `app/sun_animator.h`; the session
-calls `initLighting`, the track's lighting.ini, and the animator each
-frame. **What the frame shows**: ksPerPixel multiplies the sun by a
+* **`WeatherGenerator::loadPreset(path, graphics, mult)`** 0x140227260
+  (read 2026-11-23, `ghidra_projects/decomp/weathergen.c`): INIReader on
+  the weather's weather.ini; not ready → "ERROR: Could not open: %S",
+  fogLinear = 1, false. Else, unconditionally: cloudColor = `[CLOUDS]
+  COLOR · mult`, cloudCover = `[CLOUDS] COVER`, cloudCutoff = `[CLOUDS]
+  CUTOFF`, fogColor = `getFloat3([FOG] COLOR)` · mult per channel,
+  fogBlend = `[FOG] BLEND`, fogLinear = `[FOG] DISTANCE` (0 → 1);
+  updateLightingSetttings; true. The caller is WeatherManager (acs.md,
+  "The weather"), with mult = the weather's colorCurves.ini HDR_OFF_MULT.
+* `lightingSettings.lightColor` (+0xc) is not in cbLighting (0x20 is the
+  sun interpolated from sunLow/sunHigh): it reaches no shader. The
+  original's at a shot was (1, 0.97, 0.92) · 0.598974228 — something
+  scales it; who, not found (FindOperand on 0x3f7851ec: only the ctor).
+
+Ported: `GraphicsManager` (render), `app/sun_animator.h`,
+`render/weather_generator.h`; the session calls `initLighting`, the
+track's lighting.ini, the weather, and the animator each frame.
+
+Measured 2026-11-23 (tools/ac_camera_probe dumps the original's
+lightingSettings at a shot; `captures/camshot3`): before the weather, every
+colour, the fog, the clouds and sunAngleGamma were ours alone (the
+colorCurves.ini of system/cfg, not the weather's); with it all equal but
+lightColor (above), the sun angle (the animator's time: 0.02° apart) and
+gameTime/cloudOffset (the animator's clock — the ctor's gameTime is not
+read). **What the frame shows**: ksPerPixel multiplies the sun by a
 shadow factor it samples from the shadow maps (`sample_compare` on t0–t2
 through cbShadowMaps); with no shadow pass the factor is 0 — ambient only.
 The shadow pass comes next.
@@ -986,9 +1012,10 @@ equal the original's, in the same place (between Sim::Sim and TIME TO
 INIT). The car's paint now reflects the static cube (sky above, the
 model's grass and trees below), as in the original's frames. From the
 original's own camera (tools/ac_camera_probe, `captures/camshot`) the
-reflections land where the original's do; our specular highlights are
-smaller and brighter than its (01-running-the-original.md, "The scene
-camera of a shot") — which term of the shader differs is not established.
+reflections land where the original's do. The highlights first looked
+sharper: they are the sun term, and the lighting was not the weather's;
+with the weather ported they match (01-running-the-original.md, "The
+scene camera of a shot").
 
 ### `PvsProcessor` (acs.pdb 0x9f030) — read 2026-11-23
 

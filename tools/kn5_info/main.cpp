@@ -7,6 +7,7 @@
 //   kn5_info --bounds <file.kn5>     every mesh's vertex bounds, as stored and
 //                                    after its nodes' matrices (row vectors, the
 //                                    translation in M41..M43), parents applied after
+//   kn5_info --material <file.kn5> <name>  one material: its properties and maps
 //
 // The file is read into memory and parsed there; nothing is written.
 
@@ -170,11 +171,39 @@ int boundsOf(const fs::path& path) {
     return 0;
 }
 
+// --material: one material whole — every property's four values and every
+// texture mapping.
+int materialOf(const fs::path& path, const std::string& name) {
+    const auto bytes = readFile(path);
+    const auto r = parseKn5(bytes);
+    if (!r.file) {
+        std::printf("%s: ERROR %s\n", path.string().c_str(), r.error.c_str());
+        return 1;
+    }
+    int found = 0;
+    for (const auto& m : r.file->materials) {
+        if (m.name != name) continue;
+        ++found;
+        std::printf("'%s' shader '%s' blend %u alphatest %u depth %d\n", m.name.c_str(), m.shader.c_str(), m.alphaBlend,
+                    m.alphaTested, m.depthMode.value_or(-1));
+        for (const auto& p : m.properties)
+            std::printf("  %-20s A %.9g  B (%.9g %.9g)  C (%.9g %.9g %.9g)  D (%.9g %.9g %.9g %.9g)\n", p.name.c_str(),
+                        static_cast<double>(p.valueA), static_cast<double>(p.valueB.x), static_cast<double>(p.valueB.y),
+                        static_cast<double>(p.valueC.x), static_cast<double>(p.valueC.y), static_cast<double>(p.valueC.z),
+                        static_cast<double>(p.valueD.x), static_cast<double>(p.valueD.y), static_cast<double>(p.valueD.z),
+                        static_cast<double>(p.valueD.w));
+        for (const auto& t : m.mappings) std::printf("  map %-16s slot %d '%s'\n", t.name.c_str(), t.slot, t.texture.c_str());
+    }
+    if (!found) std::printf("no material '%s'\n", name.c_str());
+    return found ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--all") return all(argv[2]);
     if (argc == 3 && std::string(argv[1]) == "--bounds") return boundsOf(argv[2]);
+    if (argc == 4 && std::string(argv[1]) == "--material") return materialOf(argv[2], argv[3]);
     if (argc == 2) return one(argv[1]);
     std::fprintf(stderr, "usage: kn5_info <file.kn5> | kn5_info --all <directory>\n");
     return 2;

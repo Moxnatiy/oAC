@@ -222,6 +222,33 @@ a few pixels off (its pose at rest after a session start — not
 bit-reproducible, 02-measuring-the-original.md); the GUI is in ours and
 not in the shot (ScreenCapturer hides it for the shot).
 
+**The highlights** (second pass, same day). The bright blobs on the
+paint are the shader's sun term (`sunSpecular` 12, `sunSpecularEXP` 1500
+of CAR_chassis, ksPerPixelMultiMap_damage_dirt): they stay with the cube
+map unbound. The probe now also writes the original's
+`GraphicsManager::lightingSettings` at the shot; against ours almost every
+field differed — the weather (race.ini `[WEATHER] NAME=4_mid_clear`:
+weather.ini and its own colorCurves.ini, HDR_OFF_MULT 0.3, ANGLE_GAMMA
+3.4) was not ported, so ours lit the scene with system/cfg/colorCurves.ini
+alone. With `WeatherManager` ported, and the SunAnimator no longer paused
+by the ESC menu, the fields agree but for the sun's angle (0.02°, the
+animator's clock), gameTime/cloudOffset and lightColor (no shader reads
+it).
+
+**Lossless shots.** ScreenCapturer takes `system/cfg/assetto_corsa.ini
+[SCREENSHOT] FORMAT`, but kglSaveScreenCapture (0x1400187b0) saves
+`FORMAT=PNG` as a JPEG too (imageFormat 1 falls to D3DX11's JPG); `BMP`
+is the lossless one. run.sh switches the install's file to BMP for the run
+and puts it back (its hash checked unchanged after).
+
+Result (`captures/camshot4`, grey_metallic, BMP; region mean |d| over
+255): grass 0.42, barrier 1.03, road 1.30 — the scene equal but for a few
+edge pixels; paint 12.1, rear deck 21.4, wheel 63.4 — the car stands 3 px
+right and 3 px up of ours (its pose at rest after a session start; ours
+is 30 frames in, the original's 4 s) and the wheels' spokes are at another
+angle. The paint's shading and highlights match once that offset is
+accounted for (the difference image is edges and the offset's gradients).
+
 ## Open
 
 * The launcher's UI needs .NET Framework 4.x in the bottle (wine-mono fails, above).

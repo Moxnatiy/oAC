@@ -1489,3 +1489,35 @@ onPostLoad from the scene camera as it is then (not measured); the groove
 handlers are not added (the groove is not ported); the per-frame call
 gets the whole scene for `blurredNode` (with 0 faces a frame it is not
 read).
+
+## The weather — `WeatherManager`, `Sim::applyCustomWeather` (read 2026-11-23, `ghidra_projects/decomp/weather.c`, `sim_weather.c`, `initoffline.c`)
+
+* `RaceManager::initOffline`, after `RaceTimingServices`: when race.ini
+  **has the section** `[WEATHER]`, `Sim::applyCustomWeather([WEATHER]
+  NAME)`.
+* **`Sim::applyCustomWeather(name)`** 0x140198010: `SkyBox::
+  updateCloudsGeneration(sceneCamera's skyBox, name)`; the WeatherManager
+  found among the game objects (`__RTDynamicCast`) → its
+  `applyCustomWeather(name)`; then `content/weather/<name>/weather.ini`
+  through INIReader: when it has `[CAR_LIGHTS]`, `FORCE_ON` (getInt) →
+  `CarAvatar::setHeadlights(≠ 0)` on every car (the install's 1_heavy_fog,
+  2_light_fog, 6_mid_clouds, 7_heavy_clouds have the section).
+* **`WeatherManager`** (0x80; ctor 0x1401d8020: GameObject
+  "WEATHER_MANAGER", `sim`, `lastCustomWeatherName` empty).
+  **`applyCustomWeather(name)`** 0x1401d8110: `Loading custom weather: %S`;
+  `content/weather/<name>/weather.ini` and `…/colorCurves.ini`; mult = 1
+  (0x3f800000), or — when `graphics->videoSettings.ppHDREnabled` (+0x48) is
+  off and the colorCurves.ini opens — its `[HEADER] HDR_OFF_MULT`; the
+  weather.ini exists (`Path::fileExists`) → `WeatherGenerator::loadPreset(
+  it, graphics, mult)` (KunosSim.md), else `ERROR: Could not find: %S`; the
+  colorCurves.ini exists → `GraphicsManager::loadLightingSettings(it)`,
+  else the same error; the name kept in lastCustomWeatherName.
+
+Ported: `app/weather_manager` (not ported: the clouds' generation, the
+headlights). Ours calls it right after the track's lighting.ini, before
+the cars (its log line comes earlier than the original's; it writes only
+the lighting). Measured: see KunosSim.md, "The lighting".
+
+The SunAnimator's pause (0x1401adc35) is `sim->pauseMenu` (Sim +0x110,
+the in-race PauseMenu) visible — ours paused it on the ESCMenu shown after
+loading, wrongly; fixed.

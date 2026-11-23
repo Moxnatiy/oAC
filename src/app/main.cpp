@@ -34,6 +34,7 @@
 #include "starting_lights.h"
 #include "session_view.h"
 #include "sim_cubemaps.h"
+#include "weather_manager.h"
 #include "camera_mode_start.h"
 #include "car_animations.h"
 #include "car_brake_lights.h"
@@ -520,6 +521,7 @@ int main(int argc, char** argv) {
         }
     }
     std::optional<app::SunAnimator> sunAnimator;
+    app::WeatherManager weatherManager; // Sim::Sim's WEATHER_MANAGER game object
     std::unique_ptr<app::PhysicsSession> physicsSession;
     std::optional<app::CameraModeStart> startCamera;
     std::optional<app::StartCameraOut> startCameraOut;
@@ -575,6 +577,12 @@ int main(int argc, char** argv) {
         if (!bench && raceIniData) {
             sunAnimator = app::initLighting(*raceIniData, *screen.graphics());
             app::loadTrackLighting("content/tracks/" + track, *screen.graphics());
+            // initOffline's [WEATHER] NAME → Sim::applyCustomWeather (after
+            // the cars and RaceTimingServices in the original — here before
+            // the cars, so its log line comes earlier; it writes only the
+            // lighting, which nothing between reads).
+            if (raceIniData->hasSection("WEATHER"))
+                app::simApplyCustomWeather(weatherManager, raceIniData->getString("WEATHER", "NAME"), *screen.graphics());
         }
         // The physics of car 0 and the track (initOffline's physics side,
         // with the skin's draw in its place; in the original the track's
@@ -706,9 +714,11 @@ int main(int argc, char** argv) {
         // hidden; with it shown the cursor is the GUI's.
         const bool menuOpen = escMenu != nullptr && escMenu->isVisible();
         if (session) device->setRelativeMouse(interactive && !bench && !menuOpen);
-        // The Sim's game objects' update: the SunAnimator (paused while the
-        // pause menu shows).
-        if (sunAnimator) sunAnimator->update(*screen.graphics(), dt, menuOpen);
+        // The Sim's game objects' update: the SunAnimator, paused while
+        // sim->pauseMenu is visible (0x1401adc35: Sim +0x110 → Control
+        // +0x150) — the in-race PauseMenu, not the ESCMenu shown after
+        // loading; PauseMenu is not ported (hidden), so never paused here.
+        if (sunAnimator) sunAnimator->update(*screen.graphics(), dt, false);
         // The physics thread's passes (stepped here), and CarAvatar's body
         // node at the car's body matrix.
         if (physicsSession) {
@@ -928,8 +938,7 @@ int main(int argc, char** argv) {
                     gm.setViewport(0, 0, gm.videoSettings.width, gm.videoSettings.height);
                     std::vector<kgl::KGLRenderTarget*> shadowRT;
                     for (const auto& rt : shadowMaps->targets()) shadowRT.push_back(rt.kidDepth);
-                    render::renderPass(gm, pass, *session->scene, &shadowRT);
-                });
+                    render::renderPass(gm, pass, *session->scene, &shadowRT);                });
             } else if (bench) {
                 view.draw(*device, *frame, viewProj, items);
             } else {

@@ -226,6 +226,21 @@ int main(int argc, char** argv) {
     std::fprintf(f, "\nsplits");
     for (int i = 0; i < 4; ++i) std::fprintf(f, " %.9g", static_cast<double>(last.splits[i]));
     std::fprintf(f, "\n");
+    // GraphicsManager::lightingSettings (Sim +0x8 game → Game +0x138
+    // graphics → +0x74, LightingSettings 0xb4 bytes) after the shot: 45
+    // floats in acs.pdb's order (a comment line: ours does not read it).
+    {
+        std::uintptr_t sim = 0;
+        for (std::uintptr_t p : findObjects(rel(kVtScreenCapturer), 0xc0))
+            if (rd<std::uint64_t>(p) && p == sc) sim = rd<std::uint64_t>(p + 0x60);
+        const std::uintptr_t graphics = sim ? rd<std::uint64_t>(rd<std::uint64_t>(sim + 0x8) + 0x138) : 0;
+        float l[45] = {};
+        if (graphics && read(graphics + 0x74, l, sizeof l)) {
+            std::fprintf(f, "# lightingSettings");
+            for (float v : l) std::fprintf(f, " %.9g", static_cast<double>(v));
+            std::fprintf(f, "\n");
+        }
+    }
     std::fclose(f);
     std::printf("camera written to %s: %d samples, %d distinct matrices with frameSkip 2 (%s), %d shadow splits\n", argv[1],
                 samples, distinct, distinct >= 2 ? "the last is the shot's" : "ambiguous: one matrix seen", last.splitCount);
