@@ -113,3 +113,78 @@ Ours: the eCar camera after F6, and after Drive as a stand-in for a
 persisted mode that is not ported (the bottle's MODE=0, eCockpit — a
 WARNING says so). The car camera of a frame is not compared with the
 original's yet.
+
+## `CameraOnBoard` — the cockpit camera (read 2026-11-24)
+
+Files: `ghidra_projects/decomp/onboardcam.c`, `siggen.c`, `siggen2.c`,
+`sinsig.asm` (not in git). Ported: `src/app/camera_on_board.h`.
+
+Layout (acs.pdb 0x170): camera 0x58, offset 0x60, sim 0x70, car 0x78,
+stillCamera 0x80, gForceMix 0x84, onBoardFov 0x90, gForceLagMix 0x94,
+headRotationDegrees 0x98, headRotationAnimation 0x9c, headRotationSpeed
+0xa0, shakeMul 0xa4, farPlane 0xa8, lookBackPoints 0xb0,
+customCameraSettings 0xc8 ({pitch, yaw} per car), gForceMixCurrentOffset
+0xe0, shakeFreq 0xec, shakeScale 0xf8, shakeGenerator 0x108,
+isWorldAligned 0x160, trackIR 0x164.
+
+**ctor** (0x1400c84e0): GameObject "CAMERA_ONBOARD"; fov 54, farPlane
+15000; stillCamera false, isWorldAligned **true**; gForceMix (−0.002,
+−0.002, −0.0025); shakeScale (0.001, 0.0002, 0.00015); gForceLagMix 0.8;
+headRotationSpeed 5, headRotationDegrees 60; shakeFreq (100.05 ×3);
+randomBlend 0.5; shakeMul 1. Documents' `cfg/camera_onboard.ini` when it
+opens: [GFORCES] LAG, [ROTATION] HEAD_MAX_DEGREES, SPEED, [SHAKE] FREQ
+(getFloat3), RANDOM, [MODE] IS_WORLD_ALIGNED, FOV (0 → 54) — [GFORCES] MIX
+and [SHAKE] SCALE are **not** read. Documents' `cfg/camera_manager.ini`:
+gForceMix · [SHAKE] GFORCEX/Y/Z, shakeScale · SHAKEMULT. Per car:
+`data/car.ini` [GRAPHICS] ON_BOARD_PITCH_ANGLE · 0.017453f → pitch,
+SHAKE_MUL (0 → 1) → shakeMul, ON_BOARD_LOOKBACK_OFFSET (hasKey) → the
+look-back point ((right + left)·0.5 + x, top + y, rear + z of
+modelBoundaries); Documents' `cfg/cars/<car>/view.ini` [CAMERA]
+ON_BOARD_PITCH_ANGLE, when the file exists, **replaces** the pitch with no
+conversion; yaw 0.
+
+**update(dt)** (0x1400c9ea0): (dt · the replay's timeMult); heading =
+(−body row 3) · −1, up = body row 2, each normalised (√((y²+x²)+z²), ×
+1/length); world-aligned: heading flattened (√(z²+x²)), up (0,1,0);
+`setFromHeadingUp`; fov, farPlane, nearPlane 0.05 (0x3d4ccccd), name
+"ON_BOARD", chromatic aberration and lens flare off,
+`setShadowMapsSplits(1.3, 80, 250, 500)`, exposure =
+CarAvatar::onBoardExposure, min/max = Sim::hdrLevels. The eyes:
+driverEyesPosition through bodyMatrix. Unless VR (or `[VR]
+ENABLE_CAMERA_SHAKE` of system/cfg/assetto_corsa.ini): the g-force offset
+— `g = gForceMix · accG` per axis, into the world by the body's rotation,
+`offset = world + (offset − world) · gForceLagMix`; the shake —
+`k = clamp(speed · 0.01, 0, 1)` (0 while still), freqScale = k ·
+shakeFreq, scale = k · shakeScale, `shakeGenerator.step(dt)`, `s =
+getValue()`; the position = `(shakeMul · offset + s through the body's
+rotation) · clamp(speed · 0.3, 0, 1) + eyes`. Then without TrackIR:
+`lookLeftRight(dt)` unless actionsState bit 9 (look back) or bits 0 and 1
+together → `lookBack()` (the point, rotateHeading(π)).
+
+**`lookLeftRight(dt)`** (0x1400c9b80): s = 1 (bit 0, left), −1 (bit 1,
+right); step = dt · headRotationSpeed; target = |s · degrees| · 0.017453;
+`step < target − |anim|` → anim += step · s; else when target ≠ 0 and the
+signs of s and anim agree → anim = target · s; else back towards 0: `(|anim|
+− step) · sign(anim)`, 0 within a step. `rotateHeading(yaw + anim)`,
+`rotatePitch(pitch)`.
+
+**The shake generator.** `SignalGenerator3D<SinSignalGenerator>` (0x58):
+freqScale 0x8, scale 0x14, randomBlend 0x20, sins[3] 0x28; the ctor sets
+both vectors to 1 and steps sins[0] by 0.5, sins[1] by 1.5 (phases). `step`
+(0x1400c9e10): each sin stepped by `(((float)rand() · 3.0518509e-5 · dt −
+dt) · randomBlend) + dt` — **three main-thread `rand()` per frame** in
+eCockpit. `getValue` (0x1400c99d0): the sins' freqScale from the vector
+(after their step: the step uses the previous frame's), then `sin_i ·
+scale_i`. `SignalGenerator::step` (0x14022d300): `value += (int)(dt · 1000
+· freqScale)`; `SinSignalGenerator::getValue` (0x140218930): `sinf((float)
+value · 0.001)`.
+
+**Modes.** `Sim::onKeyDown` 0x70 (F1): `setMode(eCockpit)` with no fade
+(from eCockpit setMode goes on to eDrivable). `isCameraOnBoard`
+(0x1400336f0): the focused car in eCockpit or eDrivable's eDash.
+
+Ours: eCockpit after Drive (the bottle's LAST_CAMERA MODE=0) and on F1; the
+glances from the keyboard provider's getAction. Not ported: lookBack
+(modelBoundaries), TrackIR, VR, the pause's stillCamera, the exposure, the
+audio listener. A frame of ours from the eyes is not compared with the
+original's yet.

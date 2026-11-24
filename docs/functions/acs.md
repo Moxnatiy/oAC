@@ -1917,3 +1917,78 @@ services (updateFromChannels' order: laps first). PhysicsSession gives the
 physics an offline race's `startTimeMS = DBL_MAX` (the session's start,
 copied by PhysicsAvatar's lambda 910a5785) so the lap clock stands until
 the Drive's startRace. Not measured in the app: no lap is driven there yet.
+
+## The car's 3D: init3D, CarLodManager, the wheel and the drivers (read 2026-11-24)
+
+Files: `ghidra_projects/decomp/caravatar_init.c`, `driver.c` (not in git).
+Ported: `src/app/car_lod_manager.h`, `driver_model.h`, `session_view.cpp`,
+`main.cpp`.
+
+**`CarAvatar::init3D`** (0x1400d3b90), in order: the car node
+(`NodeBoundingSphere` radius 4, `CarNodeSorter::addCar`), `bodyTransform`;
+**`initDriver`** (0x1400d7380: when `data/driver3d.ini` exists,
+`DriverModel(this, graphics, true)` → driverModel_HR, then `(…, false)` →
+driverModel_LR, each a game object of the CarAvatar and its root added to
+bodyTransform); …; the node **"STEER_TRANSFORM"** → steerTransformHR, added
+to bodyTransform, bodyTransform added to the car node; then the
+`ConstrainedObjectsManager`, the suspension avatar and CarLodManager. So
+bodyTransform's children: the HR driver, the LR driver, STEER_TRANSFORM,
+the LOD models.
+
+**`CarLodManager`** (acs.pdb 0xb0: debugMode 0x58, lods 0x60, car 0x78,
+font 0x80, currentLod 0x88, cockpitHRDistance 0x8c, driverHRDistance 0x90,
+proViewNodes 0x98; `CarLodDef` 0x68: filename, in 0x20, out 0x24, index
+0x28, nodes 0x30, cockpitHR 0x48, cockpitLR 0x50, steerHR 0x58, steerLR
+0x60). **ctor** (0x1400e2f80): GameObject "CAR_LOD_MANAGER", a monospaced
+Font 24; `data/lods.ini` (openINI): [COCKPIT_HR] DISTANCE_SWITCH (0 → 2.0);
+driverHRDistance 15, [DRIVER_HR] DISTANCE_SWITCH when the key exists;
+[LOD_n] while the section exists: FILE, IN, OUT (the record starts {0,
+10000}), index n; `loadLod` for each; car 0: the "lodDebug" console
+variable; a handler on the game's Event<float> (+0x210).
+**`loadLod(def)`** (0x1400e4370): a KN5IO with `content/cars/<car>/skins/
+<getCurrentSkin>`; `KN5IO::load(content/cars/<car>/<FILE>)`,
+`GraphicsManager::compile`; the model into def.nodes and under
+bodyTransform; `data/suspensions.ini`; `printf("INIT LOD:%d")`; for i in
+0..3 the model's `wheelNames[i]`, `susNames[i]`, `discNames[i]` when found
+→ def.nodes; REAR_AXLE → def.nodes; **LOD 0 only**: `initNoBodyNodes`
+(0x1400e3fa0: `data/proview_nodes.ini` read when newer than the kn5, else
+**written into the install** — "CREATING proview_nodes.ini"), then
+`STEER_HR`: steerTransformHR.matrix = orgSteerMatrix = its getWorldMatrix
+(`mat44f::print` of it — log.txt's four `|…|` lines, column by column), its
+matrix the identity, into def.nodes, `steerTransformHR->addChild(it)`,
+def.steerHR; missing → "ERROR: CANNOT FIND STEER_HR IN FILE: " on the
+console. **Every LOD**: `STEER_LR` likewise but without the two matrices
+(its world printed); COCKPIT_HR, COCKPIT_LR; `ConstrainedObjectsManager::
+addModel`, `suspensionAvatar->addModel(model)`.
+**`updateLodVisibility`** (0x1400e5810): d = `(|camera − bodyMatrix
+translation| (√((dy²+dx²)+dz²), 0 when 0) · fov · 0.016666668) /
+lodDistDivisor` (1.0 at 0x141516e80; · 10 in eTrack); currentLod −1; per
+LOD: its nodes active iff `!(d < in || out ≤ d)` (currentLod = index); d >
+cockpitHRDistance: both cockpits → HR off, LR on (only LR: LR on); both
+steers → HR off, LR on; else: HR on and LR off when both (only one: that one
+on); `car->isDriverHR = d ≤ driverHRDistance`; the pro view's nodes off on
+LOD 0 with useProView on board. `update` (0x1400e57c0): every proViewNode
+active.
+
+**`CarAvatar::update`** (0x1400db830), the 3D part after `makeBodyMatrix`
+and bodyTransform's matrix: unless `lockVirtualSteer` on board,
+`steerTransformHR = XMMatrixMultiply(createFromAxisAngle((0,0,1),
+getGraphicSteerDeg() · 0.017453 (0x3c8ef998)), orgSteerMatrix)`, else
+orgSteerMatrix; with lockVirtualSteer each driver's `lockAnimation` = on
+board (and `setLockedPosition` on board); `driverModel_HR` active =
+isDriverHR, LR the other; the shown one: car 0 in eStart → `setVisible
+(false)` and the door open; else the door closed, `setVisible(!dash)`
+(eDrivable's eDash on the focused car), steerTransformHR/LR active the
+same, `hideArmsInCockpit` → `setVisible(!onBoard)`, `hideSteer` → the same
+and the steer transforms `!onBoard`; then getAIState, ERS, skid marks, the
+filtered speed. `lockVirtualSteer`, `hideArmsInCockpit`, `hideSteer`:
+`initCommonPostPhysics` (0x1400d6190), Documents' `cfg/video.ini`
+[ASSETTOCORSA] LOCK_STEER, HIDE_ARMS, HIDE_STEER when the section exists.
+`graphicSteerLockDegrees` (initPhysics): `physics->steerLock`, replaced by
+Documents' `cfg/gameplay.ini` [STEER_ANIMATION] MAX_DEGREES when non-zero
+and smaller.
+
+Measured: ours prints the original's orgSteerMatrix lines exactly
+(`captures/lap_case10/log.txt`). Not ported: the pro view
+(`proview_nodes.ini` — the original writes it into the install, rule 5),
+the constrained objects, the console's lodDebug HUD.

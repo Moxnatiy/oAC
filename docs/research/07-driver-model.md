@@ -158,3 +158,34 @@ docs/functions/ksCameraYebis.md, "`.knh`".
    camera mode (`CameraCockpit`) so the head is visible from inside.
 6. The shift animations (`shiftPlayer`, `shiftDownPlayer`, `shiftBlender`,
    `animateHShifter`, `animatePaddles`) — the H-pattern and paddles.
+
+## Where it stands (2026-11-24)
+
+Done, in the live session (`openasetto`, the bottle's race.ini, lotus_elise_sc
+on magione):
+
+* **Steps 1–3 and 5.** `app/car_lod_manager` (CarLodManager whole but the
+  pro view: every LOD of lods.ini under BODYTR, STEER_HR / STEER_LR re-seated
+  under STEER_TRANSFORM, the LOD / cockpit / steer visibility and isDriverHR
+  by distance); the wheel turned by CarAvatar::update's rule;
+  `app/driver_model` (both drivers, the `.knh`, steer.ksanim on the hands,
+  the head-hide nodes, `[HEAD_MOVEMENT]`, `update`, `updateHeadMovement`);
+  `app/camera_on_board` (CameraOnBoard: the g-force offset, the shake, the
+  glances). Step 4 was not needed: `DriverModel::update` positions
+  steer.ksanim with `setCurrentPos`, not by time.
+* **Measured**: the orgSteerMatrix log.txt prints (`|1.000000 0.000000
+  0.000000 0.252000|` …, twice — STEER_HR and STEER_LR) is the original's line
+  for line (`captures/lap_case10/log.txt`); LOADING lines of the drivers in the
+  original's order (HR `driver_no_HANS.kn5`, then `_B`). Frames: the driver
+  seated with the hands on the turned wheel (car camera 4), the cockpit view
+  from the eyes with the head hidden. **Not compared with the original's
+  frames yet** (ac_camera_probe of a cockpit shot is the measure).
+* **Corrections to the notes** (from the disassembly, ksCameraYebis.md): the
+  neck is `(((roll·pitch)·yaw)·headAnim)·rest`; the angle uses `1/maxG` then
+  products; the head meshes are visible **off** board.
+
+Not ported: the driver's skin textures (`loadDriverSkin`, the SKINNED TEXTURE
+overrides — the suit and helmet keep the kn5's own; the `_B` model has none),
+the shift animations, the older driver system (no `.knh`), the pro view,
+`lookBack` (needs `modelBoundaries`), TrackIR, VR, the chase cameras
+(eDrivable).

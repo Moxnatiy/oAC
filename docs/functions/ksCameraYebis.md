@@ -726,11 +726,12 @@ Per frame, from `CarAvatar::update`:
      `paddleShiftStatus = (gear <= lastGear) + ePaddleShiftingUp`.
      Then `lastGear = gear` and `preLoadShift` is cleared.
    * then `animateHShifter(dt')` (no paddles) or `animatePaddles(dt')`.
-5. **Hiding the head**: `hide = !ACCameraManager::isCameraOnBoard(sim->cameraManager, car)`,
-   forced to `false` by `debugHideHeadMode`; then for every `Renderable` in
-   `headHideNodes`: `isVisible (+0xe1) = !hide`. If `sim->useProView`, the same
-   flag also goes to every node of `driver_root`'s `nodes` vector as
-   `isActive (+0xd8) = !hide`.
+5. **Hiding the head** (corrected 2026-11-24 from the decompilation's own
+   lines): `v = !ACCameraManager::isCameraOnBoard(sim->cameraManager, car)`,
+   **0** with `debugHideHeadMode`; every `Renderable` in `headHideNodes` gets
+   `isVisible (+0xe1) = v` — the head shows from outside and is hidden on
+   board. With `sim->useProView` the same `v` goes to every node of
+   `driver_root`'s `nodes` as `isActive (+0xd8)`.
 6. `neckNode && !lockAnimation` → `updateHeadMovement(dt, dt', &car->physicsState.accG)`
    — the **unscaled** `dt` first, the scaled one second (the two `float &` args).
 
@@ -751,9 +752,12 @@ multiplier, zeroed when animations are off), and `car->physicsState.accG` (a
 2. **Three rotations.** Each is `mat44f::createFromAxisAngle` (0x1400571a0) with
    the game's own degrees→radians `0.01745299994945526f` (0x1414196dc — the same
    constant as `[HEAD_ANIMATION] MAX_DEGREES`), applied as
-   `(clamp(acc, −maxG, maxG) / maxG · maxDeg) · 0.017453f` (the clamp's lower
-   bound is the XOR with −0.0, 0x1414197a0; the division is a real `DIVSS` at
-   0x1400fbad5):
+   `((inv · c) · maxDeg) · 0.017453f`, the products left to right
+   (0x1400fbb1d..0x1400fbb96), with `inv = 1.0f / maxG` — the one `DIVSS`
+   (0x1400fbad5) is the reciprocal, not `c / maxG` (corrected 2026-11-24) —
+   and `c = clamp(acc, −maxG, maxG)`: above maxG (or NaN) maxG, below −maxG
+   (the XOR with −0.0, 0x1414197a0) −maxG. The smoothing's `k` likewise:
+   above 1 (or NaN) 1, below 0 0:
    * `roll` about **(0,0,1)** — `localAcc.x`, `rollMaxDeg`;
    * `pitch` about **(1,0,0)** — `localAcc.z`, `pitchMaxDeg`;
    * `yaw` about **(0,1,0)** — `localAcc.x`, `yawMaxDeg`.
@@ -768,8 +772,11 @@ multiplier, zeroed when animations are off), and `car->physicsState.accG` (a
 4. **The composition**, four `DirectX::XMMatrixMultiply` calls (0x140056cf0: M1
    in XMM0–3, M2 by pointer in RDX, result `M1 · M2`; checked in the callee's
    own first instructions):
-   `neckNode->matrix = (roll · pitch) · (headAnim · yaw) · nextRestMatrix`
-   (0x1400fbc68, 0x1400fbcb5, 0x1400fbcea, 0x1400fbd33). Each intermediate is
+   `neckNode->matrix = (((roll · pitch) · yaw) · headAnim) · nextRestMatrix`
+   (0x1400fbc68: M1 roll, RDX pitch; 0x1400fbcb5: M1 the result, RDX yaw;
+   0x1400fbcea: RDX headAnim; 0x1400fbd33: RDX nextRestMatrix copied to the
+   stack — corrected 2026-11-24, the earlier `(roll · pitch) · (headAnim ·
+   yaw)` was not what the RDX operands say). Each intermediate is
    written to `neckNode->matrix` (+0x8) as it is produced; the last write is the
    surviving value.
 5. **`nextRestMatrix`** (+0xd0) is the neck's **rest pose**: the ctor copies
