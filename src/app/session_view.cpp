@@ -222,6 +222,9 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
                 df.driver3d = driver3d ? &*driver3d : nullptr;
                 df.drivetrain = drivetrain ? &*drivetrain : nullptr;
                 df.acIni = acIni ? &*acIni : nullptr;
+                df.documents = r.documents;
+                df.skin = r.skin;
+                df.car0 = true;
                 for (const bool hr : {true, false}) {
                     if (!driver3d) break;
                     const auto path = DriverModel::modelPath(df, hr);
@@ -232,7 +235,7 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
                     std::printf("USING DEFAULT DRIVER SYSTEM\n");
                     const auto f = loadKn5(r.root, *path, r.dlcKeys, false);
                     if (!f) break;
-                    render::Kn5Scene ds = render::buildKn5Scene(*f, lastBytes, *r.graphics, *path, {});
+                    render::Kn5Scene ds = render::buildKn5Scene(*f, lastBytes, *r.graphics, *path, driverSkinFolders(df));
                     if (!ds.root) break;
                     (hr ? s.driverHR : s.driverLR) = std::make_unique<DriverModel>(df, hr, std::move(ds.root), *body);
                 }

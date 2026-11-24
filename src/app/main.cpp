@@ -710,6 +710,7 @@ int main(int argc, char** argv) {
         request.layout = layout;
         request.car = car;
         request.skin = skin;
+        request.documents = documents;
         request.bench = bench ? &*bench : nullptr;
         // KunosSim's scene for the race session (the benchmark keeps the
         // debug view: its replay cars are drawn by parts there).

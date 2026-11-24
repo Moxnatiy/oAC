@@ -45,7 +45,14 @@ struct DriverModelFiles {
     const config::Ini* driver3d = nullptr;   // data/driver3d.ini
     const config::Ini* drivetrain = nullptr; // data/drivetrain.ini
     const config::Ini* acIni = nullptr;      // system/cfg/assetto_corsa.ini
+    std::filesystem::path documents;         // Documents/Assetto Corsa (driverskin.ini, car 0)
+    std::string skin;                        // CarAvatar::getCurrentSkin
+    bool car0 = true;                        // CarAvatar::getGuid() == 0
 };
+
+// The texture folders the ctor adds to its KN5IO before loading the
+// driver's kn5 (0x1400f8800..0x1400f8f40), in order — `/` for `\`.
+std::vector<std::string> driverSkinFolders(const DriverModelFiles& f);
 
 class DriverModel {
 public:

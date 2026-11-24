@@ -18,7 +18,62 @@ bool fileExists(const std::filesystem::path& p) {
     return std::filesystem::is_regular_file(p, ec);
 }
 
+bool folderExists(const std::filesystem::path& p) {
+    std::error_code ec;
+    return std::filesystem::is_directory(p, ec);
+}
+
+// The game's paths use `\` inside the ini values; the install is read with `/`.
+std::string slashes(std::string s) {
+    for (char& c : s)
+        if (c == '\\') c = '/';
+    return s;
+}
+
+// DriverModel::loadDriverSkin (0x1400fb260)(io, ini, section, key): when the
+// key exists, folder = "content/texture/driver_" + key + value (the value
+// starts with `\`: driver_SUIT\sparco\white); added when it exists; then,
+// whether or not it did, from its last `\` the prefix + "_nm"
+// (driver_SUIT\sparco\_nm), added when it exists.
+void loadDriverSkin(const std::filesystem::path& root, const config::Ini& ini, const std::string& section,
+                    const std::string& key, std::vector<std::string>& out) {
+    if (!ini.hasKey(section, key)) return;
+    const std::string folder = "content/texture/driver_" + key + ini.getString(section, key);
+    if (folderExists(root / slashes(folder))) out.push_back(slashes(folder));
+    const auto slash = folder.rfind('\\');
+    if (slash == std::string::npos) return;
+    const std::string nm = folder.substr(0, slash + 1) + "_nm";
+    if (folderExists(root / slashes(nm))) out.push_back(slashes(nm));
+}
+
 } // namespace
+
+std::vector<std::string> driverSkinFolders(const DriverModelFiles& f) {
+    // The section is driver3d.ini [MODEL] NAME. Car 0: Documents' cfg/
+    // driverskin.ini when it exists and has that section — SUIT, GLOVES,
+    // HELMET. Otherwise content/cars/<car>/skins/<skin>/skin.ini (openINI)
+    // with that section — the same three. Neither: the car skin's folder
+    // itself.
+    std::vector<std::string> out;
+    if (!f.driver3d) return out;
+    const std::string section = f.driver3d->getString("MODEL", "NAME");
+    bool done = false;
+    if (f.car0) {
+        if (const auto ds = config::Ini::load((f.documents / "cfg" / "driverskin.ini").string()); ds && ds->hasSection(section)) {
+            for (const char* k : {"SUIT", "GLOVES", "HELMET"}) loadDriverSkin(f.root, *ds, section, k, out);
+            done = true;
+        }
+    }
+    const std::string skinDir = "content/cars/" + f.unixName + "/skins/" + f.skin;
+    if (!done) {
+        if (const auto si = config::Ini::load((f.root / skinDir / "skin.ini").string()); si && si->hasSection(section)) {
+            for (const char* k : {"SUIT", "GLOVES", "HELMET"}) loadDriverSkin(f.root, *si, section, k, out);
+            done = true;
+        }
+    }
+    if (!done) out.push_back(skinDir);
+    return out;
+}
 
 std::optional<std::string> DriverModel::modelPath(const DriverModelFiles& f, bool isHR) {
     // The ctor: content/cars/<car>/driver_base_pos.knh must exist (else the

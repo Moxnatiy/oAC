@@ -60,6 +60,7 @@ struct SessionRequest {
     std::filesystem::path root;
     std::string track, layout, car;            // car: the offline session's [RACE] MODEL
     std::string skin;                          // [CAR_0] SKIN
+    std::filesystem::path documents;           // Documents/Assetto Corsa (the driver's skin)
     render::GraphicsManager* graphics = nullptr; // set: build KunosSim's scene too
     const BenchmarkView* bench = nullptr;      // set: the replay's cars instead of `car`
     std::set<std::int32_t> dlcKeys;
