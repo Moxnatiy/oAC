@@ -195,13 +195,44 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
             render::Kn5Scene carScene = render::buildKn5Scene(*carFile, lastBytes, *r.graphics, carKn5, carFolders);
             // CarAvatar's nodes (the ctor 0x1400cddc0: "CARNODE" (a
             // NodeBoundingSphere, identity), "BODYTR" its child — the body
-            // matrix each frame — and the LOD model under BODYTR). Until the
-            // physics' first frame the body sits at AC_PIT_0. The wheels are
-            // SuspensionAvatar's, under CARNODE (suspension_avatar.h).
+            // matrix each frame; init3D's "STEER_TRANSFORM" (0x1400d3b90..:
+            // a Node added to BODYTR before BODYTR goes under CARNODE), then
+            // CarLodManager's LOD models under BODYTR, BODYTR still the
+            // identity (the getWorldMatrix of STEER_HR is the car's own).
+            // Until the physics' first frame the body sits at AC_PIT_0. The
+            // wheels are SuspensionAvatar's, under CARNODE (suspension_avatar.h).
             auto carRoot = std::make_unique<render::Node>("CARNODE");
             auto body = std::make_unique<render::Node>("BODYTR");
+            auto steer = std::make_unique<render::Node>("STEER_TRANSFORM");
+            s.steerTransform = steer.get();
+            body->addChild(std::move(steer));
+            // CarLodManager (0x1400e2f80) on data/lods.ini; LOD 0 is the
+            // model loaded above (lods.ini's FILE for LOD_0 is the car's
+            // kn5 in the install — its FILE is used for the others).
+            const auto carData = vfs::CarData::open(r.root / "content" / "cars" / r.car, r.dlcKeys);
+            std::optional<config::Ini> lodsIni;
+            if (const auto b = carData.read("lods.ini")) lodsIni = config::Ini::parse(std::string(b->begin(), b->end()), "lods.ini");
+            s.carLods = std::make_unique<CarLodManager>(lodsIni ? &*lodsIni : nullptr);
+            if (s.carLods->lods.empty()) {
+                // No lods.ini: one LOD, the car's kn5, always shown.
+                CarLodDef d;
+                d.filename = r.car + ".kn5";
+                s.carLods->lods.push_back(d);
+            }
+            for (CarLodDef& def : s.carLods->lods) {
+                std::unique_ptr<render::Node> model;
+                const std::string path = "content/cars/" + r.car + "/" + def.filename;
+                if (path == carKn5 && carScene.root) {
+                    model = std::move(carScene.root);
+                } else {
+                    const auto f = loadKn5(r.root, path, r.dlcKeys, false);
+                    if (!f) return std::nullopt;
+                    render::Kn5Scene lod = render::buildKn5Scene(*f, lastBytes, *r.graphics, path, carFolders);
+                    model = std::move(lod.root);
+                }
+                if (model) s.carLods->loadLod(def, std::move(model), *body, *s.steerTransform, s.orgSteerMatrix, path);
+            }
             body->matrix = s.spawn;
-            if (carScene.root) body->addChild(std::move(carScene.root));
             s.carNode = body.get();
             carRoot->addChild(std::move(body));
             s.carRootNode = carRoot.get();

@@ -8,6 +8,7 @@
 // track <track>` and CarAvatar::initCommon's `Loading Car <n>: <name>`.
 
 #include "benchmark.h"
+#include "car_lod_manager.h"
 #include "gfx/debug_view.h"
 #include "model/kn5_flatten.h"
 #include "render/scene_kn5.h"
@@ -42,6 +43,9 @@ struct SessionView {
     render::Node* carsNode = nullptr;      // Sim::carsNode ("CARS")
     render::Node* carNode = nullptr; // CarAvatar's body node in `scene` (BODYTR; its matrix: the body matrix)
     render::Node* carRootNode = nullptr; // CarAvatar::carNode ("CARNODE", identity): BODYTR's parent
+    render::Node* steerTransform = nullptr; // CarAvatar::steerTransformHR ("STEER_TRANSFORM", under BODYTR)
+    core::mat44f orgSteerMatrix;           // CarAvatar::orgSteerMatrix (STEER_HR's world matrix at load)
+    std::unique_ptr<CarLodManager> carLods; // CarAvatar's CarLodManager
     model::FlatGeometry geometry;
     model::FlattenStats stats;
     std::uint32_t trackIndexCount = 0;

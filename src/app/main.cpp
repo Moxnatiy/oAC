@@ -643,6 +643,11 @@ int main(int argc, char** argv) {
     // The scene camera's nearPlane as setMode leaves it (eCar: 0.05f).
     float sceneNearPlane = 0.1f;
     bool f6WasDown = false; // ours: F6's edge (WM_KEYDOWN repeats are not)
+    // CarAvatar::graphicSteerLockDegrees (initPhysics): the car's
+    // steerLock, replaced by Documents' cfg/gameplay.ini [STEER_ANIMATION]
+    // MAX_DEGREES when that is non-zero and smaller.
+    float graphicSteerLockDegrees = 0.0f;
+    [[maybe_unused]] bool isDriverHR = true; // CarAvatar::isDriverHR (CarLodManager::updateLodVisibility)
     std::optional<app::KeyScript> keyScript; // --key-script
     if (!opt.keyScript.empty()) {
         std::string err;
@@ -749,8 +754,10 @@ int main(int argc, char** argv) {
                 std::printf("USING PHYSICS DRIVEN SUSPENSIONS\n");
                 suspensionAvatar.emplace(*session->carRootNode);
                 const auto susIni = physicsSession->carDataIni("suspensions.ini");
-                if (!session->carNode->nodes.empty())
-                    suspensionAvatar->addModel(*session->carNode->nodes.front(), susIni ? &*susIni : nullptr);
+                // loadLod's suspensionAvatar->addModel(model), every LOD in turn.
+                if (session->carLods)
+                    for (const app::CarLodDef& d : session->carLods->lods)
+                        if (!d.nodes.empty()) suspensionAvatar->addModel(*d.nodes.front(), susIni ? &*susIni : nullptr);
             } else {
                 std::printf("USING ANIMATED SUSPENSIONS\n");
                 std::printf("WARNING: SuspensionAnimator is not ported\n");
@@ -766,6 +773,13 @@ int main(int argc, char** argv) {
         // CarAvatar::initCameraCar (car 0's data/cameras.ini), Sim::
         // initHDRLevels, Sim's cameraFadeTime (its ctor).
         if (physicsSession) carCameras = app::initCameraCar(physicsSession->carDataIni("cameras.ini"));
+        if (physicsSession) {
+            graphicSteerLockDegrees = physicsSession->car().steerLock();
+            if (const auto gp = config::Ini::load((documents / "cfg" / "gameplay.ini").string())) {
+                const float maxDeg = gp->getFloat("STEER_ANIMATION", "MAX_DEGREES").value_or(0.0f);
+                if (maxDeg != 0.0f && maxDeg < graphicSteerLockDegrees) graphicSteerLockDegrees = maxDeg;
+            }
+        }
         if (const auto li = config::Ini::load((opt.root / "system" / "cfg" / "lighting.ini").string())) {
             hdrMinExposure = li->getFloat("HDR", "MIN_EXPOSURE").value_or(0.0f);
             hdrMaxExposure = li->getFloat("HDR", "MAX_EXPOSURE").value_or(0.0f);
@@ -987,6 +1001,19 @@ int main(int argc, char** argv) {
                             physicsSession->car().drivetrain().currentGear - 1, c.isControlsLocked() ? 1 : 0, c.getSpeed() * 3.6f);
             }
             session->carNode->matrix = physicsSession->bodyMatrix();
+            // CarAvatar::update (0x1400db830) after bodyTransform: unless
+            // lockVirtualSteer with the camera on board (eCockpit, or
+            // eDrivable's eDash — neither ported, so never here),
+            // steerTransformHR = XMMatrixMultiply(createFromAxisAngle((0,0,1),
+            // getGraphicSteerDeg() · 0.017453f (0x3c8ef998)), orgSteerMatrix).
+            // getGraphicSteerDeg (0x1400d34b0): (physicsState.steer /
+            // physics.steerLock) · graphicSteerLockDegrees.
+            if (session->steerTransform) {
+                const physics::Car& c = physicsSession->car();
+                const float deg = (c.physicsStateSteer() / c.steerLock()) * graphicSteerLockDegrees;
+                session->steerTransform->matrix =
+                    core::mulXM(core::createFromAxisAngle({0.0f, 0.0f, 1.0f}, deg * 0.0174530004f), session->orgSteerMatrix);
+            }
             // SuspensionAvatar::update (a game object of the CarAvatar).
             if (suspensionAvatar) suspensionAvatar->update(physicsSession->car());        }
         // --key-script: the events due by now (from TIME TO INIT); a click
@@ -1237,6 +1264,13 @@ int main(int argc, char** argv) {
                 }
                 const core::vec3f camPos{cam.matrix.M41, cam.matrix.M42, cam.matrix.M43};
                 const bool modeSplits = startCam || carCam;
+                // CarLodManager::updateLodVisibility against the scene
+                // camera of this frame (its caller — an Event<float> handler
+                // the ctor registers — and its place in the frame are not read).
+                if (session->carLods && session->carNode)
+                    isDriverHR = session->carLods->updateLodVisibility({cam.matrix.M41, cam.matrix.M42, cam.matrix.M43}, cam.fov,
+                                                                       session->carNode->matrix,
+                                                                       cameraMode == app::CameraMode::Track);
                 screen.setScene([&, cam, aspect, modeSplits, splits, camPos](render::GraphicsManager& gm) {
                     render::traverseWorldMatrices(*session->scene);
                     render::PassCamera pass;
