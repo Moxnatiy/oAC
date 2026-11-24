@@ -1080,7 +1080,19 @@ int main(int argc, char** argv) {
             // DriverModel::update, both (game objects of the CarAvatar,
             // after its update).
             for (app::DriverModel* d : {session->driverHR.get(), session->driverLR.get()})
-                if (d) d->update(dt, graphicSteerDeg, physicsSession->worldMatrix(), sceneCameraMatrix, onBoard, pc.accG());
+                if (d) {
+                    physics::Car& mc = physicsSession->car();
+                    app::DriverCarState ds;
+                    ds.graphicSteerDeg = graphicSteerDeg;
+                    ds.world = physicsSession->worldMatrix();
+                    ds.accG = mc.accG();
+                    ds.gear = mc.drivetrain().currentGear;                                 // Car::getPhysicsState
+                    ds.maxGear = static_cast<int>(mc.drivetrain().gears.size()) - 2;      // CarAvatar::initPhysics
+                    ds.engineRPM = mc.drivetrain().getEngineRPM();
+                    ds.gas = mc.controls.gas;
+                    ds.speed = mc.getSpeed();
+                    d->update(dt, ds, sceneCameraMatrix, onBoard);
+                }
             // SuspensionAvatar::update (a game object of the CarAvatar).
             if (suspensionAvatar) suspensionAvatar->update(physicsSession->car());        }
         // --key-script: the events due by now (from TIME TO INIT); a click

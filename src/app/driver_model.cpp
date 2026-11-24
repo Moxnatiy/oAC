@@ -3,6 +3,7 @@
 #include "core/crt.h"
 #include "core/file.h"
 #include "core/transform.h"
+#include "gfx/camera.h"
 #include "model/knh.h"
 
 #include <cmath>
@@ -131,10 +132,75 @@ DriverModel::DriverModel(const DriverModelFiles& f, bool hr, std::unique_ptr<ren
         steerPlayer = std::make_unique<render::AnimationPlayer>(*steerAnimation, driverRoot, render::AnimationAddingMode::eAllNodes);
         if (ini) animationLock = ini->getFloat("STEER_ANIMATION", "LOCK").value_or(0.0f);
     }
-    // The shift animations (shift.ksanim, or the shift_up / shift_dw pair
-    // with the FINGERS nodes) and the [SHIFT_ANIMATION] timings: not
-    // ported (animateHShifter / animatePaddles are not read).
-    if (ini) preLoadRPM = ini->getInt("SHIFT_ANIMATION", "PRELOAD_RPM").value_or(0);
+    // The shift animations (drivermodel_ctor_f.c, after steer.ksanim).
+    // animations/shift.ksanim exists → the H shifter (shiftDownPlayer
+    // null); else the paddles: shift_dw.ksanim → shiftDownPlayer
+    // (eAllNodes, no existence test), DRIVER:FINGERS_L inserted under
+    // DRIVER:RIG_HAND_L (R / R when inverted), the blender's target and the
+    // player's active nodes, paddleShifts; the path becomes shift_up.ksanim.
+    const std::string dir = "content/cars/" + f.unixName + "/animations/";
+    std::string shiftPath = dir + "shift.ksanim";
+    if (!fileExists(f.root / shiftPath)) {
+        shiftPath = dir + "shift_up.ksanim";
+        shiftDownAnimation = std::make_unique<render::Animation>();
+        shiftDownAnimation->load(f.root, dir + "shift_dw.ksanim");
+        shiftDownPlayer =
+            std::make_unique<render::AnimationPlayer>(*shiftDownAnimation, driverRoot, render::AnimationAddingMode::eAllNodes);
+        render::Node* fingers = shiftHandsInverted ? insertFingers("DRIVER:RIG_HAND_R", "DRIVER:FINGERS_R")
+                                                   : insertFingers("DRIVER:RIG_HAND_L", "DRIVER:FINGERS_L");
+        if (fingers) {
+            shiftBlender.addTargetNode(fingers, true);
+            shiftDownPlayer->activateNodes(fingers);
+        }
+        paddleShifts = true;
+    }
+    if (fileExists(f.root / shiftPath)) {
+        shiftAnimation = std::make_unique<render::Animation>();
+        shiftAnimation->load(f.root, shiftPath);
+        shiftPlayer = std::make_unique<render::AnimationPlayer>(*shiftAnimation, driverRoot, render::AnimationAddingMode::eAllNodes);
+        render::Node* target = nullptr;
+        if (!paddleShifts) {
+            // The H shifter: the clavicle (R, or L inverted).
+            const char* clave = shiftHandsInverted ? "DRIVER:RIG_Clave_L" : "DRIVER:RIG_Clave_R";
+            target = driverRoot->findChildByName(clave, true);
+            if (!target) std::printf("ERROR: COULDN'T FIND %s\n", clave);
+        } else {
+            // The up paddle: the other hand's fingers (R, or L inverted).
+            target = shiftHandsInverted ? insertFingers("DRIVER:RIG_HAND_L", "DRIVER:FINGERS_L")
+                                        : insertFingers("DRIVER:RIG_HAND_R", "DRIVER:FINGERS_R");
+        }
+        if (target) {
+            shiftBlender.addTargetNode(target, true);
+            shiftPlayer->activateNodes(target);
+        }
+        if (ini) {
+            preLoadRPM = ini->getInt("SHIFT_ANIMATION", "PRELOAD_RPM").value_or(0);
+            // Each multiplier 1000.0f (0x447a0000) / the key's ms (a
+            // missing key 0 → inf); non-finite → 2 (blend) or 1 with an
+            // error — the original's static and negative strings swapped.
+            auto ms = [&](const char* k) { return ini->getFloat("SHIFT_ANIMATION", k).value_or(0.0f); };
+            shiftTimings.blendTimeMult = 1000.0f / ms("BLEND_TIME");
+            shiftTimings.positiveTimeMult = 1000.0f / ms("POSITIVE_TIME");
+            shiftTimings.staticTimeMult = 1000.0f / ms("STATIC_TIME");
+            shiftTimings.negativeTimeMult = 1000.0f / ms("NEGATIVE_TIME");
+            if (!std::isfinite(shiftTimings.blendTimeMult)) {
+                shiftTimings.blendTimeMult = 2.0f;
+                std::printf("ERROR: SHIFT ANIMATION BLEND_TIME CANNOT BE 0\n");
+            }
+            if (!std::isfinite(shiftTimings.positiveTimeMult)) {
+                shiftTimings.positiveTimeMult = 1.0f;
+                std::printf("ERROR: SHIFT ANIMATION POSITIVE_TIME CANNOT BE 0\n");
+            }
+            if (!std::isfinite(shiftTimings.negativeTimeMult)) {
+                shiftTimings.negativeTimeMult = 1.0f;
+                std::printf("ERROR: SHIFT ANIMATION STATIC_TIME CANNOT BE 0\n");
+            }
+            if (!std::isfinite(shiftTimings.staticTimeMult)) {
+                shiftTimings.staticTimeMult = 1.0f;
+                std::printf("ERROR: SHIFT ANIMATION NEGATIVE_TIME CANNOT BE 0\n");
+            }
+        }
+    }
     // DRIVER:RIG_Nek → neckNode; its matrix is the rest pose (nextRestMatrix).
     neckNode = driverRoot->findChildByName("DRIVER:RIG_Nek", true);
     if (neckNode) nextRestMatrix = neckNode->matrix;
@@ -179,17 +245,47 @@ DriverModel::DriverModel(const DriverModelFiles& f, bool hr, std::unique_ptr<ren
     bodyTransform.addChild(std::move(root));
 }
 
+render::Node* DriverModel::insertFingers(const char* handName, const char* fingersName) {
+    // A plain Node (operator_new(0xe0)) named `fingersName` takes the
+    // hand's children (their parent set to it), the hand's list cleared,
+    // then hand->addChild(fingers).
+    render::Node* hand = driverRoot->findChildByName(handName, true);
+    if (!hand) return nullptr;
+    auto fingers = std::make_unique<render::Node>(fingersName);
+    fingers->nodes = std::move(hand->nodes);
+    hand->nodes.clear();
+    for (auto& c : fingers->nodes) c->parent = fingers.get();
+    render::Node* out = fingers.get();
+    hand->addChild(std::move(fingers));
+    return out;
+}
+
+void AnimationBlender::addTargetNode(render::Node* n, bool recursive) {
+    targetNodes.push_back(n);
+    if (recursive)
+        for (auto& c : n->nodes) addTargetNode(c.get(), true);
+}
+
+void AnimationBlender::blendAnimations(render::AnimationPlayer* a, render::AnimationPlayer* b, float t) {
+    if (!a || !b) return;
+    for (render::Node* n : targetNodes) {
+        const render::AnimationPlayerSet* sa = a->getSetByNode(n);
+        const render::AnimationPlayerSet* sb = b->getSetByNode(n);
+        if (sa && sb) n->matrix = gfx::lerpMatrix(sa->bakedMatrix, sb->bakedMatrix, t);
+    }
+}
+
 void DriverModel::addNodeHierarchyToHeadHide(render::Node* n) {
     // addNodeHierarchyToHeadHide (0x1400fa790): an RTTI cast to Renderable.
     if (auto* r = dynamic_cast<render::Renderable*>(n)) headHideNodes.push_back(r);
     for (auto& c : n->nodes) addNodeHierarchyToHeadHide(c.get());
 }
 
-void DriverModel::update(float dt, float graphicSteerDeg, const core::mat44f& carWorld, const core::mat44f& cameraWorld,
-                         bool onBoard, const core::vec3f& accG) {
+void DriverModel::update(float dt, const DriverCarState& car, const core::mat44f& cameraWorld, bool onBoard) {
     // dt' = dt (a replay's timeMult not ported); 0 when animations are off.
     const float dtScaled = animationEnabled ? dt : 0.0f;
     // Beyond 200 m (dy² + dx² + dz² > 40000 (0x471c4000)) nothing more.
+    const core::mat44f& carWorld = car.world;
     const float dy = carWorld.M42 - cameraWorld.M42;
     const float dx = carWorld.M41 - cameraWorld.M41;
     const float dz = carWorld.M43 - cameraWorld.M43;
@@ -198,20 +294,180 @@ void DriverModel::update(float dt, float graphicSteerDeg, const core::mat44f& ca
         if (!lockAnimation) {
             // x = deg · (−1.0f / animationLock); outside [−1, 1] fmodf(x, 1);
             // (x + 1) · 0.5f.
-            float x = graphicSteerDeg * (-1.0f / animationLock);
+            float x = car.graphicSteerDeg * (-1.0f / animationLock);
             if (x < -1.0f || 1.0f < x) x = std::fmod(x, 1.0f);
             steerPlayer->setCurrentPos((x + 1.0f) * 0.5f, false);
         } else if (steerPlayer->getCurrentPos() != 0.0f) {
             steerPlayer->setCurrentPos(0.5f, false);
         }
     }
-    // The gear changes and the shift animations: not ported.
+    // The gear changes (0x1400fb736..): no paddles — any change of gear;
+    // paddles — N (1) after R (2→1 is lastGear 2, gear 1) only once
+    // gearTimer passes gearChangeTimer (gearTimer += dt after the test),
+    // a change from R or N counts, to N does not; gearTimer reset otherwise.
+    if (shiftPlayer && !lockAnimation) {
+        const int g = car.gear;
+        const int last = lastGear;
+        bool changed;
+        if (!paddleShifts) {
+            changed = last != g;
+        } else if (last == g || last != 2 || g != 1) {
+            if (last < 2) changed = last != g;
+            else changed = !(last == g || g == 1);
+            gearTimer = 0.0;
+        } else {
+            changed = gearChangeTimer < gearTimer;
+            if (changed) gearTimer = 0.0;
+            gearTimer = static_cast<double>(dt) + gearTimer;
+        }
+        if (changed) {
+            if (shiftAnimationStatus == ShiftAnimationStatus::NoShift && g <= car.maxGear + 1 && -1 < g) {
+                gearTimer = 0.0;
+                shiftAnimationStatus = ShiftAnimationStatus::BlendToZero;
+                shiftBlendTime = 0.0f;
+                // (gear ≤ lastGear) + ePaddleShiftingUp.
+                paddleShiftStatus = (g <= last) ? PaddleShiftStatus::ShiftingDown : PaddleShiftStatus::ShiftingUp;
+            }
+            lastGear = g;
+            if (preLoadShift) preLoadShift = false;
+        }
+        if (!paddleShifts) animateHShifter(dtScaled, car);
+        else animatePaddles(dtScaled);
+    }
     // The head's meshes visible unless the camera is on board (0 with
     // debugHideHeadMode) — Renderable::isVisible (+0xe1). The pro view:
     // not ported.
     const bool visible = debugHideHeadMode ? false : !onBoard;
     for (render::Renderable* r : headHideNodes) r->isVisible = visible;
-    if (neckNode && !lockAnimation) updateHeadMovement(dt, dtScaled, accG);
+    if (neckNode && !lockAnimation) updateHeadMovement(dt, dtScaled, car.accG);
+}
+
+namespace {
+// The clamp both animators use: above 1 (or NaN) 1, below 0 0.
+float clamp01(float x) { return (x <= 1.0f) ? (0.0f <= x ? x : 0.0f) : 1.0f; }
+} // namespace
+
+void DriverModel::animateHShifter(float dt, const DriverCarState& car) {
+    // animateHShifter (0x1400fa8b0). The pre-load: rpm limit preLoadRPM,
+    // gas limit 0.2f (0x3e4ccccd); in gear 1 (neutral: physicsState.gear
+    // is drivetrain.currentGear) below 5 km/h (speed · 3.6f < 5) the rpm
+    // limit halved and the gas limit 0.01f (0x3c23d70a).
+    float rpmLimit = static_cast<float>(preLoadRPM);
+    float gasLimit = 0.200000003f;
+    if (car.gear == 1 && car.speed * 3.6f < 5.0f) {
+        rpmLimit = rpmLimit * 0.5f;
+        gasLimit = 0.00999999978f;
+    }
+    const float rpm = car.engineRPM;
+    if (rpm <= rpmLimit || car.maxGear + 1 <= car.gear || shiftAnimationStatus != ShiftAnimationStatus::NoShift ||
+        car.gas <= gasLimit) {
+        // A pre-load released below the gas limit (strictly) or under 70 %
+        // of the rpm limit (0x3f333333).
+        if (preLoadShift && ((car.gas <= gasLimit && gasLimit != car.gas) || rpm < rpmLimit * 0.699999988f)) preLoadShift = false;
+    } else {
+        paddleShiftStatus = PaddleShiftStatus::ShiftingUp;
+        shiftAnimationStatus = ShiftAnimationStatus::BlendToZero;
+        shiftBlendTime = 0.0f;
+        preLoadShift = true;
+    }
+    oldRpm = car.engineRPM;
+    switch (shiftAnimationStatus) {
+    case ShiftAnimationStatus::NoShift:
+        shiftPlayer->setCurrentPos(0.0f, false);
+        shiftBlender.blendAnimations(steerPlayer.get(), shiftPlayer.get(), 0.0f);
+        break;
+    case ShiftAnimationStatus::BlendToZero:
+        shiftBlendTime = dt * shiftTimings.blendTimeMult + shiftBlendTime;
+        shiftPlayer->setCurrentPos(0.0f, false);
+        shiftBlender.blendAnimations(steerPlayer.get(), shiftPlayer.get(), clamp01(shiftBlendTime));
+        if (shiftBlendTime <= 1.0f && 1.0f != shiftBlendTime) return;
+        shiftAnimationStatus = ShiftAnimationStatus::Positive;
+        break;
+    case ShiftAnimationStatus::Positive:
+        shiftBlendTime = dt * shiftTimings.positiveTimeMult + shiftBlendTime;
+        shiftPlayer->setCurrentPos(clamp01(shiftBlendTime), false);
+        if (shiftBlendTime <= 1.0f && 1.0f != shiftBlendTime) return;
+        shiftAnimationStatus = ShiftAnimationStatus::Changing;
+        break;
+    case ShiftAnimationStatus::Changing:
+        shiftBlendTime = dt * shiftTimings.staticTimeMult + shiftBlendTime;
+        shiftPlayer->setCurrentPos(1.0f, true);
+        if (shiftBlendTime <= 1.0f && 1.0f != shiftBlendTime) return;
+        if (preLoadShift) return;
+        shiftAnimationStatus = ShiftAnimationStatus::Negative;
+        break;
+    case ShiftAnimationStatus::Negative: {
+        shiftBlendTime = dt * shiftTimings.negativeTimeMult + shiftBlendTime;
+        shiftPlayer->setCurrentPos(clamp01(1.0f - shiftBlendTime), false);
+        if (shiftBlendTime <= 1.0f && 1.0f != shiftBlendTime) return;
+        shiftAnimationStatus = ShiftAnimationStatus::BlendToSteer;
+        break;
+    }
+    case ShiftAnimationStatus::BlendToSteer:
+        shiftBlendTime = dt * shiftTimings.blendTimeMult + shiftBlendTime;
+        shiftPlayer->setCurrentPos(0.0f, false);
+        shiftBlender.blendAnimations(steerPlayer.get(), shiftPlayer.get(), clamp01(1.0f - shiftBlendTime));
+        if (shiftBlendTime <= 1.0f && 1.0f != shiftBlendTime) return;
+        shiftAnimationStatus = ShiftAnimationStatus::NoShift;
+        break;
+    }
+    // Each phase's end resets the time.
+    shiftBlendTime = 0.0f;
+}
+
+void DriverModel::animatePaddles(float dt) {
+    // animatePaddles (0x1400fac40): the same phases without eNegative, the
+    // up player or the down one by paddleShiftStatus; each phase ends when
+    // the time passes 1 (strictly), the time reset.
+    render::AnimationPlayer* p = paddleShiftStatus == PaddleShiftStatus::ShiftingUp     ? shiftPlayer.get()
+                                 : paddleShiftStatus == PaddleShiftStatus::ShiftingDown ? shiftDownPlayer.get()
+                                                                                        : nullptr;
+    switch (shiftAnimationStatus) {
+    case ShiftAnimationStatus::NoShift:
+        if (shiftPlayer) shiftPlayer->setCurrentPos(0.0f, false);
+        shiftBlender.blendAnimations(steerPlayer.get(), shiftPlayer.get(), 0.0f);
+        if (shiftDownPlayer) shiftDownPlayer->setCurrentPos(0.0f, false);
+        shiftBlender.blendAnimations(steerPlayer.get(), shiftDownPlayer.get(), 0.0f);
+        shiftBlendTime = 0.0f;
+        return;
+    case ShiftAnimationStatus::BlendToZero:
+        shiftBlendTime = dt * shiftTimings.blendTimeMult + shiftBlendTime;
+        if (p) {
+            p->setCurrentPos(0.0f, false);
+            shiftBlender.blendAnimations(steerPlayer.get(), p, clamp01(shiftBlendTime));
+        }
+        if (shiftBlendTime <= 1.0f) return;
+        shiftBlendTime = 0.0f;
+        shiftAnimationStatus = ShiftAnimationStatus::Positive;
+        return;
+    case ShiftAnimationStatus::Positive:
+        shiftBlendTime = dt * shiftTimings.positiveTimeMult + shiftBlendTime;
+        if (p) p->setCurrentPos(clamp01(shiftBlendTime), false);
+        if (shiftBlendTime <= 1.0f) return;
+        shiftBlendTime = 0.0f;
+        shiftAnimationStatus = ShiftAnimationStatus::Changing;
+        return;
+    case ShiftAnimationStatus::Changing:
+        shiftBlendTime = dt * shiftTimings.staticTimeMult + shiftBlendTime;
+        if (p) p->setCurrentPos(1.0f, true);
+        if (shiftBlendTime <= 1.0f) return;
+        if (preLoadShift) return;
+        shiftBlendTime = 0.0f;
+        shiftAnimationStatus = ShiftAnimationStatus::BlendToSteer;
+        return;
+    case ShiftAnimationStatus::BlendToSteer:
+        shiftBlendTime = dt * shiftTimings.blendTimeMult + shiftBlendTime;
+        if (p) {
+            p->setCurrentPos(0.0f, false);
+            shiftBlender.blendAnimations(steerPlayer.get(), p, clamp01(1.0f - shiftBlendTime));
+        }
+        if (shiftBlendTime <= 1.0f) return;
+        shiftBlendTime = 0.0f;
+        shiftAnimationStatus = ShiftAnimationStatus::NoShift;
+        return;
+    default:
+        return; // eNegative: nothing
+    }
 }
 
 void DriverModel::updateHeadMovement(float dt, float dtScaled, const core::vec3f& accG) {

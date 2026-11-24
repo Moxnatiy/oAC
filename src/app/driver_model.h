@@ -54,6 +54,33 @@ struct DriverModelFiles {
 // driver's kn5 (0x1400f8800..0x1400f8f40), in order — `/` for `\`.
 std::vector<std::string> driverSkinFolders(const DriverModelFiles& f);
 
+// acs.pdb AnimationBlender (0x18): targetNodes.
+struct AnimationBlender {
+    std::vector<render::Node*> targetNodes;
+    // addTargetNode(node, recursive) (0x14021b060).
+    void addTargetNode(render::Node* n, bool recursive);
+    // blendAnimations(a, b, t) (0x14021b0f0, lambda 88bd42f1): every target
+    // whose set is active in both players gets lerp(a's bakedMatrix, b's,
+    // t) (lerp(mat44f, mat44f, float) 0x140108600).
+    void blendAnimations(render::AnimationPlayer* a, render::AnimationPlayer* b, float t);
+};
+
+// acs.pdb ShiftAnimationStatus, PaddleShiftStatus.
+enum class ShiftAnimationStatus { NoShift = 0, BlendToZero = 1, Positive = 2, Changing = 3, Negative = 4, BlendToSteer = 5 };
+enum class PaddleShiftStatus { NoShifting = 0, ShiftingUp = 1, ShiftingDown = 2 };
+
+// What DriverModel::update reads of the car's physics state and info.
+struct DriverCarState {
+    float graphicSteerDeg = 0.0f;  // CarAvatar::getGraphicSteerDeg
+    core::mat44f world;            // physicsState.worldMatrix
+    core::vec3f accG;              // physicsState.accG
+    int gear = 0;                  // physicsState.gear: drivetrain.currentGear (0 R, 1 N, 2 first…)
+    int maxGear = 0;               // physicsInfo.maxGear: gears − 2
+    float engineRPM = 0.0f;        // physicsState.engineRPM
+    float gas = 0.0f;              // physicsState.gas
+    float speed = 0.0f;            // physicsState.speed (m/s)
+};
+
 class DriverModel {
 public:
     // The ctor (0x1400f76d0) after the caller loaded `driverRoot`
@@ -68,8 +95,10 @@ public:
     // getGraphicSteerDeg; `carWorld`: physicsState.worldMatrix; `cameraWorld`:
     // the scene camera's matrix; `onBoard`: ACCameraManager::
     // isCameraOnBoard(car); `accG`: physicsState.accG.
-    void update(float dt, float graphicSteerDeg, const core::mat44f& carWorld, const core::mat44f& cameraWorld,
-                bool onBoard, const core::vec3f& accG);
+    void update(float dt, const DriverCarState& car, const core::mat44f& cameraWorld, bool onBoard);
+    // animateHShifter(dt') (0x1400fa8b0) and animatePaddles(dt') (0x1400fac40).
+    void animateHShifter(float dt, const DriverCarState& car);
+    void animatePaddles(float dt);
     // updateHeadMovement(dt, dt', accG) (0x1400fb9a0).
     void updateHeadMovement(float dt, float dtScaled, const core::vec3f& accG);
     // setVisible (0x1400fb5a0): driver_root active only when `v` and not forceHidden.
@@ -88,7 +117,7 @@ public:
     unsigned short driverIniVersion = 1;  // 0x78
     bool isHR = false;                    // 0x7a
     bool animationEnabled = true;         // 0x7b
-    bool paddleShifts = false;            // 0x7c: the shift_up/shift_dw pair (not ported)
+    bool paddleShifts = false;            // 0x7c: the shift_up / shift_dw pair
     bool shiftHandsInverted = false;      // 0x7d
     bool debugHideHeadMode = false;       // 0x7e
     bool forceHidden = false;             // 0xb8
@@ -100,14 +129,27 @@ public:
     float headAnimationMult = 5.0f;       // 0x13c
     float headMaxRAD = 0.65f;             // 0x140
     float animationLock = 0.0f;           // 0x144: [STEER_ANIMATION] LOCK
+    PaddleShiftStatus paddleShiftStatus = PaddleShiftStatus::NoShifting;       // 0x80
+    ShiftAnimationStatus shiftAnimationStatus = ShiftAnimationStatus::NoShift; // 0x84
+    AnimationBlender shiftBlender;        // 0xa0
+    float shiftBlendTime = 0.0f;          // 0x148
     ShiftAnimationTimings shiftTimings;   // 0x14c
+    float oldRpm = 0.0f;                  // 0x15c
+    bool preLoadShift = false;            // 0x160
     int preLoadRPM = 0;                   // 0x164
+    int lastGear = 0;                     // 0x168
     double gearChangeTimer = 0.3;         // 0x170
-    std::unique_ptr<render::Animation> steerAnimation;
-    std::unique_ptr<render::AnimationPlayer> steerPlayer; // 0x88
+    double gearTimer = 0.0;               // 0x178
+    std::unique_ptr<render::Animation> steerAnimation, shiftAnimation, shiftDownAnimation;
+    std::unique_ptr<render::AnimationPlayer> steerPlayer;     // 0x88
+    std::unique_ptr<render::AnimationPlayer> shiftPlayer;     // 0x90
+    std::unique_ptr<render::AnimationPlayer> shiftDownPlayer; // 0x98
 
 private:
     void addNodeHierarchyToHeadHide(render::Node* n);
+    // The ctor's hand-and-fingers insertion: a plain Node `fingers` between
+    // `hand` and its children; null when the hand is missing.
+    render::Node* insertFingers(const char* hand, const char* fingers);
 };
 
 } // namespace oac::app
