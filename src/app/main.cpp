@@ -647,7 +647,17 @@ int main(int argc, char** argv) {
     // steerLock, replaced by Documents' cfg/gameplay.ini [STEER_ANIMATION]
     // MAX_DEGREES when that is non-zero and smaller.
     float graphicSteerLockDegrees = 0.0f;
-    [[maybe_unused]] bool isDriverHR = true; // CarAvatar::isDriverHR (CarLodManager::updateLodVisibility)
+    bool isDriverHR = true; // CarAvatar::isDriverHR
+    core::mat44f sceneCameraMatrix; // the scene camera's matrix of the last frame drawn
+    // Documents' cfg/video.ini [ASSETTOCORSA] LOCK_STEER, HIDE_ARMS,
+    // HIDE_STEER (CarAvatar's lockVirtualSteer, hideArmsInCockpit, hideSteer;
+    // initCommonPostPhysics 0x1400d6190: all three when the section exists).
+    bool lockVirtualSteer = false, hideArmsInCockpit = false, hideSteer = false;
+    if (const auto vi = config::Ini::load((documents / "cfg" / "video.ini").string()); vi && vi->hasSection("ASSETTOCORSA")) {
+        lockVirtualSteer = vi->getInt("ASSETTOCORSA", "LOCK_STEER").value_or(0) != 0;
+        hideArmsInCockpit = vi->getInt("ASSETTOCORSA", "HIDE_ARMS").value_or(0) != 0;
+        hideSteer = vi->getInt("ASSETTOCORSA", "HIDE_STEER").value_or(0) != 0;
+    }
     std::optional<app::KeyScript> keyScript; // --key-script
     if (!opt.keyScript.empty()) {
         std::string err;
@@ -1008,12 +1018,49 @@ int main(int argc, char** argv) {
             // getGraphicSteerDeg() · 0.017453f (0x3c8ef998)), orgSteerMatrix).
             // getGraphicSteerDeg (0x1400d34b0): (physicsState.steer /
             // physics.steerLock) · graphicSteerLockDegrees.
+            // ACCameraManager::isCameraOnBoard (0x1400336f0): the focused car
+            // in eCockpit, or eDrivable's eDash (not ported).
+            const bool onBoard = cameraMode == app::CameraMode::Cockpit;
+            const physics::Car& pc = physicsSession->car();
+            const float graphicSteerDeg = (pc.physicsStateSteer() / pc.steerLock()) * graphicSteerLockDegrees;
             if (session->steerTransform) {
-                const physics::Car& c = physicsSession->car();
-                const float deg = (c.physicsStateSteer() / c.steerLock()) * graphicSteerLockDegrees;
-                session->steerTransform->matrix =
-                    core::mulXM(core::createFromAxisAngle({0.0f, 0.0f, 1.0f}, deg * 0.0174530004f), session->orgSteerMatrix);
+                if (!lockVirtualSteer || !onBoard)
+                    session->steerTransform->matrix = core::mulXM(
+                        core::createFromAxisAngle({0.0f, 0.0f, 1.0f}, graphicSteerDeg * 0.0174530004f), session->orgSteerMatrix);
+                else
+                    session->steerTransform->matrix = session->orgSteerMatrix;
             }
+            // The drivers: with lockVirtualSteer, lockAnimation = on board
+            // (and the locked position); HR active iff isDriverHR, LR the
+            // other; the shown one hidden in eStart (car 0 — the door open,
+            // CarAnimations), else shown unless eDash, the steer transform
+            // with it; HIDE_ARMS / HIDE_STEER hide it on board.
+            if (lockVirtualSteer)
+                for (app::DriverModel* d : {session->driverHR.get(), session->driverLR.get()})
+                    if (d) {
+                        d->lockAnimation = onBoard;
+                        if (onBoard) d->setLockedPosition();
+                    }
+            if (session->driverHR) session->driverHR->driverRoot->isActive = isDriverHR;
+            if (session->driverLR) session->driverLR->driverRoot->isActive = !isDriverHR;
+            if (app::DriverModel* d = isDriverHR ? session->driverHR.get() : session->driverLR.get()) {
+                if (cameraMode == app::CameraMode::Start) {
+                    d->setVisible(false);
+                } else {
+                    const bool dash = false; // eDrivable's eDash: not ported
+                    d->setVisible(!dash);
+                    if (session->steerTransform) session->steerTransform->isActive = !dash;
+                    if (hideArmsInCockpit) d->setVisible(!onBoard);
+                    if (hideSteer) {
+                        d->setVisible(!onBoard);
+                        if (session->steerTransform) session->steerTransform->isActive = !onBoard;
+                    }
+                }
+            }
+            // DriverModel::update, both (game objects of the CarAvatar,
+            // after its update).
+            for (app::DriverModel* d : {session->driverHR.get(), session->driverLR.get()})
+                if (d) d->update(dt, graphicSteerDeg, physicsSession->worldMatrix(), sceneCameraMatrix, onBoard, pc.accG());
             // SuspensionAvatar::update (a game object of the CarAvatar).
             if (suspensionAvatar) suspensionAvatar->update(physicsSession->car());        }
         // --key-script: the events due by now (from TIME TO INIT); a click
@@ -1267,6 +1314,7 @@ int main(int argc, char** argv) {
                 // CarLodManager::updateLodVisibility against the scene
                 // camera of this frame (its caller — an Event<float> handler
                 // the ctor registers — and its place in the frame are not read).
+                sceneCameraMatrix = cam.matrix;
                 if (session->carLods && session->carNode)
                     isDriverHR = session->carLods->updateLodVisibility({cam.matrix.M41, cam.matrix.M42, cam.matrix.M43}, cam.fov,
                                                                        session->carNode->matrix,

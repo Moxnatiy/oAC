@@ -203,15 +203,47 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
             // wheels are SuspensionAvatar's, under CARNODE (suspension_avatar.h).
             auto carRoot = std::make_unique<render::Node>("CARNODE");
             auto body = std::make_unique<render::Node>("BODYTR");
+            const auto carData = vfs::CarData::open(r.root / "content" / "cars" / r.car, r.dlcKeys);
+            auto carIni = [&](const char* name) -> std::optional<config::Ini> {
+                if (const auto b = carData.read(name)) return config::Ini::parse(std::string(b->begin(), b->end()), name);
+                return std::nullopt;
+            };
+            // CarAvatar::initDriver (0x1400d7380), in init3D before
+            // STEER_TRANSFORM: when data/driver3d.ini exists (Path::
+            // fileExists — data.acd's copy read here), DriverModel(isHR
+            // true) then (false), each root under BODYTR.
+            {
+                const auto driver3d = carIni("driver3d.ini");
+                const auto drivetrain = carIni("drivetrain.ini");
+                const auto acIni = config::Ini::load((r.root / "system" / "cfg" / "assetto_corsa.ini").string());
+                DriverModelFiles df;
+                df.root = r.root;
+                df.unixName = r.car;
+                df.driver3d = driver3d ? &*driver3d : nullptr;
+                df.drivetrain = drivetrain ? &*drivetrain : nullptr;
+                df.acIni = acIni ? &*acIni : nullptr;
+                for (const bool hr : {true, false}) {
+                    if (!driver3d) break;
+                    const auto path = DriverModel::modelPath(df, hr);
+                    if (!path) {
+                        std::printf("WARNING: no driver_base_pos.knh: the older driver system is not ported\n");
+                        break;
+                    }
+                    std::printf("USING DEFAULT DRIVER SYSTEM\n");
+                    const auto f = loadKn5(r.root, *path, r.dlcKeys, false);
+                    if (!f) break;
+                    render::Kn5Scene ds = render::buildKn5Scene(*f, lastBytes, *r.graphics, *path, {});
+                    if (!ds.root) break;
+                    (hr ? s.driverHR : s.driverLR) = std::make_unique<DriverModel>(df, hr, std::move(ds.root), *body);
+                }
+            }
             auto steer = std::make_unique<render::Node>("STEER_TRANSFORM");
             s.steerTransform = steer.get();
             body->addChild(std::move(steer));
             // CarLodManager (0x1400e2f80) on data/lods.ini; LOD 0 is the
             // model loaded above (lods.ini's FILE for LOD_0 is the car's
             // kn5 in the install — its FILE is used for the others).
-            const auto carData = vfs::CarData::open(r.root / "content" / "cars" / r.car, r.dlcKeys);
-            std::optional<config::Ini> lodsIni;
-            if (const auto b = carData.read("lods.ini")) lodsIni = config::Ini::parse(std::string(b->begin(), b->end()), "lods.ini");
+            const auto lodsIni = carIni("lods.ini");
             s.carLods = std::make_unique<CarLodManager>(lodsIni ? &*lodsIni : nullptr);
             if (s.carLods->lods.empty()) {
                 // No lods.ini: one LOD, the car's kn5, always shown.

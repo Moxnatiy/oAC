@@ -9,6 +9,7 @@
 
 #include "benchmark.h"
 #include "car_lod_manager.h"
+#include "driver_model.h"
 #include "gfx/debug_view.h"
 #include "model/kn5_flatten.h"
 #include "render/scene_kn5.h"
@@ -46,6 +47,7 @@ struct SessionView {
     render::Node* steerTransform = nullptr; // CarAvatar::steerTransformHR ("STEER_TRANSFORM", under BODYTR)
     core::mat44f orgSteerMatrix;           // CarAvatar::orgSteerMatrix (STEER_HR's world matrix at load)
     std::unique_ptr<CarLodManager> carLods; // CarAvatar's CarLodManager
+    std::unique_ptr<DriverModel> driverHR, driverLR; // CarAvatar::driverModel_HR / _LR
     model::FlatGeometry geometry;
     model::FlattenStats stats;
     std::uint32_t trackIndexCount = 0;
