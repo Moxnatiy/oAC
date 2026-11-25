@@ -539,11 +539,16 @@ int main(int argc, char** argv) {
         return it->second;
     };
 
-    // Sim::Sim's ACCameraManager (its fade), the RaceManager's sessions, the
-    // start lights; the main thread's CRT rand; game->gameTime.now.
-    std::optional<app::CameraFade> cameraFade;
-    std::optional<app::RaceManager> raceManager;
-    std::optional<app::StartingLights> startingLights;
+    // GetAsyncKeyState for the physics thread: before the Sim, so it outlives
+    // the physics thread the Sim joins.
+    app::AsyncKeyState asyncKeys;
+    // The Sim (sim.h): its state; the names below are main()'s references to
+    // its fields while its code moves into sim.cpp.
+    app::Sim sim;
+    auto& cameraFade = sim.cameraFade;
+    auto& raceManager = sim.raceManager;
+    auto& startingLights = sim.startingLights;
+    // The main thread's CRT rand; game->gameTime.now.
     core::CrtRandom mainRng;
     double gameNow = 0.0;
 
@@ -613,7 +618,7 @@ int main(int argc, char** argv) {
         else if (!device->submitAndSave(*frame, opt.splashScreenshot.c_str(), &error)) std::printf("ERROR: %s\n", error.c_str());
     };
 
-    std::optional<app::SessionView> session;
+    auto& session = sim.session;
     std::optional<FixedCamera> fixedCamera;
     double initDoneMs = 0.0; // when TIME TO INIT was printed (--shot-after)
     if (!opt.cameraFile.empty()) {
@@ -623,49 +628,36 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    std::optional<app::SunAnimator> sunAnimator;
-    app::WeatherManager weatherManager; // Sim::Sim's WEATHER_MANAGER game object
-    std::optional<app::TrackAvatar> trackAvatar; // Sim::loadTrack's
-    app::Sim sim;                // sim.obj (sim.h: its main-thread channel so far)
-    app::AsyncKeyState asyncKeys; // GetAsyncKeyState for the physics thread
-    std::unique_ptr<app::PhysicsSession> physicsSession;
-    std::optional<app::PhysicsRaceCars> raceCars; // what RaceManager reads of car 0
-    std::optional<telemetry::ShmLog> driveLog;     // --drive
-    std::optional<telemetry::RecordedControls> driveInputs;
-    std::optional<telemetry::RecordedDriver> driveDriver;
-    double driveStart = 0.0;
-    // Sim::physicsAvatar: declared after everything its thread touches, so
-    // it is destroyed (the thread joined) first.
-    std::unique_ptr<app::PhysicsAvatar> physicsAvatar;
-    std::optional<app::CameraModeStart> startCamera;
-    std::optional<app::StartCameraOut> startCameraOut;
-    // ACCameraManager's mode and its eCar object (CameraCarManager) over
-    // car 0's CameraCarDefinitions (CarAvatar::initCameraCar).
-    app::CameraMode cameraMode = app::CameraMode::Start;
-    std::vector<app::CameraCarDefinition> carCameras;
-    app::CameraCarManager cameraCar;
-    std::optional<app::CarCameraOut> carCameraOut;
-    // Sim::initHDRLevels: system/cfg/lighting.ini [HDR] MIN_EXPOSURE,
-    // MAX_EXPOSURE (the ctor's 0 and 10000 when the file is not opened).
-    float hdrMinExposure = 0.0f, hdrMaxExposure = 10000.0f;
-    // Sim::cameraFadeTime (+0x224): system/cfg/fades.ini
-    // [CHANGE_CAMERA_FADE] MS · 0.001f (0x3a83126f); 0 when not opened.
-    float cameraFadeTime = 0.0f;
-    // The scene camera's nearPlane as setMode leaves it (eCar: 0.05f).
-    float sceneNearPlane = 0.1f;
-    bool f6WasDown = false; // ours: F6's edge (WM_KEYDOWN repeats are not)
-    // Car 0's CarAvatar (car_avatar.h: the parts moved there so far).
-    app::CarAvatar carAvatar;
-    // ACCameraManager's cameraOnBoard (eCockpit) for car 0, and the scene
-    // camera it writes.
-    std::optional<app::CameraOnBoard> onBoardCamera;
-    std::optional<app::CameraDrivableManager> drivableCamera; // eDrivable
-    render::Camera drivableCam;           // the scene camera eDrivable writes
-    app::DrivableCameraOut drivableOut;   // and its fov, planes, splits
-    app::CameraMode lastDrivingMode = app::CameraMode::Cockpit; // ACCameraManager::lastDrivingMode
-    render::Camera onBoardCam;
-    bool f1WasDown = false;
-    core::mat44f sceneCameraMatrix; // the scene camera's matrix of the last frame drawn
+    auto& sunAnimator = sim.sunAnimator;
+    auto& weatherManager = sim.weatherManager;
+    auto& trackAvatar = sim.trackAvatar;
+    auto& physicsSession = sim.physicsSession;
+    auto& raceCars = sim.raceCars;
+    auto& driveLog = sim.driveLog;
+    auto& driveInputs = sim.driveInputs;
+    auto& driveDriver = sim.driveDriver;
+    auto& driveStart = sim.driveStart;
+    auto& physicsAvatar = sim.physicsAvatar;
+    auto& startCamera = sim.startCamera;
+    auto& startCameraOut = sim.startCameraOut;
+    auto& cameraMode = sim.cameraMode;
+    auto& carCameras = sim.carCameras;
+    auto& cameraCar = sim.cameraCar;
+    auto& carCameraOut = sim.carCameraOut;
+    auto& hdrMinExposure = sim.hdrMinExposure;
+    auto& hdrMaxExposure = sim.hdrMaxExposure;
+    auto& cameraFadeTime = sim.cameraFadeTime;
+    auto& sceneNearPlane = sim.sceneNearPlane;
+    auto& f6WasDown = sim.f6WasDown;
+    auto& carAvatar = sim.carAvatar;
+    auto& onBoardCamera = sim.onBoardCamera;
+    auto& drivableCamera = sim.drivableCamera;
+    auto& drivableCam = sim.drivableCam;
+    auto& drivableOut = sim.drivableOut;
+    auto& lastDrivingMode = sim.lastDrivingMode;
+    auto& onBoardCam = sim.onBoardCam;
+    auto& f1WasDown = sim.f1WasDown;
+    auto& sceneCameraMatrix = sim.sceneCameraMatrix;
     std::optional<app::KeyScript> keyScript; // --key-script
     if (!opt.keyScript.empty()) {
         std::string err;
@@ -675,25 +667,19 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    std::optional<app::CarAnimations> carAnimations;
-    std::optional<app::CarBrakeLights> brakeLights;
-    std::optional<app::PitStop> pitStop;
-    std::optional<app::SuspensionAvatar> suspensionAvatar; // CarAvatar::suspensionAvatar
-    std::optional<app::CarFakeShadow> fakeShadow;          // the car's CarFakeShadow
-    render::Node* idealLine = nullptr; // TrackAvatar::idealLine (owned by the track node)
-    bool assistIdealLine = false;      // DrivingAssistManager::idealLine (+0x60)
-    // CarAvatar::updateInPitlaneState's input: each tyre's last copied
-    // SurfaceDef isPitlane (Car::getPhysicsState copies it only when the
-    // tyre's surfaceDef is not null). Sampled once per frame here, the
-    // original once per physics step.
-    std::array<bool, 4> tyrePitlane{};
-    std::unique_ptr<render::ShadowMaps> shadowMaps; // the scene camera's (CameraForward ← CameraShadowMapped)
-    std::unique_ptr<render::SkyBox> skyBox;
-    // CameraForward's cube map (Sim::initCubemaps), and the static cube
-    // map's model (Sim::initStaticCubemap) until its draw.
-    std::unique_ptr<app::SceneCubeMap> sceneCube;
-    std::optional<render::Kn5Scene> staticCubemapModel;
-    std::optional<render::LightingSettings> postLoadLighting; // the lighting at Sim::onPostLoad
+    auto& carAnimations = sim.carAnimations;
+    auto& brakeLights = sim.brakeLights;
+    auto& pitStop = sim.pitStop;
+    auto& suspensionAvatar = sim.suspensionAvatar;
+    auto& fakeShadow = sim.fakeShadow;
+    auto& idealLine = sim.idealLine;
+    auto& assistIdealLine = sim.assistIdealLine;
+    auto& tyrePitlane = sim.tyrePitlane;
+    auto& shadowMaps = sim.shadowMaps;
+    auto& skyBox = sim.skyBox;
+    auto& sceneCube = sim.sceneCube;
+    auto& staticCubemapModel = sim.staticCubemapModel;
+    auto& postLoadLighting = sim.postLoadLighting;
     gfx::DebugView view;
     core::vec3f eye{}, lo{}, hi{};
     float yaw = 0.0f, pitch = -0.15f;
