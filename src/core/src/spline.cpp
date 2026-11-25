@@ -69,6 +69,24 @@ float Spline::boundInsideSpline(float x) const {
     return x;
 }
 
+vec3f Spline::getSplineDirection(const vec3f& p) const {
+    if (points.size() < 2) return {};
+    std::uint32_t i = Spline::closestPointIndex(p, nullptr);
+    const std::uint32_t j = static_cast<std::uint32_t>(wrapIndex(static_cast<int>(i + 1)));
+    if (j == i) i = i - 1;
+    const vec3f& a = points[i].point;
+    const vec3f& b = points[j].point;
+    float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const float len = std::sqrt((dy * dy + dx * dx) + dz * dz);
+    if (len != 0.0f) {
+        const float inv = 1.0f / len;
+        dx = dx * inv;
+        dy = dy * inv;
+        dz = dz * inv;
+    }
+    return {dx, dy, dz};
+}
+
 int Spline::wrapIndex(int i) const {
     if (!isClosed()) return static_cast<int>(boundInsideSpline(static_cast<float>(i)));
     const int n = static_cast<int>(points.size());

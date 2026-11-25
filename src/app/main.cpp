@@ -844,6 +844,8 @@ int main(int argc, char** argv) {
             carAvatar.physicsAvatar = physicsAvatar.get();
             carAvatar.physicsSession = physicsSession.get();
             carAvatar.initPhysicsInfo(physicsSession->car());
+            if (carIniData) carAvatar.readGraphicsOffset(*carIniData);
+            carAvatar.suspensionAvatar = suspensionAvatar ? &*suspensionAvatar : nullptr;
             // Sim::addCar: the car's PIT and START spawn indices = its index (0).
             carAvatar.spawnPositionIndices["PIT"] = 0;
             carAvatar.spawnPositionIndices["START"] = 0;
@@ -1105,7 +1107,7 @@ int main(int argc, char** argv) {
         // the car's body matrix.
         if (physicsSession && physicsAvatar) {
             physicsAvatar->update(dt, {&carAvatar});
-            session->carNode->matrix = physicsSession->bodyMatrix(carAvatar.physicsState.worldMatrix);
+            session->carNode->matrix = carAvatar.bodyMatrix();
             // CarAvatar::update (car_avatar.h). ACCameraManager::
             // isCameraOnBoard (0x1400336f0): the focused car in eCockpit, or
             // eDrivable's eDash.

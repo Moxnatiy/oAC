@@ -9,6 +9,8 @@
 #include "config/ini.h"
 #include "physics/curve_reader.h"
 
+#include <utility>
+
 namespace oac::physics {
 
 // ABS (acs.pdb, 0xa8). Built inside Car::Car (0x14026c168): flags false,
@@ -45,5 +47,13 @@ public:
 // (0x14028f8e0) share instruction for instruction, on each one's fields.
 void cycleAssistMode(bool isPresent, bool& isActive, unsigned& currentMode, float& slipRatioLimit, const config::Curve& curve,
                      int dir);
+// ABS::getCurrentMode (0x14028ebc0), TractionControl::getCurrentMode
+// (0x14028f9b0), the same code: inactive → {0, 0}; a CURVE → {mode + 1,
+// count}; none → {1, 1}.
+inline std::pair<unsigned, unsigned> assistCurrentMode(bool isActive, unsigned currentMode, const config::Curve& curve) {
+    if (!isActive) return {0u, 0u};
+    if (curve.getCount() != 0) return {currentMode + 1, static_cast<unsigned>(curve.getCount())};
+    return {1u, 1u};
+}
 
 } // namespace oac::physics

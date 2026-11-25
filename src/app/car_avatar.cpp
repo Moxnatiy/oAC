@@ -5,6 +5,7 @@
 #include "physics_avatar.h"
 #include "physics_session.h"
 #include "pit_stop.h"
+#include "suspension_avatar.h"
 
 #include <cmath>
 #include <cstdio>
@@ -255,6 +256,65 @@ void CarAvatar::setRestrictor(float value) {
         std::printf("Setting restrictor for car %d at: %f\n", g, static_cast<double>(value));
         c->setRestrictor(value);
     });
+}
+
+float CarAvatar::getRestrictor() const {
+    // roundf is exact: no CRT difference to follow.
+    return physics ? std::roundf(physics->drivetrain().acEngine.restrictor * 400.0f) : 0.0f;
+}
+
+bool CarAvatar::isAbsInAction() const {
+    if (!physics) return false;
+    if (!(0.100000001f < physicsState.brake)) return false;
+    for (int i = 0; i < 4; ++i)
+        if (1.0f != physics->tyre(i).absOverride()) return true;
+    return false;
+}
+
+std::pair<unsigned, unsigned> CarAvatar::getABSMode() const {
+    if (!physics) return {0u, 0u};
+    const physics::ABS& a = physics->abs();
+    return physics::assistCurrentMode(a.isActive, a.currentMode, a.valueCurve);
+}
+
+std::pair<unsigned, unsigned> CarAvatar::getTCMode() const {
+    if (!physics) return {0u, 0u};
+    const physics::TractionControl& t = physics->tractionControl();
+    return physics::assistCurrentMode(t.isActive, t.currentMode, t.valueCurve);
+}
+
+float CarAvatar::getWingAngle(int i) const {
+    if (!physics) return 0.0f;
+    const physics::Wing& w = physics->aeroMap().wings[static_cast<std::size_t>(i)];
+    return w.data.hasController ? w.status.inputAngle : w.status.angle;
+}
+
+bool CarAvatar::isCurrentLapValid() const {
+    // ReplayManager::isInReplaymode: the replay mode is not ported (false).
+    return physics && physics->transponder().getCuts() == 0;
+}
+
+core::vec3f CarAvatar::getRoadDirection() const {
+    const core::vec3f p{physicsState.worldMatrix.M41, physicsState.worldMatrix.M42, physicsState.worldMatrix.M43};
+    return physicsSession->engine().trackAI.bestLapSpline.spline.getSplineDirection(p);
+}
+
+void CarAvatar::setVisible(bool v) {
+    bodyTransform->isActive = v;
+    if (!suspensionAvatar) return;
+    for (int i = 0; i < 4; ++i) {
+        if (render::Node* n = suspensionAvatar->getSusTransform(i)) n->isActive = v;
+        if (render::Node* n = suspensionAvatar->getWheelTransform(i)) n->isActive = v;
+    }
+}
+
+void CarAvatar::readGraphicsOffset(const config::Ini& carIni) {
+    graphicsOffset = carIni.getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{});
+    graphicsPitchRotation = carIni.getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f;
+}
+
+core::mat44f CarAvatar::bodyMatrix() const {
+    return core::makeBodyMatrix(physicsState.worldMatrix, graphicsOffset, graphicsPitchRotation);
 }
 
 void CarAvatar::initGraphicSteerLock(const config::Ini* gp) {

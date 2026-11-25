@@ -43,6 +43,8 @@ public:
     void update(const physics::CarPhysicsState& physicsState);
 
     float graphicsRadius(int axle) const { return graphicsRadius_[axle]; } // getGraphicsRadius
+    render::Node* getSusTransform(int i) const { return susTransforms_[static_cast<std::size_t>(i)]; }     // 0x1401b3820
+    render::Node* getWheelTransform(int i) const { return wheelTransforms_[static_cast<std::size_t>(i)]; } // 0x1401b3830
 
 private:
     render::Node& carNode_;

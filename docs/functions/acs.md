@@ -1156,6 +1156,33 @@ cycles (`cycleERSPower` +0x3768, `cycleERSRecovery` +0x377c ← int · 0.1f,
 driver name, Car +0x3260 inside `telemetry`), `setFrontBias` (BrakeSystem
 +0x2ca0's lambda 6daa985b), the replay hooks.
 
+**The getters** (read the physics car from the main thread, mid-step, as the
+original does; 0/false without one, the network car's provider not ported):
+`getBallastKG` (0x1400d3110), `getFFMult` (0x1400d3490),
+`getStabilityControl` (0x1400d37b0: gain), `getRestrictor` (0x1400d3600 →
+`Car::getRestrictor` 0x140272140: `roundf(acEngine.restrictor · 400.0f)`,
+0x1404b374c), `isAbsAvailable` / `isAbsEnabled` (isActive && isPresent) /
+`isTcAvailable` / `isTcEnabled` / `isTcInAction` (0x1400d8a90..0x1400d8de0),
+`isAbsInAction` (0x1400d8ae0: `0.1f < physicsState.brake` and some tyre's
+absOverride ≠ 1), `getABSMode` / `getTCMode` (0x1400d3050 / 0x1400d3820 →
+`getCurrentMode` 0x14028ebc0 / 0x14028f9b0: inactive {0, 0}; a CURVE {mode +
+1, count}; else {1, 1}), `getWingAngle(i)` (0x1400d3aa0: `hasController ?
+inputAngle : angle`), `isCurrentLapValid` (0x1400d8b50: not in a replay and
+`transponder.getCuts() == 0`), `getActiveDriverModel` (0x1400d30b0),
+`getRoadDirection` (0x1400d3630: `Spline::getSplineDirection` 0x1401ee1d0 of
+the best-lap spline at the body's translation — fewer than 2 points → 0;
+`i = closestPointIndex`, `j = wrapIndex(i + 1)`, j == i → i − 1; `p[j] −
+p[i]` normalised with `((dy² + dx²) + dz²)`, SQRTSS, 1/len), `isVisible` /
+`setVisible` (0x1400d8e00 / 0x1400dade0: bodyTransform's isActive; set also
+each suspension avatar's sus (vtable +0x10, `getSusTransform` 0x1401b3820)
+and wheel (+8, `getWheelTransform` 0x1401b3830) transforms),
+`getGraphicsOffset` / `setGraphicsOffset` / `setGraphicsPitchRotation`. The
+body matrix moved from PhysicsSession into `CarAvatar::bodyMatrix`.
+Not ported: `getKmPerLiter` (FuelLapEvaluator), `getEdlOutLevel` /
+`isEdlEnabled` (EDL), `getPackerRange` (suspension vtable +0x68),
+`getScreenName` (Car::screenName), `getTyreCompoundIndex`
+(currentTyreCompoundIndex).
+
 `setSpawnPositionIndex(set, i)` (0x1400da760): `"PIT"` with a physics car →
 `pitPosition = getSpawnPosition("PIT", i)` and the same written straight
 into `physics->pitPosition` (Car +0x3a90) from the main thread; then

@@ -55,6 +55,12 @@ public:
     float boundInsideSpline(float x) const;
     // wrapIndex (0x1401eead0).
     int wrapIndex(int i) const;
+    // getSplineDirection(p) (0x1401ee1d0): fewer than 2 points → 0; i =
+    // Spline::closestPointIndex(p) (the base one, a direct call); j =
+    // wrapIndex(i + 1), and when j == i, i − 1; point j − point i normalised
+    // — ((dy·dy + dx·dx) + dz·dz), SQRTSS, 1/len (DIVSS) times each, skipped
+    // at length 0.
+    vec3f getSplineDirection(const vec3f& p) const;
     // closestPointIndex(p, dist) (0x1401ed900): no points or p not finite
     // (vec3f::isFinite) → 0; else the first point with the least (dy² + dx²)
     // + dz² of p − point, strictly below 9999999 (0x1404e7b68); `dist` its

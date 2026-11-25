@@ -22,6 +22,7 @@ namespace oac::app {
 class PhysicsAvatar;
 class PhysicsSession;
 class PitStop;
+class SuspensionAvatar;
 
 // What CarAvatar::update reads of the Sim and its camera manager this frame.
 struct CarAvatarFrame {
@@ -140,6 +141,57 @@ public:
     void setBallastKG(float kg);
     void setRestrictor(float value);
 
+    // The getters. Those that read the physics car read it straight from the
+    // main thread, as the original's do (the field may be mid-step); without
+    // a physics car they give 0 / false (the network car's are not ported).
+    float getBallastKG() const { return physics ? physics->ballastKG() : 0.0f; }   // 0x1400d3110
+    float getFFMult() const { return physics ? physics->ffMult : 0.0f; }            // 0x1400d3490
+    float getStabilityControl() const { return physics ? physics->stabilityControl().gain : 0.0f; } // 0x1400d37b0
+    // getRestrictor (0x1400d3600) → Car::getRestrictor (0x140272140):
+    // roundf(acEngine.restrictor · 400.0f (0x1404b374c)).
+    float getRestrictor() const;
+    bool isAbsAvailable() const { return physics && physics->abs().isPresent; }    // 0x1400d8a90
+    bool isAbsEnabled() const { return physics && physics->abs().isActive && physics->abs().isPresent; } // 0x1400d8ab0
+    // isAbsInAction (0x1400d8ae0): physicsState.brake > 0.1f (0x3dcccccd)
+    // and some tyre's absOverride ≠ 1.
+    bool isAbsInAction() const;
+    bool isTcAvailable() const { return physics && physics->tractionControl().isPresent; } // 0x1400d8d90
+    bool isTcEnabled() const {                                                      // 0x1400d8db0
+        return physics && physics->tractionControl().isActive && physics->tractionControl().isPresent;
+    }
+    bool isTcInAction() const { return physics && physics->tractionControl().isInAction; } // 0x1400d8de0
+    // getABSMode / getTCMode (0x1400d3050 / 0x1400d3820): {0, 0} without a
+    // physics car, else ABS/TractionControl::getCurrentMode.
+    std::pair<unsigned, unsigned> getABSMode() const;
+    std::pair<unsigned, unsigned> getTCMode() const;
+    // getWingAngle(i) (0x1400d3aa0): wing i's status.inputAngle when its
+    // data.hasController, else status.angle.
+    float getWingAngle(int i) const;
+    // isCurrentLapValid (0x1400d8b50): not in a replay (ReplayManager not
+    // ported: never) and the transponder's getCuts() == 0.
+    bool isCurrentLapValid() const;
+    // getActiveDriverModel (0x1400d30b0).
+    DriverModel* getActiveDriverModel() const { return isDriverHR ? driverModel_HR : driverModel_LR; }
+    // getRoadDirection (0x1400d3630): the best-lap spline's
+    // getSplineDirection at physicsState.worldMatrix's translation.
+    core::vec3f getRoadDirection() const;
+    // isVisible / setVisible (0x1400d8e00 / 0x1400dade0): bodyTransform's
+    // isActive; setVisible also each suspension avatar's sus and wheel
+    // transforms (Node +0xd8).
+    bool isVisible() const { return bodyTransform->isActive; }
+    void setVisible(bool v);
+    // getGraphicsOffset / setGraphicsOffset / setGraphicsPitchRotation
+    // (0x1400d34e0 / 0x1400da310 / 0x1400da330): the fields.
+    const core::vec3f& getGraphicsOffset() const { return graphicsOffset; }
+    void setGraphicsOffset(const core::vec3f& v) { graphicsOffset = v; }
+    void setGraphicsPitchRotation(float v) { graphicsPitchRotation = v; }
+    // CarAvatar::initCommon (0x1400d56e0)'s car.ini [BASIC] GRAPHICS_OFFSET
+    // and GRAPHICS_PITCH_ROTATION · 0.017453f (0x1400d5c5e), and
+    // CarAvatar::update's body matrix: makeBodyMatrix(physicsState.
+    // worldMatrix, graphicsOffset, graphicsPitchRotation).
+    void readGraphicsOffset(const config::Ini& carIni);
+    core::mat44f bodyMatrix() const;
+
     // CarAvatar::initCommonPostPhysics (0x1400d6190), the part read so far:
     // Documents' cfg/video.ini [ASSETTOCORSA] LOCK_STEER, HIDE_ARMS,
     // HIDE_STEER, all three when the section exists.
@@ -168,6 +220,9 @@ public:
     std::vector<physics::WingState> wingsStatus; // 0xfa0
     int guid = 0;                             // 0x1158: the car's index (car 0: the player)
     float userFFGain = 1.0f;                  // CarAvatar::userFFGain
+    core::vec3f graphicsOffset{};             // CarAvatar::graphicsOffset
+    float graphicsPitchRotation = 0.0f;       // CarAvatar::graphicsPitchRotation (radians)
+    SuspensionAvatar* suspensionAvatar = nullptr; // CarAvatar::suspensionAvatar
     core::mat44f pitPosition;                 // CarAvatar::pitPosition
     std::map<std::string, int> spawnPositionIndices; // raceInfo's (CarRaceInfo)
     // Ours: what the CarAvatar reaches through its Sim — sim->physicsAvatar,

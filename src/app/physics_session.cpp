@@ -95,9 +95,6 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     s->engine_.onNewSession(session);
     physics::goToSpawnPosition(*s->car_, spawnSet, second[0]);
     if (s->files_->setup) s->car_->applySetupScreen(*s->files_->setup, *s->files_->tyres);
-    // CarAvatar's graphics offset and pitch (CarAvatar::initCommon).
-    s->graphicsOffset_ = s->files_->car->getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{});
-    s->graphicsPitchRad_ = s->files_->car->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f;
     s->driverEyes_ = s->files_->car->getVector3("GRAPHICS", "DRIVEREYES").value_or(core::vec3f{});
     s->pitPosition_ = pits[0];
     // CarAvatar's handlers on the Car's evOnLapCompleted / evOnSectorSplit:
@@ -120,10 +117,6 @@ std::optional<config::Ini> PhysicsSession::carDataIni(const std::string& name) c
     const auto b = files_->data.read(name);
     if (!b) return std::nullopt;
     return config::Ini::parse(std::string(b->begin(), b->end()), name);
-}
-
-core::mat44f PhysicsSession::bodyMatrix(const core::mat44f& worldMatrix) const {
-    return core::makeBodyMatrix(worldMatrix, graphicsOffset_, graphicsPitchRad_);
 }
 
 } // namespace oac::app

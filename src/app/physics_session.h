@@ -54,9 +54,6 @@ public:
     // The keyboard provider initControls made; null without one.
     physics::KeyboardCarControl* keyboard() { return keyboard_.get(); }
 
-    // CarAvatar::bodyMatrix: makeBodyMatrix(physicsState.worldMatrix, car.ini
-    // GRAPHICS_OFFSET, GRAPHICS_PITCH_ROTATION · 0.017453).
-    core::mat44f bodyMatrix(const core::mat44f& worldMatrix) const;
     // The physics car: the physics thread's (or before it starts).
     physics::Car& car() { return *car_; }
     // PhysicsEngine::stepCounter, physics thread only.
@@ -92,9 +89,8 @@ private:
     std::unique_ptr<physics::Car> car_;
     core::CrtRandom physicsRandom_;
     PhysicsAvatar* avatar_ = nullptr;
-    core::vec3f graphicsOffset_, driverEyes_;
+    core::vec3f driverEyes_;
     core::mat44f pitPosition_;
-    float graphicsPitchRad_ = 0.0f;
     std::mutex channelMutex_;
     std::vector<physics::OnLapCompletedEvent> lapQueue_;
     std::vector<physics::OnSectorSplitEvent> splitQueue_;
