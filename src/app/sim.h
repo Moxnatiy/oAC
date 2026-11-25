@@ -107,12 +107,37 @@ struct SimContext {
     std::string& error;
 };
 
+// One frame's inputs to the Sim's updates (Game::onIdle's): dt, the ESC
+// menu's visibility, F6 / F1 held (the key script's or the window's), and
+// what the updates reach outside the Sim.
+struct SimFrame {
+    float dt = 0.0f;
+    bool menuOpen = false;
+    bool f6Down = false;
+    bool f1Down = false;
+    render::GraphicsManager* graphics = nullptr;
+    core::CrtRandom* mainRng = nullptr;
+    double* gameNow = nullptr;
+    RaceControlState* raceControl = nullptr;
+};
+
 class Sim {
 public:
     // Sim::Sim (0x140192070) with RaceManager::initOffline's share, built
     // after the splash's first frame (SplashScreen::postRender 0x1401a0e50);
     // false after printing the error.
     bool load(SimContext& c);
+    // The frame, in Game::onIdle's order as ported (the window's key script
+    // and mouse handling between them stay with the Game): Sim::update's
+    // game objects (the SunAnimator, the TrackAvatar, the main-thread
+    // functions, PhysicsAvatar::update, CarAvatar::update, the
+    // SuspensionAvatar); then the ESC menu's lock, Sim::onKeyDown's F6 / F1,
+    // ACCameraManager::update, CarAnimations, CarBrakeLights, the ideal
+    // line, PitStop; then CarAvatar::updateFromChannels, RaceManager::update
+    // and the race control screen's copy.
+    void updateGameObjects(const SimFrame& f);
+    void updateAfterInput(const SimFrame& f);
+    void updateRace(const SimFrame& f);
 
     // Sim::executeOnMainThread (0x140199240): into chFunctions, from any
     // thread (the physics thread's PhysicsAvatar lambdas).
