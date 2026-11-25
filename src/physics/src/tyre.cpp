@@ -156,8 +156,9 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
     // VERSION > 3 (initCompounds 0x140280800); then the def's name becomes
     // "NAME (SHORT)" (the " (" + short + ")" append) and is printed as
     // "LOADING TYRE COMPOUND %S" — the name Car::Car lists ("TYRE
-    // COMPOUND: %S") and CarAvatar::physicsInfo.tyreCompounds holds. The rest
-    // of initCompounds' log (TEST MAX, COOL FACTOR FINAL, …) is not printed.
+    // COMPOUND: %S") and CarAvatar::physicsInfo.tyreCompounds holds. Its
+    // "TEST MAX, LOAD:…" and "cback:" lines are not printed
+    // (docs/not-ported.md).
     if (3 < version) {
         c.shortName = ini.getString(s, "SHORT_NAME");
         c.name += " (" + c.shortName + ")";

@@ -347,6 +347,18 @@ together with acs.pdb. Dynamic measurements happen on the game as it normally
 runs. If a question ever seems to need more than that, stop and ask the
 maintainer.
 
+### 18. Every function met and not ported goes into the register
+
+When a port meets a function it does not port — a call it skips, a branch it
+leaves out, a field it leaves at a default, a lambda it does not follow —
+that function goes into `docs/not-ported.md` **in the same commit**: its
+address and acs.pdb name, who calls it, what it waits on (the system not
+ported yet), and the stand-in the port uses meanwhile (nothing, a default, a
+warning, a skipped branch). The entry leaves the file in the commit that
+ports it. `reference/acs-functions.md` says which functions have no port;
+the register says why, and what runs in their place — so no stand-in is
+ever taken for the original's behaviour, and no gap is found twice.
+
 ## Sources of truth
 
 The truth is in the **client**, `acs.exe`. Order of work: the game's data →
