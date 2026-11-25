@@ -1,7 +1,10 @@
 #include "sim.h"
 
 #include "camera_mode_start.h"
+#include "gfx/camera.h"
 #include "ideal_line.h"
+#include "kgl/kgl.h"
+#include "render/camera_pass.h"
 #include "model_boundaries.h"
 #include "physics/session.h"
 #include "skin_choice.h"
@@ -634,6 +637,123 @@ void Sim::updateRace(const SimFrame& f) {
         raceControl.timeToSessionStart = raceManager->getTimeToSessionStart();
         raceControl.sessionTimeLeft = raceManager->getSessionTimeLeft();
     }
+}
+
+void Sim::renderScene(gfx::Screen2D& screen, float aspect, bool freeCamera, const FixedCamera* fixedCamera,
+                      const core::vec3f& eye, const core::vec3f& fwd) {
+    // KunosSim's main pass. Sim::renderScene traverses the world
+    // matrices each frame, then the camera's renderPass. The
+    // camera is CameraModeStart's (the mode after loading); with
+    // --free-camera, or without car 0's physics, our free camera
+    // (a viewing aid: its fov, near and far are not the
+    // original's). The black clear is ours.
+    gfx::Camera cam;
+    cam.fov = 57.29578f;
+    cam.nearPlane = 0.1f;
+    cam.farPlane = 5000.0f;
+    cam.matrix = gfx::inverseRigid(gfx::createLookAt(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
+    float splits[4] = {0, 0, 0, 0};
+    const bool cockpitCam = cameraMode == CameraMode::Cockpit && onBoardCamera && !freeCamera && !fixedCamera;
+    const bool drivableCamOn = cameraMode == CameraMode::Drivable && drivableCamera && !freeCamera && !fixedCamera;
+    const bool carCam =
+        !cockpitCam && !drivableCamOn && cameraMode == CameraMode::Car && carCameraOut && !freeCamera && !fixedCamera;
+    const bool startCam = (startCameraOut && !freeCamera && !carCam && !cockpitCam && !drivableCamOn) || fixedCamera;
+    if (drivableCamOn) {
+        // eDrivable: CameraDrivableManager::update's camera and splits.
+        cam.matrix = drivableCam.matrix;
+        cam.fov = drivableOut.fov;
+        cam.nearPlane = drivableOut.nearPlane;
+        cam.farPlane = drivableOut.farPlane;
+        for (int i = 0; i < 4; ++i) splits[i] = drivableOut.splits[i];
+    } else if (cockpitCam) {
+        // eCockpit: CameraOnBoard::update's camera,
+        // setShadowMapsSplits(1.3, 80, 250, 500).
+        cam.matrix = onBoardCam.matrix;
+        cam.fov = onBoardCam.fov;
+        cam.nearPlane = onBoardCam.nearPlane;
+        cam.farPlane = onBoardCam.farPlane;
+        const float s[4] = {1.29999995f, 80.0f, 250.0f, 500.0f};
+        for (int i = 0; i < 4; ++i) splits[i] = s[i];
+    } else if (carCam) {
+        // eCar: CameraCarManager::update's matrix and fov; the
+        // nearPlane setMode left (0.05f); farPlane as the start
+        // camera left it (15000).
+        cam.matrix = carCameraOut->matrix;
+        cam.fov = carCameraOut->fov;
+        cam.nearPlane = sceneNearPlane;
+        cam.farPlane = startCameraOut ? startCameraOut->farPlane : 15000.0f;
+        for (int i = 0; i < 4; ++i) splits[i] = carCameraOut->splits[i];
+    } else if (fixedCamera) {
+        // --camera: the original's camera of a shot.
+        cam.matrix = fixedCamera->matrix;
+        cam.fov = fixedCamera->fov;
+        cam.nearPlane = fixedCamera->nearPlane;
+        cam.farPlane = fixedCamera->farPlane;
+        for (int i = 0; i < 4; ++i) splits[i] = fixedCamera->splits[i];
+    } else if (startCam) {
+        cam.matrix = startCameraOut->matrix;
+        cam.fov = startCameraOut->fov;
+        cam.nearPlane = startCameraOut->nearPlane;
+        cam.farPlane = startCameraOut->farPlane;
+        for (int i = 0; i < 4; ++i) splits[i] = startCameraOut->splits[i];
+    }
+    const core::vec3f camPos{cam.matrix.M41, cam.matrix.M42, cam.matrix.M43};
+    const bool modeSplits = startCam || carCam || cockpitCam || drivableCamOn;
+    // CarLodManager::updateLodVisibility against the scene
+    // camera of this frame (its caller — an Event<float> handler
+    // the ctor registers — and its place in the frame are not read).
+    sceneCameraMatrix = cam.matrix;
+    if (session->carLods && session->carNode)
+        carAvatar.isDriverHR = session->carLods->updateLodVisibility({cam.matrix.M41, cam.matrix.M42, cam.matrix.M43}, cam.fov,
+                                                                     session->carNode->matrix, cameraMode == CameraMode::Track);
+    // The pass runs when the screen draws the frame (after this returns):
+    // it reaches the Sim through `this` only.
+    screen.setScene([this, cam, aspect, modeSplits, splits, camPos](render::GraphicsManager& gm) {
+        render::traverseWorldMatrices(*session->scene);
+        render::PassCamera pass;
+        pass.matrix = cam.matrix;
+        pass.proj = cam.getPerspectiveMatrix(aspect);
+        pass.view = cam.getViewMatrix();
+        pass.lod = {camPos, cam.fov, 1.0f, nullptr};
+        pass.clearMode = render::CameraClearMode::ColorAndDepth;
+        pass.clearColor[3] = 1.0f;
+        pass.maxLayer = 1.0e9f;
+        pass.nearPlane = cam.nearPlane;
+        pass.farPlane = cam.farPlane;
+        // CameraShadowMapped::render (0x14020cec0): the shadow
+        // maps, the screen's targets back, the main pass. The
+        // viewport back to the screen is ours (the shadow pass
+        // leaves the map's; who restores it in the original —
+        // CameraForward::render — is not read).
+        if (!shadowMaps) shadowMaps = std::make_unique<render::ShadowMaps>(gm, gm.videoSettings.shadowMapSize);
+        // The mode's setShadowMapsSplits (CameraModeStart::
+        // updateCar's, CameraCarManager::update's).
+        if (modeSplits) shadowMaps->setShadowMapsSplits(splits[0], splits[1], splits[2], splits[3]);
+        // The scene camera's skyBox (Camera +0x98).
+        if (skyBox) pass.skyBox = [this](const render::RenderContext& ctx) { skyBox->render(ctx); };
+        // Sim::initStaticCubemap's draw, at the first scene frame
+        // (see load); the model deleted after it.
+        if (sceneCube && staticCubemapModel && staticCubemapModel->root) {
+            const render::LightingSettings frameLighting = gm.lightingSettings;
+            if (postLoadLighting) {
+                gm.lightingSettings = *postLoadLighting;
+                gm.updateLightingSetttings();
+            }
+            renderStaticCubemap(*sceneCube, *staticCubemapModel->root, core::mat44f{}, pass.skyBox);
+            gm.lightingSettings = frameLighting;
+            gm.updateLightingSetttings();
+            staticCubemapModel.reset();
+        }
+        shadowMaps->shadowMapPass(pass, cam.matrix, cam.nearPlane, *session->scene);
+        // CameraForward::render (0x14021fc40): after the shadow
+        // maps, CubeMapRenderer::render(cubeMap, blurredNode, this).
+        if (sceneCube) sceneCube->renderer.render(*sceneCube->cubeMap, *session->blurredNode, cam.matrix, pass.skyBox);
+        kgl::kglSetRenderTargets(kgl::kglGetScreenRenderTarget(), kgl::kglGetScreenDepthTarget());
+        gm.setViewport(0, 0, gm.videoSettings.width, gm.videoSettings.height);
+        std::vector<kgl::KGLRenderTarget*> shadowRT;
+        for (const auto& rt : shadowMaps->targets()) shadowRT.push_back(rt.kidDepth);
+        render::renderPass(gm, pass, *session->scene, &shadowRT);
+    });
 }
 
 } // namespace oac::app

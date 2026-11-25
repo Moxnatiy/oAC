@@ -138,6 +138,14 @@ public:
     void updateGameObjects(const SimFrame& f);
     void updateAfterInput(const SimFrame& f);
     void updateRace(const SimFrame& f);
+    // Sim::renderScene: the scene camera from ACCameraManager's mode
+    // (eDrivable, eCockpit, eCar, eStart; ours: --camera's fixed one, and
+    // the free camera at `eye` looking along `fwd` otherwise or with
+    // `freeCamera`), CarLodManager::updateLodVisibility against it, then the
+    // pass handed to the screen: the world matrices, the shadow maps, the
+    // static cube map's one draw, the cube map, the main pass.
+    void renderScene(gfx::Screen2D& screen, float aspect, bool freeCamera, const FixedCamera* fixedCamera,
+                     const core::vec3f& eye, const core::vec3f& fwd);
 
     // Sim::executeOnMainThread (0x140199240): into chFunctions, from any
     // thread (the physics thread's PhysicsAvatar lambdas).
