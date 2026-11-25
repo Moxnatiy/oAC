@@ -191,6 +191,24 @@ public:
     // finalizeCurrentSession sets it from the main thread (raceEngineer->
     // car->isRetired) — atomic here, as both threads touch it.
     std::atomic<bool> isRetired{false};
+    // Car::isGentleStopping (+0x3a81): false from Car::Car; CarAvatar::
+    // setGentleStop's lambda writes it; Car::step then holds gas 0, brake 0.2.
+    bool isGentleStopping = false;
+    // Car::pitPosition (+0x3a90): CarAvatar::setSpawnPositionIndex("PIT", i)
+    // writes the PIT spawn matrix here from the main thread; its reader
+    // (Car::getPitstopTime and the pit lane) is not ported.
+    core::mat44f pitPosition;
+    // Car::userFFGain (+0xec): 1.0 from Car::Car; CarAvatar::setUserFFGain's
+    // lambda. Car::ffMult (+0x1e4): 0.003 from Car::Car, then car.ini
+    // [CONTROLS] FFMULT · 0.001f (0x3a83126f) in initCarData. The force
+    // feedback that reads both is not ported.
+    float userFFGain = 1.0f;
+    float ffMult = 0.003f;
+    // Car::setBallastKG (0x1402759e0): ballastKG = kg.
+    void setBallastKG(float kg) { ballastKG_ = kg; }
+    // Car::setRestrictor (0x140275d10): v = value · 0.0025f (0x3b23d70a);
+    // acEngine.restrictor = v when 0 ≤ v ≤ 1, 1 above (or NaN), 0 below.
+    void setRestrictor(float value);
     // Car::steerLock: car.ini [CONTROLS] STEER_LOCK (Car::initData).
     // CarAvatar::initPhysics (0x1400d7660) copies it into physicsInfo.steerLock.
     float steerLock() const { return steerLock_; }

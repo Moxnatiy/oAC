@@ -1271,7 +1271,7 @@
 | 0x1400d0370 | 1 | `V<lambda_ffc61f16c4ac04725dd7307baef6b913>::U?$_Callable_obj::?$_Func_impl::_Delete_this` |  |  |  |
 | 0x1400d0370 | 47 | `V<lambda_ffe22bc18c0472c3356da7dd1cdde805>::U?$_Callable_obj::?$_Func_impl::_Delete_this` |  |  |  |
 | 0x1400d03a0 | 160 | `UWingData::?$vector::_Destroy` |  |  |  |
-| 0x1400d0440 | 92 | `V<lambda_08739c0c8fa9444737a70810e7df30cf>::U?$_Callable_obj::?$_Func_impl::_Do_call` | x |  |  |
+| 0x1400d0440 | 92 | `V<lambda_08739c0c8fa9444737a70810e7df30cf>::U?$_Callable_obj::?$_Func_impl::_Do_call` | x | x | src/physics/src/session.cpp |
 | 0x1400d04a0 | 21 | `V<lambda_09787ebb85dc5c66887bc7a3c0f8cc7e>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
 | 0x1400d04c0 | 23 | `V<lambda_0d49ab5f32bf7ea04a607b79ebb7895b>::U?$_Callable_obj::?$_Func_impl::_Do_call` | x |  |  |
 | 0x1400d04e0 | 40 | `V<lambda_102675861cb5d0ee41263c6ce714d7e8>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
@@ -1424,20 +1424,20 @@
 | 0x1400d1fb0 | 290 | `MGUKRecoveryNotifier::action` |  |  |  |
 | 0x1400d20e0 | 290 | `TractionControlNotifier::action` |  |  |  |
 | 0x1400d2210 | 233 | `H::?$Event::addHandler` |  |  |  |
-| 0x1400d2300 | 79 | `CarAvatar::armFirstLap` |  |  |  |
+| 0x1400d2300 | 79 | `CarAvatar::armFirstLap` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d2350 | 172 | `assignColliderMaterials` |  |  |  |
 | 0x1400d2400 | 679 | `CarAvatar::checkACD` |  |  |  |
 | 0x1400d26b0 | 260 | `BackfireParams::checkBackfire` |  |  |  |
 | 0x1400d27c0 | 135 | `std::_W::_WU?$char_traits::V?$basic_string::?$vector::clear` |  |  |  |
-| 0x1400d2850 | 394 | `CarAvatar::cycleAbsMode` |  |  |  |
+| 0x1400d2850 | 394 | `CarAvatar::cycleAbsMode` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/include/physics/abs.h |
 | 0x1400d29e0 | 155 | `CarAvatar::cycleERSHeatCharging` |  |  |  |
 | 0x1400d2a80 | 316 | `CarAvatar::cycleERSPower` |  |  |  |
 | 0x1400d2bc0 | 198 | `CarAvatar::cycleERSRecovery` |  |  |  |
 | 0x1400d2c90 | 202 | `CarAvatar::cycleEngineBrake` |  |  |  |
-| 0x1400d2d60 | 394 | `CarAvatar::cycleTcMode` |  |  |  |
+| 0x1400d2d60 | 394 | `CarAvatar::cycleTcMode` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d2ef0 | 35 | `std::fixed` |  |  |  |
 | 0x1400d2f20 | 9 | `Drivetrain::forceAutoCutoffTime` | x | x |  |
-| 0x1400d2f30 | 287 | `CarAvatar::forcePosition` | x | x | src/physics/include/physics/car.h, src/physics/include/physics/session.h |
+| 0x1400d2f30 | 287 | `CarAvatar::forcePosition` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/include/physics/car.h, src/physics/include/physics/session.h, src/physics/src/session.cpp |
 | 0x1400d3050 | 56 | `CarAvatar::getABSMode` |  |  |  |
 | 0x1400d3090 | 23 | `CarAvatar::getAILapsToComplete` |  |  |  |
 | 0x1400d30b0 | 25 | `CarAvatar::getActiveDriverModel` |  |  |  |
@@ -1463,7 +1463,7 @@
 | 0x1400d3630 | 110 | `CarAvatar::getRoadDirection` |  |  |  |
 | 0x1400d36a0 | 100 | `CarAvatar::getScreenName` |  |  |  |
 | 0x1400d3710 | 20 | `CarAvatar::getSetupManager` |  |  |  |
-| 0x1400d3730 | 115 | `CarAvatar::getSpawnPositionIndex` | x | x | src/app/race_timing_services.h |
+| 0x1400d3730 | 115 | `CarAvatar::getSpawnPositionIndex` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/race_timing_services.h |
 | 0x1400d37b0 | 25 | `CarAvatar::getStabilityControl` |  |  |  |
 | 0x1400d37d0 | 77 | `CarAvatar::getSuspensionDebugLines` |  |  |  |
 | 0x1400d3820 | 56 | `CarAvatar::getTCMode` |  |  |  |
@@ -1471,9 +1471,9 @@
 | 0x1400d3960 | 20 | `CarAvatar::getTimeTransponder` |  |  |  |
 | 0x1400d3980 | 249 | `CarAvatar::getTyreCompound` |  |  |  |
 | 0x1400d3a80 | 10 | `CarAvatar::getTyreCompoundIndex` |  |  |  |
-| 0x1400d3a90 | 9 | `CarAvatar::getUserFFGain` |  |  |  |
+| 0x1400d3a90 | 9 | `CarAvatar::getUserFFGain` | x | x | src/app/car_avatar.h |
 | 0x1400d3aa0 | 63 | `CarAvatar::getWingAngle` |  |  |  |
-| 0x1400d3ae0 | 134 | `CarAvatar::goToSpawnPosition` | x | x | src/app/physics_race_cars.h, src/app/physics_session.h, src/app/race_cars.h |
+| 0x1400d3ae0 | 134 | `CarAvatar::goToSpawnPosition` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/race_cars.h |
 | 0x1400d3b70 | 20 | `CarAvatar::hasPenalty` |  |  |  |
 | 0x1400d3b90 | 3110 | `CarAvatar::init3D` | x | x | src/app/session_view.cpp |
 | 0x1400d47c0 | 3871 | `CarAvatar::initCameraCar` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/main.cpp |
@@ -1492,7 +1492,7 @@
 | 0x1400d8ba0 | 40 | `CarAvatar::isEdlEnabled` |  |  |  |
 | 0x1400d8bd0 | 94 | `CarAvatar::isInPit` | x | x | src/app/camera_mode_start.h, src/app/physics_race_cars.h, src/app/race_cars.h, src/app/race_timing_services.h |
 | 0x1400d8c30 | 8 | `CarAvatar::isInPitlane` | x | x | src/app/car_brake_lights.h, src/app/pit_stop.h |
-| 0x1400d8c40 | 248 | `CarAvatar::isInSpawnPosition` |  |  |  |
+| 0x1400d8c40 | 248 | `CarAvatar::isInSpawnPosition` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d8d40 | 19 | `CarAvatar::isMinSpeedPenaltyClearDisabled` |  |  |  |
 | 0x1400d8d60 | 5 | `Kers::isPresent` |  |  |  |
 | 0x1400d8d70 | 21 | `CarAvatar::isRequestingPitStop` |  |  |  |
@@ -1501,10 +1501,10 @@
 | 0x1400d8de0 | 21 | `CarAvatar::isTcInAction` |  |  |  |
 | 0x1400d8e00 | 15 | `CarAvatar::isVisible` |  |  |  |
 | 0x1400d8e10 | 8 | `Sim::isVrRoom` | x | x | src/app/driver_model.cpp |
-| 0x1400d8e20 | 150 | `CarAvatar::lockControlsUntilTime` | x | x | src/app/physics_session.h |
+| 0x1400d8e20 | 150 | `CarAvatar::lockControlsUntilTime` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d8ec0 | 343 | `CarAvatar::makeBodyMatrix` | x | x | src/app/benchmark.cpp, src/core/include/core/transform.h, src/gfx/include/gfx/camera.h |
 | 0x1400d9020 | 196 | `makeTyresDoubleFacedShadows` |  |  |  |
-| 0x1400d90f0 | 200 | `CarAvatar::modifyUserFFGain` |  |  |  |
+| 0x1400d90f0 | 200 | `CarAvatar::modifyUserFFGain` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d91c0 | 238 | `CarAvatar::onNewSession` | x | x |  |
 | 0x1400d92b0 | 322 | `CarAvatar::onPostLoad` | x |  |  |
 | 0x1400d9400 | 283 | `CarAvatar::onStartReplay` |  |  |  |
@@ -1515,35 +1515,35 @@
 | 0x1400d9a30 | 115 | `CarAvatar::resetFlames` |  |  |  |
 | 0x1400d9ab0 | 35 | `CarAvatar::resetMultVolume` |  |  |  |
 | 0x1400d9ae0 | 132 | `CarAvatar::resetPenalty` |  |  |  |
-| 0x1400d9b70 | 79 | `CarAvatar::resetTimeTransponder` |  |  |  |
-| 0x1400d9bc0 | 137 | `CarAvatar::setAbsEnabled` | x | x | src/physics/src/driving_assists.cpp |
-| 0x1400d9c50 | 132 | `CarAvatar::setAutoBlip` | x | x | src/physics/include/physics/driving_assists.h, src/physics/src/driving_assists.cpp |
+| 0x1400d9b70 | 79 | `CarAvatar::resetTimeTransponder` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
+| 0x1400d9bc0 | 137 | `CarAvatar::setAbsEnabled` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/src/driving_assists.cpp |
+| 0x1400d9c50 | 132 | `CarAvatar::setAutoBlip` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/include/physics/driving_assists.h, src/physics/src/driving_assists.cpp |
 | 0x1400d9ce0 | 112 | `CarAvatar::setAutoClutchEnabled` | x | x | src/physics/src/driving_assists.cpp |
-| 0x1400d9d50 | 132 | `CarAvatar::setAutoShifter` | x | x | src/physics/include/physics/driving_assists.h, src/physics/src/driving_assists.cpp |
-| 0x1400d9de0 | 134 | `CarAvatar::setBallastKG` |  |  |  |
+| 0x1400d9d50 | 132 | `CarAvatar::setAutoShifter` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/include/physics/driving_assists.h, src/physics/src/driving_assists.cpp |
+| 0x1400d9de0 | 134 | `CarAvatar::setBallastKG` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d9e70 | 132 | `CarAvatar::setBlackFlag` |  |  |  |
-| 0x1400d9f00 | 132 | `CarAvatar::setControlsLock` | x | x | src/app/physics_session.h, src/app/race_cars.h, src/app/start_game.h |
-| 0x1400d9f90 | 133 | `CarAvatar::setControlsProvider` | x | x | src/app/physics_session.h |
+| 0x1400d9f00 | 132 | `CarAvatar::setControlsLock` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/race_cars.h, src/app/start_game.h |
+| 0x1400d9f90 | 133 | `CarAvatar::setControlsProvider` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400da020 | 134 | `CarAvatar::setDamageLevel` |  |  |  |
 | 0x1400da0b0 | 172 | `CarAvatar::setDriverInfo` |  |  |  |
-| 0x1400da160 | 134 | `CarAvatar::setFFMult` |  |  |  |
+| 0x1400da160 | 134 | `CarAvatar::setFFMult` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400da1f0 | 132 | `CarAvatar::setFrontBias` |  |  |  |
-| 0x1400da280 | 132 | `CarAvatar::setGentleStop` | x |  |  |
+| 0x1400da280 | 132 | `CarAvatar::setGentleStop` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/src/car.cpp |
 | 0x1400da310 | 22 | `CarAvatar::setGraphicsOffset` |  |  |  |
 | 0x1400da330 | 9 | `CarAvatar::setGraphicsPitchRotation` |  |  |  |
-| 0x1400da340 | 132 | `CarAvatar::setHeadlights` | x | x | src/app/weather_manager.h |
+| 0x1400da340 | 132 | `CarAvatar::setHeadlights` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/weather_manager.h |
 | 0x1400da3d0 | 65 | `CarAvatar::setMultVolume` |  |  |  |
 | 0x1400da420 | 361 | `CarAvatar::setNewPhysicsState` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/main.cpp, src/physics/include/physics/car_physics_state.h |
 | 0x1400da590 | 132 | `CarAvatar::setP2PActivations` |  |  |  |
 | 0x1400da620 | 142 | `CarAvatar::setP2PStartingActivations` |  |  |  |
-| 0x1400da6b0 | 134 | `CarAvatar::setRestrictor` |  |  |  |
+| 0x1400da6b0 | 134 | `CarAvatar::setRestrictor` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400da740 | 17 | `CarAvatar::setSlipStreamEffects` |  |  |  |
-| 0x1400da760 | 352 | `CarAvatar::setSpawnPositionIndex` |  |  |  |
-| 0x1400da8c0 | 134 | `CarAvatar::setStabilityControl` | x | x | src/physics/include/physics/stability_control.h, src/physics/src/driving_assists.cpp |
-| 0x1400da950 | 137 | `CarAvatar::setTcEnabled` | x | x | src/physics/src/driving_assists.cpp |
+| 0x1400da760 | 352 | `CarAvatar::setSpawnPositionIndex` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/include/physics/car.h |
+| 0x1400da8c0 | 134 | `CarAvatar::setStabilityControl` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/include/physics/stability_control.h, src/physics/src/driving_assists.cpp |
+| 0x1400da950 | 137 | `CarAvatar::setTcEnabled` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/src/driving_assists.cpp |
 | 0x1400da9e0 | 490 | `CarAvatar::setTurboBoost` |  |  |  |
-| 0x1400dabd0 | 369 | `CarAvatar::setTyreCompound` | x | x | src/physics/include/physics/tyre.h, src/physics/src/setup_screen.cpp |
-| 0x1400dad50 | 142 | `CarAvatar::setUserFFGain` |  |  |  |
+| 0x1400dabd0 | 369 | `CarAvatar::setTyreCompound` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/include/physics/tyre.h, src/physics/src/setup_screen.cpp |
+| 0x1400dad50 | 142 | `CarAvatar::setUserFFGain` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/include/physics/car.h |
 | 0x1400dade0 | 115 | `CarAvatar::setVisible` |  |  |  |
 | 0x1400dae60 | 1 | `USGearRatio::?$vector::size` |  |  |  |
 | 0x1400dae60 | 35 | `VTexture::?$vector::size` |  |  |  |
@@ -1905,7 +1905,7 @@
 | 0x140197780 | 81 | `Sim::activateEscMenu` | x |  |  |
 | 0x1401977e0 | 81 | `Sim::activateGameGui` | x |  |  |
 | 0x140197840 | 81 | `Sim::activatePauseMenu` |  |  |  |
-| 0x1401978a0 | 565 | `Sim::addCar` | x | x | src/app/skin_choice.h, src/replay/include/replay/acr.h |
+| 0x1401978a0 | 565 | `Sim::addCar` | x | x | src/app/main.cpp, src/app/skin_choice.h, src/replay/include/replay/acr.h |
 | 0x140197ae0 | 82 | `Sim::addForm` |  |  |  |
 | 0x140197b40 | 233 | `UOnESCMenuTriggered::?$Event::addHandler` |  |  |  |
 | 0x140197c30 | 986 | `Sim::addNetCar` |  |  |  |
@@ -2437,7 +2437,7 @@
 | 0x1401c8060 | 38 | `TrackAvatar::getDataFolder` | x | x | src/app/sun_animator.h, src/app/track_avatar.h |
 | 0x1401c8090 | 34 | `TrackAvatar::getMaxSlotsAvailable` | x | x | src/app/track_avatar.h |
 | 0x1401c80c0 | 311 | `TrackAvatar::getSectorDescription` | x | x | src/app/track_avatar.cpp, src/app/track_avatar.h |
-| 0x1401c8200 | 238 | `TrackAvatar::getSpawnPosition` | x | x | src/app/pit_stop.h, src/physics/include/physics/track_surfaces.h |
+| 0x1401c8200 | 238 | `TrackAvatar::getSpawnPosition` | x | x | src/app/car_avatar.cpp, src/app/physics_session.h, src/app/pit_stop.h, src/physics/include/physics/track_surfaces.h |
 | 0x1401c82f0 | 8 | `TrackAvatar::getSplineRecorder` | x |  |  |
 | 0x1401c8300 | 1087 | `TrackAvatar::getSurfaceDescFromMeshName` | x | x | src/physics/src/track_surfaces.cpp |
 | 0x1401c8740 | 4345 | `TrackAvatar::init3D` | x | x | src/app/session_view.cpp, src/app/session_view.h, src/app/track_avatar.cpp, src/app/track_avatar.h, src/physics/include/physics/session.h, src/render/include/render/scene_kn5.h |
@@ -4867,7 +4867,7 @@
 | 0x140121e90 | 1 | `std::E::EV?$allocator::V?$vector::?$vector::clear` |  |  |  |
 | 0x140121e90 | 1 | `std::M::MV?$allocator::V?$vector::?$vector::clear` |  |  |  |
 | 0x140121e90 | 138 | `UWingState::V?$vector::?$vector::clear` |  |  |  |
-| 0x140121f20 | 129 | `PhysicsAvatar::executeOnPhysicsThread` | x | x | src/app/physics_avatar.h, src/app/physics_session.h |
+| 0x140121f20 | 129 | `PhysicsAvatar::executeOnPhysicsThread` | x | x | src/app/car_avatar.h, src/app/physics_avatar.h, src/app/physics_session.h |
 | 0x140121fb0 | 14 | `PhysicsAvatar::getDynamicTrackStatus` | x | x | src/app/physics_avatar.h |
 | 0x140121fc0 | 14 | `PhysicsAvatar::getTemperatureInfo` | x | x | src/app/physics_avatar.h |
 | 0x140121fd0 | 457 | `getTimeCorrectedMatrix` | x |  |  |
@@ -6100,7 +6100,7 @@
 | 0x1400e8050 | 20 | `CarRaceInfo::getSpawnPositionIndex` | x |  |  |
 | 0x1400e8070 | 760 | `CarRaceInfo::init` |  |  |  |
 | 0x1400e8370 | 299 | `$$A6AXAEBUOnSessionEndEvent::PEAXV?$function::U?$pair::?$vector::push_back` |  |  |  |
-| 0x1400e84a0 | 26 | `CarRaceInfo::setSpawnPositionIndex` |  |  |  |
+| 0x1400e84a0 | 26 | `CarRaceInfo::setSpawnPositionIndex` | x |  |  |
 
 ## TyreBlur.obj — 7 functions, 2057 bytes
 

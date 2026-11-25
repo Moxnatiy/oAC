@@ -167,10 +167,18 @@ void loadColliderMesh(Car& c, const fs::path& root, const std::string& carName, 
     }
 }
 
-void goToSpawnPosition(Car& c, const std::string& set, const core::mat44f& s, float shift) {
-    std::printf("goToSpawnPosition %s\n", set.c_str());
+void forceSpawnPosition(Car& c, const core::mat44f& s, float shift) {
+    // CarAvatar::forcePosition's lambda 08739c0c (0x1400d0440):
+    // forceRotation(−row 3), forcePosition(row 4, true); then
+    // setDamageLevel(0) and resetSuspensionDamageLevel — the damage is not
+    // ported.
     c.forceRotation({-s.M31, -s.M32, -s.M33});
     c.forcePosition({s.M41 + shift, s.M42, s.M43 + shift}, true);
+}
+
+void goToSpawnPosition(Car& c, const std::string& set, const core::mat44f& s, float shift) {
+    std::printf("goToSpawnPosition %s\n", set.c_str());
+    forceSpawnPosition(c, s, shift);
 }
 
 } // namespace oac::physics

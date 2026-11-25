@@ -114,21 +114,7 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     return s;
 }
 
-void PhysicsSession::lockControlsUntilTime(double time, double start, bool forceToPits) {
-    if (forceToPits) {
-        std::printf("WARNING: lockControlsUntilTime(forceToPits): Car::getPitstopTime not ported; locked for `time` only\n");
-    }
-    executeOnPhysicsThread([this, time, start] { car_->lockControlsUntil(time, start); });
-}
-
-void PhysicsSession::goToSpawnPosition(const std::string& set) {
-    const auto spawns = track_->spawnSet(set);
-    if (spawns.empty()) {
-        std::printf("ERROR: no AC_%s_0 in the track\n", set.c_str());
-        return;
-    }
-    physics::goToSpawnPosition(*car_, set, spawns[0]);
-}
+std::vector<core::mat44f> PhysicsSession::spawnSet(const std::string& set) const { return track_->spawnSet(set); }
 
 std::optional<config::Ini> PhysicsSession::carDataIni(const std::string& name) const {
     const auto b = files_->data.read(name);

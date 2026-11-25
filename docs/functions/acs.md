@@ -1115,6 +1115,60 @@ copies **0x2ac bytes into the 0x250-byte mapping** — it does not fault only
 because the view is backed by a whole 4 KiB page. A reader has to map the
 section with size 0 (all of it) and may then read 0x2ac bytes.
 
+## CarAvatar's queued calls (read 2026-11-25; `src/app/car_avatar.cpp`)
+
+Each of these returns at once without a physics car, and otherwise queues a
+lambda with `PhysicsAvatar::executeOnPhysicsThread` (decompiled whole into
+ghidra_projects/decomp/caravatar_lambdas.c); the lambda's Car field is
+named by its acs.pdb offset.
+
+| CarAvatar method | address | lambda | on the physics thread |
+|---|---|---|---|
+| `setControlsLock(b)` | 0x1400d9f00 | fcfb54b1 | `Car::lockControls(b)` |
+| `setControlsProvider(p)` | 0x1400d9f90 | da14ae35 | `Car::setControllerProvider(p)` |
+| `lockControlsUntilTime(t, s, pits)` | 0x1400d8e20 | 82079022 | pits: `lockControlsUntil(getPitstopTime(…).total · 1000 + t, s)`, car 0 a main-thread message (not ported); else `lockControlsUntil(t, s)` |
+| `forcePosition(m)` | 0x1400d2f30 | 08739c0c | first, on the main thread, car 0's `sim->pitStop->state = Undefined`; then `forceRotation(−row 3)`, `forcePosition(row 4, true)`, `setDamageLevel(0)`, `resetSuspensionDamageLevel` (the damage: not ported) |
+| `goToSpawnPosition(set)` | 0x1400d3ae0 | — | main thread: `goToSpawnPosition %S`, `TrackAvatar::getSpawnPosition(set, raceInfo index)`, `fuelLapEvaluator.setIgnoreLap(true)` (not ported), `forcePosition` |
+| `armFirstLap` | 0x1400d2300 | b580276a | `transponder.armFirstLap()` |
+| `resetTimeTransponder` | 0x1400d9b70 | 0d49ab5f | `transponder.reset()` (also `onNewSession`'s) |
+| `setAbsEnabled(on, present)` | 0x1400d9bc0 | e474c10f | `abs.isActive` (+0x959) = on; with present `abs.isPresent` (+0x958) too |
+| `setTcEnabled(on, present)` | 0x1400da950 | c20ca043 | the same on `tractionControl` (+0xa01, +0xa00) |
+| `cycleAbsMode(dir)` | 0x1400d2850 | d71a477d | main thread reads `abs.isPresent`: false → SystemMessage "ABS" "Not available" (eABS); else `if isPresent: ABS::cycleMode(dir)` |
+| `cycleTcMode(dir)` | 0x1400d2d60 | d9dfe53a | the same for TC (`TractionControl::cycleMode`) |
+| `setStabilityControl(v)` | 0x1400da8c0 | d8d0fc56 | `stabilityControl.gain` (+0x34f0) = `0 < v ? v : 0` |
+| `setAutoBlip(on)` | 0x1400d9c50 | 61f776a6 | `autoBlip.isActive` (+0x3340); off with `drivetrain.isShifterSupported` (+0x7d8) → `drivetrain.autoCutOffTime` (+0x8e0) = 0 |
+| `setAutoShifter(on)` | 0x1400d9d50 | ab7cdad9 | `autoShift.isActive` (+0x33e8); the provider's vtable +0x38 (`onAutoShifterChanged`) |
+| `setHeadlights(on)` | 0x1400da340 | 365270ae | `lightsOn` (+0x3c7c) |
+| `setGentleStop(on)` | 0x1400da280 | a23e8c24 | `isGentleStopping` (+0x3a81): `Car::step` then gas 0, brake 0.2f (0x3e4ccccd, 0x140276140) |
+| `setUserFFGain(g)` | 0x1400dad50 | 36e9a2bd | CarAvatar's `userFFGain` on the main thread; `Car::userFFGain` (+0xec, 1.0 from Car::Car) |
+| `modifyUserFFGain(d)` | 0x1400d90f0 | e01e7b5c | d ≠ 0: `clamp(d + gain, 0, 200.0f)` (0x43480000) both sides; returns the gain |
+| `setFFMult(v)` | 0x1400da160 | f9335739 | `Car::ffMult` (+0x1e4: 0.003 from Car::Car, car.ini `[CONTROLS] FFMULT · 0.001f` in initCarData) |
+| `setTyreCompound(t, i)` | 0x1400dabd0 | 6045af83 | `Changing Car:%u  tyre:%d  compoundindex:%d`, `Tyre::setCompound(i)` |
+| `setBallastKG(kg)` | 0x1400d9de0 | 2ac618b7 | `Setting ballast for car %d to %f Kg`, `Car::setBallastKG` (0x1402759e0: the field) |
+| `setRestrictor(v)` | 0x1400da6b0 | 4c6ff5ab | `Setting restrictor for car %d at: %f`, `Car::setRestrictor` (0x140275d10: v · 0.0025f (0x3b23d70a), clamped to [0, 1], NaN → 1, into `acEngine.restrictor`) |
+
+Not ported yet (their physics is not): `cycleEngineBrake` (56e00bcf →
+`Engine::setCoastSettings` 0x140288010 on gasCoastOffsetCurve), the ERS
+cycles (`cycleERSPower` +0x3768, `cycleERSRecovery` +0x377c ← int · 0.1f,
+`cycleERSHeatCharging` +0x3788), `setDamageLevel` (`Car::setDamageLevel`),
+`setBlackFlag`, `resetPenalty` (PenaltyManager +0x3a38), `setP2PActivations`
+(+0x584), `setP2PStartingActivations`, `setDriverInfo` (the telemetry's
+driver name, Car +0x3260 inside `telemetry`), `setFrontBias` (BrakeSystem
++0x2ca0's lambda 6daa985b), the replay hooks.
+
+`setSpawnPositionIndex(set, i)` (0x1400da760): `"PIT"` with a physics car →
+`pitPosition = getSpawnPosition("PIT", i)` and the same written straight
+into `physics->pitPosition` (Car +0x3a90) from the main thread; then
+`CarRaceInfo::setSpawnPositionIndex`. `isInSpawnPosition(set)` (0x1400d8c40):
+the track avatar found by RTTI among the Sim's game objects; `|physicsState.
+worldMatrix row 4 − spawn row 4| < 1.0f` (`((dy² + dx²) + dz²)`, the root
+skipped at 0). `ABS::cycleMode` (0x14028eae0) and `TractionControl::
+cycleMode` (0x14028f8e0) are the same code on each one's fields: not
+present → nothing; an empty CURVE toggles `isActive`; off → on at mode
+`count − 1` (dir < 1) or 0; on, dir > 0: `(mode + 1) % count` (unsigned),
+0 → off; on, dir ≤ 0: mode 0 → off, else mode − 1; then `slipRatioLimit =
+valueCurve.getValue((float)mode)`.
+
 ## `PhysicsAvatar` — the physics' game object and its snapshot (read 2026-11-25)
 
 Ported: `src/app/physics_avatar.{h,cpp}`, `physics_drive_thread.{h,cpp}`,

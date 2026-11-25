@@ -1,5 +1,7 @@
 #include "physics/traction_control.h"
 
+#include "physics/abs.h" // cycleAssistMode
+
 #include <cmath>
 #include <cstdio>
 
@@ -36,6 +38,8 @@ void TractionControl::init(const config::Ini* ini, const CurveReader& curves) {
     const float hz = ini->getFloat(s, "RATE_HZ").value_or(0.0f);
     if (hz != 0.0f) frequency = 1.0f / hz;
 }
+
+void TractionControl::cycleMode(int dir) { cycleAssistMode(isPresent, isActive, currentMode, slipRatioLimit, valueCurve, dir); }
 
 void TractionControl::step(float dt, const TractionControlInputs& in, float& electronicOverride) {
     // TractionControl::step (0x140290200), from the disassembly.

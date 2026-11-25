@@ -92,5 +92,8 @@ void loadColliderMesh(Car& car, const std::filesystem::path& root, const std::st
 // the spawn), forcePosition(its translation, invalidating the lap).
 // `shift` moves x and z (rest_probe's --shift test; 0 otherwise).
 void goToSpawnPosition(Car& car, const std::string& set, const core::mat44f& spawn, float shift = 0.0f);
+// The physics-thread half alone (no "goToSpawnPosition" line: CarAvatar
+// prints it on the main thread when it queues this).
+void forceSpawnPosition(Car& car, const core::mat44f& spawn, float shift = 0.0f);
 
 } // namespace oac::physics

@@ -49,22 +49,8 @@ public:
     // queued, run in order by the next step's evOnPreStep.
     void setAvatar(PhysicsAvatar* avatar) { avatar_ = avatar; }
     void executeOnPhysicsThread(std::function<void()> f) { avatar_->executeOnPhysicsThread(std::move(f)); }
-    // CarAvatar::setControlsLock (0x1400d9f00): lambda fcfb54b1 →
-    // Car::lockControls(lock) on the physics thread.
-    void setControlsLock(bool lock) {
-        executeOnPhysicsThread([this, lock] { car_->lockControls(lock); });
-    }
-    // CarAvatar::lockControlsUntilTime(time, start, forceToPits)
-    // (0x1400d8e20): lambda 82079022 (0x1400cf530) — forceToPits: the
-    // lock lasts Car::getPitstopTime(…).total · 1000 + time and, for car
-    // 0, a main-thread lambda (not ported: a message); else
-    // Car::lockControlsUntil(time, start).
-    void lockControlsUntilTime(double time, double start, bool forceToPits);
-    // CarAvatar::setControlsProvider (0x1400d9f90): lambda da14ae35 →
-    // Car::setControllerProvider on the physics thread.
-    void setControlsProvider(physics::ICarControlsProvider* p) {
-        executeOnPhysicsThread([this, p] { car_->setControllerProvider(p); });
-    }
+    // TrackAvatar::getSpawnPosition's set (AC_<set>_n of the track's models).
+    std::vector<core::mat44f> spawnSet(const std::string& set) const;
     // The keyboard provider initControls made; null without one.
     physics::KeyboardCarControl* keyboard() { return keyboard_.get(); }
 
@@ -85,10 +71,6 @@ public:
     // nullopt when it is absent.
     std::optional<config::Ini> carDataIni(const std::string& name) const;
     physics::PhysicsEngine& engine() { return engine_; }
-    // CarAvatar::goToSpawnPosition(set)'s physics-thread lambda: entry 0 of
-    // the track's set (the car's index, 0). Physics thread only — the main
-    // thread queues it.
-    void goToSpawnPosition(const std::string& set);
     // CarAvatar::lapQueue (+0x11f8) and splitQueue (+0x1220), BufferedChannels:
     // the transponder's events pushed on the physics thread; CarAvatar::
     // updateFromChannels (0x1400dd390) takes them once per frame, laps first.

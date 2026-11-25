@@ -31,6 +31,9 @@ public:
     // TractionControl::step (0x140290200). electronicOverride is
     // ACEngine::electronicOverride (the car's drivetrain +0x5e8 from the car).
     void step(float dt, const TractionControlInputs& in, float& electronicOverride);
+    // TractionControl::cycleMode(dir) (0x14028f8e0): ABS::cycleMode's rule
+    // (abs.h) on this curve and these fields.
+    void cycleMode(int dir);
 
     bool isPresent = true;         // +0x0, ctor: true
     bool isActive = true;          // +0x1, ctor: true

@@ -38,13 +38,9 @@ public:
     // physics car on the main thread as the original does.
     bool isRetired(int) const override { return s_.car().isRetired; }
     float normalizedSplinePosition(int) const override { return avatar_.physicsState.normalizedSplinePosition; }
-    int spawnPositionIndex(int, const std::string&) const override { return 0; }
-    // CarAvatar::goToSpawnPosition: a physics-thread lambda.
-    void goToSpawnPosition(int, const std::string& set) override {
-        PhysicsSession* s = &s_;
-        s_.executeOnPhysicsThread([s, set] { s->goToSpawnPosition(set); });
-    }
-    void setControlsLock(int, bool lock) override { s_.setControlsLock(lock); }
+    int spawnPositionIndex(int, const std::string& set) const override { return avatar_.getSpawnPositionIndex(set); }
+    void goToSpawnPosition(int, const std::string& set) override { avatar_.goToSpawnPosition(set); }
+    void setControlsLock(int, bool lock) override { avatar_.setControlsLock(lock); }
     void resetMandatoryPit(int) override {}
     int tyresWithLoad(int) const override {
         int n = 0;

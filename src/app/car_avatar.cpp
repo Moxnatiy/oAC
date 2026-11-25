@@ -1,6 +1,13 @@
 #include "car_avatar.h"
 
 #include "core/transform.h"
+#include "physics/session.h"
+#include "physics_avatar.h"
+#include "physics_session.h"
+#include "pit_stop.h"
+
+#include <cmath>
+#include <cstdio>
 
 namespace oac::app {
 
@@ -32,6 +39,222 @@ void CarAvatar::setNewPhysicsState(physics::CarPhysicsState s, float dt) {
         s.brake = (s.brake - physicsState.brake) * k + physicsState.brake;
     }
     physicsState = std::move(s);
+}
+
+namespace {
+
+// TrackAvatar::getSpawnPosition(set, index) (0x1401c8200): the node's local
+// matrix; past the end the error line and identity.
+core::mat44f spawnPosition(const PhysicsSession& s, const std::string& set, int index) {
+    const auto spawns = s.spawnSet(set);
+    if (index < 0 || static_cast<std::size_t>(index) >= spawns.size()) {
+        std::printf("ERROR: REQUESTING SPAWN SET %s POSITION:%u  BUT ONLY %d\n", set.c_str(), static_cast<unsigned>(index),
+                    static_cast<int>(spawns.size()));
+        return core::mat44f{};
+    }
+    return spawns[static_cast<std::size_t>(index)];
+}
+
+} // namespace
+
+void CarAvatar::setControlsLock(bool lock) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, lock] { c->lockControls(lock); }); // lambda fcfb54b1
+}
+
+void CarAvatar::setControlsProvider(physics::ICarControlsProvider* p) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, p] { c->setControllerProvider(p); }); // lambda da14ae35
+}
+
+void CarAvatar::lockControlsUntilTime(double time, double start, bool forceToPits) {
+    if (!physics) return;
+    if (forceToPits)
+        std::printf("WARNING: lockControlsUntilTime(forceToPits): Car::getPitstopTime not ported; locked for `time` only\n");
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, time, start] { c->lockControlsUntil(time, start); }); // lambda 82079022
+}
+
+void CarAvatar::forcePosition(const core::mat44f& m) {
+    if (guid == 0 && pitStop) pitStop->state = PitStopState::Undefined;
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, m] { physics::forceSpawnPosition(*c, m); }); // lambda 08739c0c
+}
+
+void CarAvatar::goToSpawnPosition(const std::string& set) {
+    std::printf("goToSpawnPosition %s\n", set.c_str());
+    const core::mat44f m = spawnPosition(*physicsSession, set, getSpawnPositionIndex(set));
+    // physics->fuelLapEvaluator.setIgnoreLap(true): not ported.
+    forcePosition(m);
+}
+
+int CarAvatar::getSpawnPositionIndex(const std::string& set) const {
+    const auto it = spawnPositionIndices.find(set);
+    return it == spawnPositionIndices.end() ? 0 : it->second;
+}
+
+void CarAvatar::setSpawnPositionIndex(const std::string& set, int index) {
+    if (set == "PIT" && physics) {
+        pitPosition = spawnPosition(*physicsSession, "PIT", index);
+        physics->pitPosition = pitPosition;
+    }
+    spawnPositionIndices[set] = index;
+}
+
+bool CarAvatar::isInSpawnPosition(const std::string& set) const {
+    const core::mat44f s = spawnPosition(*physicsSession, set, getSpawnPositionIndex(set));
+    const float dx = physicsState.worldMatrix.M41 - s.M41;
+    const float dy = physicsState.worldMatrix.M42 - s.M42;
+    const float dz = physicsState.worldMatrix.M43 - s.M43;
+    const float l2 = (dy * dy + dx * dx) + dz * dz;
+    const float d = l2 != 0.0f ? std::sqrt(l2) : 0.0f;
+    return d < 1.0f;
+}
+
+void CarAvatar::armFirstLap() {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c] { c->transponder().armFirstLap(); }); // lambda b580276a
+}
+
+void CarAvatar::resetTimeTransponder() {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c] { c->transponder().reset(); }); // lambda 0d49ab5f
+}
+
+void CarAvatar::setAbsEnabled(bool enabled, bool alsoPresent) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, enabled, alsoPresent] { // lambda e474c10f
+        c->abs().isActive = enabled;
+        if (alsoPresent) c->abs().isPresent = enabled;
+    });
+}
+
+void CarAvatar::setTcEnabled(bool enabled, bool alsoPresent) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, enabled, alsoPresent] { // lambda c20ca043
+        c->tractionControl().isActive = enabled;
+        if (alsoPresent) c->tractionControl().isPresent = enabled;
+    });
+}
+
+void CarAvatar::cycleAbsMode(int dir) {
+    if (!physics || !physics->abs().isPresent) {
+        std::printf("SYSTEM MESSAGE (not ported): ABS: Not available\n");
+        return;
+    }
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, dir] { // lambda d71a477d
+        if (c->abs().isPresent) c->abs().cycleMode(dir);
+    });
+}
+
+void CarAvatar::cycleTcMode(int dir) {
+    if (!physics || !physics->tractionControl().isPresent) {
+        std::printf("SYSTEM MESSAGE (not ported): TC: Not available\n");
+        return;
+    }
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, dir] { // lambda d9dfe53a
+        if (c->tractionControl().isPresent) c->tractionControl().cycleMode(dir);
+    });
+}
+
+void CarAvatar::setStabilityControl(float v) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, v] { c->stabilityControl().gain = 0.0f < v ? v : 0.0f; }); // lambda d8d0fc56
+}
+
+void CarAvatar::setAutoBlip(bool on) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, on] { // lambda 61f776a6
+        c->autoBlip().isActive = on;
+        if (!on && c->drivetrain().isShifterSupported) c->drivetrain().autoCutOffTime = 0.0;
+    });
+}
+
+void CarAvatar::setAutoShifter(bool on) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, on] { // lambda ab7cdad9
+        c->autoShift().isActive = on;
+        c->controlsProvider()->onAutoShifterChanged(on);
+    });
+}
+
+void CarAvatar::setHeadlights(bool on) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, on] { c->lightsOn = on; }); // lambda 365270ae
+}
+
+void CarAvatar::setGentleStop(bool on) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, on] { c->isGentleStopping = on; }); // lambda a23e8c24
+}
+
+void CarAvatar::setUserFFGain(float gain) {
+    if (!physics) return;
+    userFFGain = gain;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, gain] { c->userFFGain = gain; }); // lambda 36e9a2bd
+}
+
+float CarAvatar::modifyUserFFGain(float delta) {
+    if (physics && delta != 0.0f) {
+        const float g = delta + userFFGain;
+        float v = 200.0f; // 0x43480000
+        if (g <= 200.0f) v = g < 0.0f ? 0.0f : g;
+        userFFGain = v;
+        physics::Car* c = physics;
+        physicsAvatar->executeOnPhysicsThread([c, v] { c->userFFGain = v; }); // lambda e01e7b5c
+    }
+    return userFFGain;
+}
+
+void CarAvatar::setFFMult(float v) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, v] { c->ffMult = v; }); // lambda f9335739
+}
+
+void CarAvatar::setTyreCompound(int tyre, int index) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    const unsigned g = static_cast<unsigned>(guid);
+    physicsAvatar->executeOnPhysicsThread([c, g, tyre, index] { // lambda 6045af83
+        std::printf("Changing Car:%u  tyre:%d  compoundindex:%d\n", g, tyre, index);
+        c->tyre(tyre).setCompound(index);
+    });
+}
+
+void CarAvatar::setBallastKG(float kg) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    const int g = guid;
+    physicsAvatar->executeOnPhysicsThread([c, g, kg] { // lambda 2ac618b7
+        std::printf("Setting ballast for car %d to %f Kg\n", g, static_cast<double>(kg));
+        c->setBallastKG(kg);
+    });
+}
+
+void CarAvatar::setRestrictor(float value) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    const int g = guid;
+    physicsAvatar->executeOnPhysicsThread([c, g, value] { // lambda 4c6ff5ab
+        std::printf("Setting restrictor for car %d at: %f\n", g, static_cast<double>(value));
+        c->setRestrictor(value);
+    });
 }
 
 void CarAvatar::initGraphicSteerLock(const config::Ini* gp) {

@@ -14,8 +14,14 @@
 #include "render/scene.h"
 
 #include <filesystem>
+#include <map>
+#include <string>
 
 namespace oac::app {
+
+class PhysicsAvatar;
+class PhysicsSession;
+class PitStop;
 
 // What CarAvatar::update reads of the Sim and its camera manager this frame.
 struct CarAvatarFrame {
@@ -72,6 +78,68 @@ public:
     // ((new − old) · k + old); then the whole state is copied in.
     void setNewPhysicsState(physics::CarPhysicsState s, float dt);
 
+    // What the main thread asks of the physics car: each queues a lambda on
+    // PhysicsAvatar::executeOnPhysicsThread, and does nothing without a
+    // physics car. docs/functions/acs.md, "CarAvatar's queued calls".
+    void setControlsLock(bool lock);                               // 0x1400d9f00: Car::lockControls
+    void setControlsProvider(physics::ICarControlsProvider* p);    // 0x1400d9f90: Car::setControllerProvider
+    // lockControlsUntilTime (0x1400d8e20; lambda 82079022): forceToPits →
+    // Car::getPitstopTime (not ported: a warning, `time` alone) and, for
+    // car 0, a main-thread message; else Car::lockControlsUntil(time, start).
+    void lockControlsUntilTime(double time, double start, bool forceToPits);
+    // forcePosition(m) (0x1400d2f30): car 0 with a PitStop → its state
+    // Undefined; the lambda (08739c0c) forceRotation(−row 3),
+    // forcePosition(row 4, true), the damage reset (not ported).
+    void forcePosition(const core::mat44f& m);
+    // goToSpawnPosition(set) (0x1400d3ae0): "goToSpawnPosition %S"; the
+    // track's spawn at getSpawnPositionIndex(set); the fuel-lap evaluator's
+    // ignoreLap (not ported); forcePosition.
+    void goToSpawnPosition(const std::string& set);
+    // getSpawnPositionIndex / setSpawnPositionIndex (0x1400d3730 /
+    // 0x1400da760): CarRaceInfo's map (0 for a set not in it). Setting
+    // "PIT" with a physics car also sets pitPosition and Car::pitPosition.
+    int getSpawnPositionIndex(const std::string& set) const;
+    void setSpawnPositionIndex(const std::string& set, int index);
+    // isInSpawnPosition(set) (0x1400d8c40): |worldMatrix row 4 − the
+    // spawn's| < 1.0f, with ((dy² + dx²) + dz²).
+    bool isInSpawnPosition(const std::string& set) const;
+    void armFirstLap();          // 0x1400d2300: TimeTransponder::armFirstLap
+    void resetTimeTransponder(); // 0x1400d9b70: TimeTransponder::reset
+    // setAbsEnabled / setTcEnabled(enabled, alsoPresent) (0x1400d9bc0 /
+    // 0x1400da950): isActive = enabled; with alsoPresent isPresent too.
+    void setAbsEnabled(bool enabled, bool alsoPresent);
+    void setTcEnabled(bool enabled, bool alsoPresent);
+    // cycleAbsMode / cycleTcMode(dir) (0x1400d2850 / 0x1400d2d60): reads
+    // abs.isPresent / tractionControl.isPresent from the main thread; not
+    // present → the system message "ABS"/"TC" "Not available" (SystemMessage
+    // not ported: printed); else ABS/TractionControl::cycleMode queued.
+    void cycleAbsMode(int dir);
+    void cycleTcMode(int dir);
+    // setStabilityControl(v) (0x1400da8c0): stabilityControl.gain = max(0, v).
+    void setStabilityControl(float v);
+    // setAutoBlip(on) (0x1400d9c50): autoBlip.isActive; off with
+    // drivetrain.isShifterSupported → drivetrain.autoCutOffTime = 0.
+    void setAutoBlip(bool on);
+    // setAutoShifter(on) (0x1400d9d50): autoShift.isActive and the controls
+    // provider's onAutoShifterChanged(on) (vtable +0x38).
+    void setAutoShifter(bool on);
+    void setHeadlights(bool on);  // 0x1400da340: Car::lightsOn
+    void setGentleStop(bool on);  // 0x1400da280: Car::isGentleStopping
+    // setUserFFGain (0x1400dad50): userFFGain here, Car::userFFGain there.
+    // modifyUserFFGain(d) (0x1400d90f0): d ≠ 0 → clamp(gain + d, 0,
+    // 200.0f (0x43480000)), queued the same way; returns the gain.
+    void setUserFFGain(float gain);
+    float modifyUserFFGain(float delta);
+    float getUserFFGain() const { return userFFGain; } // 0x1400d3a90
+    void setFFMult(float v);                           // 0x1400da160: Car::ffMult
+    // setTyreCompound(tyre, index) (0x1400dabd0): "Changing Car:%u
+    // tyre:%d  compoundindex:%d", Tyre::setCompound(index).
+    void setTyreCompound(int tyre, int index);
+    // setBallastKG (0x1400d9de0), setRestrictor (0x1400da6b0): the line, then
+    // Car::setBallastKG / Car::setRestrictor.
+    void setBallastKG(float kg);
+    void setRestrictor(float value);
+
     // CarAvatar::initCommonPostPhysics (0x1400d6190), the part read so far:
     // Documents' cfg/video.ini [ASSETTOCORSA] LOCK_STEER, HIDE_ARMS,
     // HIDE_STEER, all three when the section exists.
@@ -99,6 +167,14 @@ public:
     CarPhysicsInfo physicsInfo;               // 0xe40
     std::vector<physics::WingState> wingsStatus; // 0xfa0
     int guid = 0;                             // 0x1158: the car's index (car 0: the player)
+    float userFFGain = 1.0f;                  // CarAvatar::userFFGain
+    core::mat44f pitPosition;                 // CarAvatar::pitPosition
+    std::map<std::string, int> spawnPositionIndices; // raceInfo's (CarRaceInfo)
+    // Ours: what the CarAvatar reaches through its Sim — sim->physicsAvatar,
+    // the physics session (the car and the track's spawn sets), sim->pitStop.
+    PhysicsAvatar* physicsAvatar = nullptr;
+    PhysicsSession* physicsSession = nullptr;
+    PitStop* pitStop = nullptr;
     render::Node* bodyTransform = nullptr;    // bodyTransform ("BODYTR")
     render::Node* steerTransformHR = nullptr; // steerTransformHR ("STEER_TRANSFORM")
     core::mat44f orgSteerMatrix;              // orgSteerMatrix (CarLodManager::loadLod)

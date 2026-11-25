@@ -46,6 +46,34 @@ void ABS::init(const config::Ini* ini, const CurveReader& curves) {
     }
 }
 
+void cycleAssistMode(bool isPresent, bool& isActive, unsigned& currentMode, float& slipRatioLimit, const config::Curve& curve,
+                     int dir) {
+    if (!isPresent) return;
+    if (curve.getCount() == 0) {
+        isActive = !isActive;
+        return;
+    }
+    if (!isActive) {
+        isActive = true;
+        currentMode = dir < 1 ? static_cast<unsigned>(curve.getCount() - 1) : 0u;
+    } else if (0 < dir) {
+        currentMode = (currentMode + 1) % static_cast<unsigned>(curve.getCount());
+        if (currentMode == 0) {
+            isActive = false;
+            return;
+        }
+    } else {
+        if (currentMode == 0) {
+            isActive = false;
+            return;
+        }
+        currentMode = currentMode - 1;
+    }
+    slipRatioLimit = curve.getValue(static_cast<float>(currentMode));
+}
+
+void ABS::cycleMode(int dir) { cycleAssistMode(isPresent, isActive, currentMode, slipRatioLimit, valueCurve, dir); }
+
 bool ABS::isInAction(const float o[4]) { return !(1.0f == o[0] && 1.0f == o[1] && 1.0f == o[2] && 1.0f == o[3]); }
 
 void ABS::step(float dt, float speed, const float sr[4], float o[4]) {

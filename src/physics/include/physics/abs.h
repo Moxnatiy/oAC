@@ -23,6 +23,12 @@ public:
     void step(float dt, float speed, const float slipRatio[4], float absOverride[4]);
     // ABS::isInAction (0x14028f5d0): any absOverride ≠ 1.
     static bool isInAction(const float absOverride[4]);
+    // ABS::cycleMode(dir) (0x14028eae0; CarAvatar::cycleAbsMode's lambda):
+    // not present → nothing; an empty CURVE toggles isActive; off → on at
+    // mode count − 1 (dir < 1) or 0; on → dir > 0: (mode + 1) % count, 0
+    // turning it off; dir ≤ 0: mode 0 turns it off, else mode − 1; then
+    // slipRatioLimit = valueCurve.getValue((float)mode).
+    void cycleMode(int dir);
 
     bool isPresent = false;      // +0x0
     bool isActive = false;       // +0x1
@@ -34,5 +40,10 @@ public:
     unsigned currentMode = 0;    // +0xa0
     float currentValue = 1.0f;   // +0xa4: purpose not established beyond "1 when idle"
 };
+
+// The body ABS::cycleMode (0x14028eae0) and TractionControl::cycleMode
+// (0x14028f8e0) share instruction for instruction, on each one's fields.
+void cycleAssistMode(bool isPresent, bool& isActive, unsigned& currentMode, float& slipRatioLimit, const config::Curve& curve,
+                     int dir);
 
 } // namespace oac::physics

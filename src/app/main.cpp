@@ -841,7 +841,12 @@ int main(int argc, char** argv) {
             // Car 0's CarAvatar: its physics, nodes and drivers; initPhysics'
             // graphicSteerLockDegrees; initCommonPostPhysics' video.ini keys.
             carAvatar.physics = &physicsSession->car();
+            carAvatar.physicsAvatar = physicsAvatar.get();
+            carAvatar.physicsSession = physicsSession.get();
             carAvatar.initPhysicsInfo(physicsSession->car());
+            // Sim::addCar: the car's PIT and START spawn indices = its index (0).
+            carAvatar.spawnPositionIndices["PIT"] = 0;
+            carAvatar.spawnPositionIndices["START"] = 0;
             carAvatar.bodyTransform = session->carNode;
             carAvatar.steerTransformHR = session->steerTransform;
             carAvatar.orgSteerMatrix = session->orgSteerMatrix;
@@ -898,6 +903,7 @@ int main(int argc, char** argv) {
             const auto gameplayIni = config::Ini::load((documents / "cfg" / "gameplay.ini").string());
             pitStop.emplace(opt.root, *screen.graphics(), *session->trackNode, physicsSession->pitPosition(),
                             gameplayIni ? &*gameplayIni : nullptr);
+            carAvatar.pitStop = &*pitStop; // sim->pitStop
         }
         if (!session->scene && !view.init(*device, session->geometry, &error)) {
             std::printf("ERROR: %s\n", error.c_str());
@@ -978,7 +984,8 @@ int main(int argc, char** argv) {
                 if (step <= pre) return;
                 if (step == pre + 1) {
                     std::printf("--drive: respawn at step %u\n", step);
-                    physicsSession->goToSpawnPosition("PIT");
+                    // On the physics thread already: the lambda's body.
+                    physics::goToSpawnPosition(physicsSession->car(), "PIT", physicsSession->spawnSet("PIT").at(0));
                 }
                 driveDriver->apply(physicsSession->car(), static_cast<std::int32_t>(opt.driveRespawnPacket + (step - pre - 1)));
             };
@@ -999,7 +1006,7 @@ int main(int argc, char** argv) {
         menuIn.startGame = [&] {
             app::StartGameCalls calls;
             calls.unlockCar0 = [&] {
-                if (physicsSession) physicsSession->setControlsLock(false);
+                if (physicsSession) carAvatar.setControlsLock(false);
             };
             // ACCameraManager::loadPreviousSessionUserCamera (0x1400337e0):
             // mode = persistanceCameraMode.lastCameraMode — the ctor's
@@ -1139,7 +1146,7 @@ int main(int argc, char** argv) {
         }
         // ESCMenu::render (0x1400fe420) step 1, each frame it is shown: car
         // 0's setControlsLock(true).
-        if (menuOpen && physicsSession) physicsSession->setControlsLock(true);
+        if (menuOpen && physicsSession) carAvatar.setControlsLock(true);
         // Sim::onKeyDown (0x14019a940) case 0x75 (VK_F6): in eCar
         // CameraCarManager::nextCamera; otherwise lambda 53d05fae on the
         // camera manager's fade (sender the Sim) → setMode(eCar), and

@@ -19,6 +19,8 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     requestedFuel_ = static_cast<float>(fuel_);
     steerLock_ = files.car->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
     steerRatio_ = files.car->getFloat("CONTROLS", "STEER_RATIO").value_or(0.0f);
+    // Car::initCarData: [CONTROLS] FFMULT · 0.001f (0x3a83126f) into ffMult.
+    ffMult = files.car->getFloat("CONTROLS", "FFMULT").value_or(0.0f) * 0.00100000005f;
     // Car::steerLinearRatio (+0x17c): [CONTROLS] LINEAR_STEER_ROD_RATIO, 0
     // (or missing) → 0.003f (initCarData, 0x14027…; physics_all.c 17036..17047).
     // Car::Car copies it into SteeringSystem::linearRatio right after
@@ -404,6 +406,16 @@ float Car::getCGHeight() const {
     return body_->getPosition().y - s * 0.25f;
 }
 
+void Car::setRestrictor(float value) {
+    const float v = value * 0.00249999994f;
+    float r = 1.0f;
+    if (v <= 1.0f) {
+        r = 0.0f;
+        if (0.0f <= v) r = v;
+    }
+    drivetrain_->acEngine.restrictor = r;
+}
+
 float Car::computeRideHeight(int i, const Plane& plane) const {
     // Car::computeRideHeight (0x14026fc90), grouping from the disassembly:
     // the pickup point p through the body's world matrix M (row vectors),
@@ -664,14 +676,19 @@ void Car::step(float dt) {
     }
     updateBodyMass();
     // With a provider: a locked car's gas 0, brake 1 (0x3f800000), steer 0,
-    // clutch 0. Then isGentleStopping (gas 0, brake 0.2) and the penalty
-    // time (CutGas, RecoverTime): not ported (CarAvatar::setGentleStop and
-    // the penalties are not).
-    if (controlsProvider_ && locked) {
-        controls.gas = 0.0f;
-        controls.brake = 1.0f;
-        controls.steer = 0.0f;
-        controls.clutch = 0.0f;
+    // clutch 0. Then isGentleStopping (CarAvatar::setGentleStop): gas 0,
+    // brake 0.2f. The penalty time (CutGas, RecoverTime): not ported.
+    if (controlsProvider_) {
+        if (locked) {
+            controls.gas = 0.0f;
+            controls.brake = 1.0f;
+            controls.steer = 0.0f;
+            controls.clutch = 0.0f;
+        }
+        if (isGentleStopping) {
+            controls.gas = 0.0f;
+            controls.brake = 0.2f;
+        }
     }
     // Car::step 7a (0x140276250): (steerLock · controls.steer) / steerRatio,
     // a DIVSS; _fdtest > 0 (infinite or NaN) gives 0.
