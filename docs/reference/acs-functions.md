@@ -1476,9 +1476,9 @@
 | 0x1400d3ae0 | 134 | `CarAvatar::goToSpawnPosition` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/race_cars.h |
 | 0x1400d3b70 | 20 | `CarAvatar::hasPenalty` | x | x | src/app/car_avatar.h |
 | 0x1400d3b90 | 3110 | `CarAvatar::init3D` | x | x | src/app/session_view.cpp |
-| 0x1400d47c0 | 3871 | `CarAvatar::initCameraCar` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/main.cpp |
+| 0x1400d47c0 | 3871 | `CarAvatar::initCameraCar` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/sim.cpp, src/app/sim.h |
 | 0x1400d56e0 | 2729 | `CarAvatar::initCommon` | x | x | src/app/benchmark.cpp, src/app/car_avatar.h, src/app/session_view.cpp, src/app/session_view.h, src/core/include/core/transform.h, src/physics/src/session.cpp |
-| 0x1400d6190 | 3480 | `CarAvatar::initCommonPostPhysics` | x | x | src/app/car_avatar.h, src/app/main.cpp |
+| 0x1400d6190 | 3480 | `CarAvatar::initCommonPostPhysics` | x | x | src/app/car_avatar.h, src/app/sim.cpp |
 | 0x1400d6f30 | 1103 | `CarAvatar::initControls` | x | x | src/app/physics_session.cpp, src/app/physics_session.h, src/physics/include/physics/keyboard_car_control.h |
 | 0x1400d7380 | 399 | `CarAvatar::initDriver` | x | x | src/app/driver_model.cpp, src/app/driver_model.h, src/app/session_view.cpp |
 | 0x1400d7510 | 212 | `CarAvatar::initGhostCar` |  |  |  |
@@ -1533,7 +1533,7 @@
 | 0x1400da330 | 9 | `CarAvatar::setGraphicsPitchRotation` | x | x | src/app/car_avatar.h |
 | 0x1400da340 | 132 | `CarAvatar::setHeadlights` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/weather_manager.h |
 | 0x1400da3d0 | 65 | `CarAvatar::setMultVolume` |  |  |  |
-| 0x1400da420 | 361 | `CarAvatar::setNewPhysicsState` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/main.cpp, src/physics/include/physics/car_physics_state.h |
+| 0x1400da420 | 361 | `CarAvatar::setNewPhysicsState` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/sim.cpp, src/physics/include/physics/car_physics_state.h |
 | 0x1400da590 | 132 | `CarAvatar::setP2PActivations` |  |  |  |
 | 0x1400da620 | 142 | `CarAvatar::setP2PStartingActivations` |  |  |  |
 | 0x1400da6b0 | 134 | `CarAvatar::setRestrictor` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
@@ -1552,7 +1552,7 @@
 | 0x1400daef0 | 145 | `H::?$EventTriggerOnChange::update` |  |  |  |
 | 0x1400daf90 | 1400 | `AbsNotifier::update` |  |  |  |
 | 0x1400db510 | 794 | `BrakeBiasNotifier::update` |  |  |  |
-| 0x1400db830 | 1453 | `CarAvatar::update` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/main.cpp, src/model/include/model/kn5_flatten.h |
+| 0x1400db830 | 1453 | `CarAvatar::update` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/main.cpp, src/app/sim.cpp, src/app/sim.h, src/model/include/model/kn5_flatten.h |
 | 0x1400dbde0 | 904 | `EngineBrakeNotifier::update` |  |  |  |
 | 0x1400dc170 | 771 | `MGUHModeNotifier::update` |  |  |  |
 | 0x1400dc480 | 737 | `MGUKDeliveryNotifier::update` |  |  |  |
@@ -1560,8 +1560,8 @@
 | 0x1400dca70 | 1530 | `TractionControlNotifier::update` |  |  |  |
 | 0x1400dd070 | 699 | `TurboBoostNotifier::update` |  |  |  |
 | 0x1400dd330 | 88 | `CarAvatar::updateERSCharge` |  |  |  |
-| 0x1400dd390 | 817 | `CarAvatar::updateFromChannels` | x | x | src/app/car_avatar.h, src/app/main.cpp, src/app/physics_session.h, src/app/race_timing_services.h |
-| 0x1400dd6d0 | 171 | `CarAvatar::updateInPitlaneState` | x | x | src/app/main.cpp |
+| 0x1400dd390 | 817 | `CarAvatar::updateFromChannels` | x | x | src/app/car_avatar.h, src/app/physics_session.h, src/app/race_timing_services.h, src/app/sim.cpp, src/app/sim.h |
+| 0x1400dd6d0 | 171 | `CarAvatar::updateInPitlaneState` | x | x | src/app/sim.cpp, src/app/sim.h |
 | 0x1400dd780 | 982 | `CarAvatar::updateSkidMarks` |  |  |  |
 
 ## RaceManager.obj — 184 functions, 57670 bytes
@@ -1717,14 +1717,14 @@
 | 0x14013a170 | 151 | `RaceManager::hasSessionStarted` | x | x | src/app/race_manager.h |
 | 0x14013a210 | 443 | `RaceManager::initGhostcar` |  |  |  |
 | 0x14013a3d0 | 749 | `RaceManager::initLighting` | x | x | src/app/race_control_state.h, src/app/sun_animator.h |
-| 0x14013a6c0 | 10903 | `RaceManager::initOffline` | x | x | src/app/main.cpp, src/app/physics_session.h, src/app/race_session.cpp, src/app/race_session.h, src/app/session_view.cpp, src/app/skin_choice.h, src/physics/include/physics/engine.h, src/physics/include/physics/session_setup.h, src/physics/src/session_setup.cpp |
+| 0x14013a6c0 | 10903 | `RaceManager::initOffline` | x | x | src/app/main.cpp, src/app/physics_session.h, src/app/race_session.cpp, src/app/race_session.h, src/app/session_view.cpp, src/app/sim.cpp, src/app/sim.h, src/app/skin_choice.h, src/physics/include/physics/engine.h, src/physics/include/physics/session_setup.h, src/physics/src/session_setup.cpp |
 | 0x14013d160 | 5810 | `RaceManager::initOnline` |  |  |  |
 | 0x14013e820 | 636 | `RaceManager::initReplay` | x |  |  |
 | 0x14013eaa0 | 52 | `RaceManager::isBestSplit` |  |  |  |
 | 0x14013eae0 | 222 | `RaceManager::isRaceOver` | x | x | src/app/pit_stop.h, src/app/race_manager.cpp, src/app/race_manager.h |
 | 0x14013ebc0 | 236 | `RaceManager::isSkinAvailable` | x | x | src/app/skin_choice.h |
 | 0x14013ecb0 | 1734 | `RaceManager::loadSessions` | x |  |  |
-| 0x14013f380 | 367 | `RaceManager::onLapCompleted` | x | x | src/app/main.cpp, src/app/race_manager.cpp, src/app/race_manager.h, src/app/race_timing_services.h |
+| 0x14013f380 | 367 | `RaceManager::onLapCompleted` | x | x | src/app/race_manager.cpp, src/app/race_manager.h, src/app/race_timing_services.h, src/app/sim.cpp |
 | 0x14013f4f0 | 299 | `$$A6AXAEBURemoteSession::PEAXV?$function::U?$pair::?$vector::push_back` |  |  |  |
 | 0x14013f620 | 299 | `$$A6AXAEBURemoteSessionResume::PEAXV?$function::U?$pair::?$vector::push_back` |  |  |  |
 | 0x14013f750 | 196 | `ULap::?$vector::push_back` |  |  |  |
@@ -1749,7 +1749,7 @@
 | 0x140141320 | 33 | `RaceManager::shutdown` |  |  |  |
 | 0x140141350 | 274 | `RaceManager::skipCurrentSession` | x | x | src/app/race_manager.cpp, src/app/race_manager.h |
 | 0x140141470 | 220 | `RaceManager::startRace` | x | x | src/app/physics_session.cpp, src/app/race_manager.cpp, src/app/race_manager.h, src/physics/include/physics/engine.h |
-| 0x140141550 | 4342 | `RaceManager::update` | x | x | src/app/main.cpp, src/app/race_manager.cpp, src/app/race_manager.h |
+| 0x140141550 | 4342 | `RaceManager::update` | x | x | src/app/race_manager.cpp, src/app/race_manager.h, src/app/sim.cpp, src/app/sim.h |
 | 0x140142650 | 601 | `RaceManager::updateCarsEndRace` | x | x | src/app/race_manager.cpp, src/app/race_manager.h |
 | 0x1401428b0 | 358 | `RaceManager::updateCarsRealTimePositions` | x | x | src/app/race_manager.cpp, src/app/race_manager.h |
 
@@ -1758,7 +1758,7 @@
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
 | 0x140191f80 | 232 | `std::_W::_WU?$char_traits::$$CBV?$basic_string::?$pair::?$pair` |  |  |  |
-| 0x140192070 | 13670 | `Sim::Sim` | x | x | src/app/main.cpp, src/app/session_view.h, src/app/sim_cubemaps.h, src/core/include/core/random.h |
+| 0x140192070 | 13670 | `Sim::Sim` | x | x | src/app/main.cpp, src/app/session_view.h, src/app/sim.cpp, src/app/sim.h, src/app/sim_cubemaps.h, src/core/include/core/random.h |
 | 0x1401955e0 | 5 | `std::$$A6AXXZ::V?$function::?$BufferedChannel::~?$BufferedChannel` |  |  |  |
 | 0x1401955f0 | 41 | `std::_W::_WU?$char_traits::V?$basic_string::?$map::~?$map` |  |  |  |
 | 0x140195620 | 163 | `NetCarStateProviderDef::~NetCarStateProviderDef` |  |  |  |
@@ -1905,11 +1905,11 @@
 | 0x140197780 | 81 | `Sim::activateEscMenu` | x |  |  |
 | 0x1401977e0 | 81 | `Sim::activateGameGui` | x |  |  |
 | 0x140197840 | 81 | `Sim::activatePauseMenu` |  |  |  |
-| 0x1401978a0 | 565 | `Sim::addCar` | x | x | src/app/main.cpp, src/app/skin_choice.h, src/replay/include/replay/acr.h |
+| 0x1401978a0 | 565 | `Sim::addCar` | x | x | src/app/sim.cpp, src/app/skin_choice.h, src/replay/include/replay/acr.h |
 | 0x140197ae0 | 82 | `Sim::addForm` |  |  |  |
 | 0x140197b40 | 233 | `UOnESCMenuTriggered::?$Event::addHandler` |  |  |  |
 | 0x140197c30 | 986 | `Sim::addNetCar` |  |  |  |
-| 0x140198010 | 648 | `Sim::applyCustomWeather` | x | x | src/app/main.cpp, src/app/weather_manager.h |
+| 0x140198010 | 648 | `Sim::applyCustomWeather` | x | x | src/app/sim.cpp, src/app/weather_manager.h |
 | 0x1401982a0 | 55 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::clear` |  |  |  |
 | 0x1401982e0 | 2642 | `Sim::createCamera` | x |  |  |
 | 0x140198d40 | 250 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::erase` |  |  |  |
@@ -1924,26 +1924,26 @@
 | 0x140199350 | 731 | `Sim::getNationFlag` |  |  |  |
 | 0x140199630 | 8 | `Sim::getSceneCamera` | x | x | src/app/car_avatar.h |
 | 0x140199640 | 339 | `Sim::getTrackData` |  |  |  |
-| 0x1401997a0 | 860 | `Sim::initCubemaps` | x | x | src/app/main.cpp, src/app/sim_cubemaps.h |
-| 0x140199b00 | 616 | `Sim::initHDRLevels` | x | x | src/app/main.cpp |
+| 0x1401997a0 | 860 | `Sim::initCubemaps` | x | x | src/app/sim.cpp, src/app/sim.h, src/app/sim_cubemaps.h |
+| 0x140199b00 | 616 | `Sim::initHDRLevels` | x | x | src/app/sim.h |
 | 0x140199d70 | 1321 | `Sim::initSceneGraph` | x | x | src/app/session_view.cpp |
-| 0x14019a2a0 | 413 | `Sim::initStaticCubemap` | x | x | src/app/main.cpp, src/app/sim_cubemaps.h |
+| 0x14019a2a0 | 413 | `Sim::initStaticCubemap` | x | x | src/app/sim.cpp, src/app/sim.h, src/app/sim_cubemaps.h |
 | 0x14019a440 | 8 | `Sim::isInTripleScreenMode` |  |  |  |
 | 0x14019a450 | 8 | `RaceManager::isOfficialSpecialEvent` | x | x | src/app/race_manager.h |
 | 0x14019a460 | 5 | `Console::isVisible` |  |  |  |
 | 0x14019a470 | 70 | `PostProcessEffectsUpdater::loadDefaultConfiguration` |  |  |  |
-| 0x14019a4c0 | 637 | `Sim::loadTrack` | x | x | src/app/main.cpp, src/app/track_avatar.h |
+| 0x14019a4c0 | 637 | `Sim::loadTrack` | x | x | src/app/sim.cpp, src/app/sim.h, src/app/track_avatar.h |
 | 0x14019a740 | 455 | `Sim::nextCar` |  |  |  |
 | 0x14019a910 | 38 | `DebugVisualizer::nextLayer` |  |  |  |
-| 0x14019a940 | 14045 | `Sim::onKeyDown` | x | x | src/app/main.cpp |
-| 0x14019e020 | 152 | `Sim::onPostLoad` | x | x | src/app/main.cpp, src/app/sim_cubemaps.h |
+| 0x14019a940 | 14045 | `Sim::onKeyDown` | x | x | src/app/main.cpp, src/app/sim.cpp, src/app/sim.h |
+| 0x14019e020 | 152 | `Sim::onPostLoad` | x | x | src/app/sim.cpp, src/app/sim.h, src/app/sim_cubemaps.h |
 | 0x14019e0c0 | 182 | `Sim::onReplayModeChanged` | x |  |  |
 | 0x14019e180 | 454 | `Sim::previousCar` |  |  |  |
 | 0x14019e350 | 43 | `DebugVisualizer::previousLayer` |  |  |  |
 | 0x14019e380 | 299 | `$$A6AXAEBUOnESCMenuTriggered::PEAXV?$function::U?$pair::?$vector::push_back` |  |  |  |
 | 0x14019e4b0 | 58 | `Sim::render` |  |  |  |
 | 0x14019e4f0 | 120 | `Sim::renderHUD` |  |  |  |
-| 0x14019e570 | 319 | `Sim::renderScene` | x | x | src/app/main.cpp |
+| 0x14019e570 | 319 | `Sim::renderScene` | x | x | src/app/sim.cpp, src/app/sim.h |
 | 0x14019e6b0 | 32 | `Sim::setFocusedCarIndex` |  |  |  |
 | 0x14019e6d0 | 212 | `Sim::setPauseMode` | x |  |  |
 | 0x14019e7b0 | 9 | `CameraOnBoard::setPlayerFov` |  |  |  |
@@ -1956,7 +1956,7 @@
 | 0x14019eb00 | 203 | `Sim::startGame` | x | x | src/app/esc_menu.cpp, src/app/esc_menu.h, src/app/start_game.h |
 | 0x14019ebd0 | 512 | `Sim::stepPhysicsEvent` |  |  |  |
 | 0x14019edd0 | 444 | `Sim::unloadMeshResources` |  |  |  |
-| 0x14019ef90 | 2483 | `Sim::update` | x | x | src/app/concurrent_queue.h, src/app/main.cpp, src/app/sim.h |
+| 0x14019ef90 | 2483 | `Sim::update` | x | x | src/app/concurrent_queue.h, src/app/sim.cpp, src/app/sim.h |
 | 0x14019f950 | 115 | `Sim::writeOutputJson` |  |  |  |
 
 ## PythonInterface.obj — 186 functions, 46008 bytes
@@ -2368,7 +2368,7 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x1401c5250 | 5425 | `TrackAvatar::TrackAvatar` | x | x | src/app/ideal_line.h, src/app/main.cpp, src/app/session_view.cpp, src/app/sun_animator.h, src/app/track_avatar.cpp, src/physics/include/physics/track_surfaces.h |
+| 0x1401c5250 | 5425 | `TrackAvatar::TrackAvatar` | x | x | src/app/ideal_line.h, src/app/session_view.cpp, src/app/sim.cpp, src/app/sun_animator.h, src/app/track_avatar.cpp, src/physics/include/physics/track_surfaces.h |
 | 0x1401c6790 | 41 | `std::_W::_WU?$char_traits::V?$basic_string::?$map::~?$map` |  |  |  |
 | 0x1401c67c0 | 1 | `std::_W::_WU?$char_traits::$$CBV?$basic_string::?$pair::~?$pair` |  |  |  |
 | 0x1401c67c0 | 1 | `AnimationSet::~AnimationSet` |  |  |  |
@@ -2452,7 +2452,7 @@
 | 0x1401cc7f0 | 225 | `UDynamicTrackObject::?$vector::push_back` |  |  |  |
 | 0x1401cc8e0 | 288 | `TrackAvatar::USectorDescription::?$vector::push_back` |  |  |  |
 | 0x1401cca00 | 12 | `TrackAvatar::setDynamicGrooveVisibility` | x |  |  |
-| 0x1401cca10 | 275 | `TrackAvatar::update` | x | x | src/app/main.cpp |
+| 0x1401cca10 | 275 | `TrackAvatar::update` | x | x | src/app/sim.cpp |
 | 0x1401ccb30 | 149 | `TrackAvatar::updateDynamicObjects` | x | x | src/app/track_avatar.cpp, src/app/track_avatar.h |
 
 ## ReplayInterface.obj — 137 functions, 29680 bytes
@@ -3007,7 +3007,7 @@
 | 0x1400aa110 | 192 | `UPitStopStrategy::?$vector::push_back` |  |  |  |
 | 0x1400aa1d0 | 293 | `PitStopFuel::render` |  |  |  |
 | 0x1400aa300 | 3720 | `PitStop::renderHUD` |  |  |  |
-| 0x1400ab190 | 1764 | `PitStop::update` | x | x | src/app/main.cpp, src/app/pit_stop.cpp, src/app/pit_stop.h |
+| 0x1400ab190 | 1764 | `PitStop::update` | x | x | src/app/pit_stop.cpp, src/app/pit_stop.h, src/app/sim.cpp |
 
 ## DigitalInstruments.obj — 11 functions, 21902 bytes
 
@@ -3520,7 +3520,7 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x1400c4a80 | 4927 | `CameraDrivableManager::CameraDrivableManager` | x | x | src/app/camera_drivable_manager.cpp, src/app/camera_drivable_manager.h, src/app/main.cpp |
+| 0x1400c4a80 | 4927 | `CameraDrivableManager::CameraDrivableManager` | x | x | src/app/camera_drivable_manager.cpp, src/app/camera_drivable_manager.h, src/app/sim.cpp |
 | 0x1400c5dc0 | 133 | `CameraDrivableManager::~CameraDrivableManager` |  |  |  |
 | 0x1400c5e80 | 222 | `UDrivableCameraDef::?$vector::_Reallocate` |  |  |  |
 | 0x1400c5f60 | 227 | `Vvec3f::?$vector::_Reallocate` |  |  |  |
@@ -3695,14 +3695,14 @@
 | 0x1400c61b0 | 9 | `CameraOnBoard::getPlayerFov` |  |  |  |
 | 0x1400c61c0 | 1184 | `CameraDrivableManager::initChaseCamFromINI` | x | x | src/app/camera_drivable_manager.cpp |
 | 0x1400c6660 | 290 | `CameraDrivableManager::lookBack` | x | x | src/app/camera_drivable_manager.cpp |
-| 0x1400c6790 | 22 | `CameraDrivableManager::nextMode` | x | x | src/app/camera_drivable_manager.cpp, src/app/camera_drivable_manager.h, src/app/main.cpp |
+| 0x1400c6790 | 22 | `CameraDrivableManager::nextMode` | x | x | src/app/camera_drivable_manager.cpp, src/app/camera_drivable_manager.h, src/app/sim.cpp |
 | 0x1400c67b0 | 225 | `UDrivableCameraDef::?$vector::push_back` |  |  |  |
 | 0x1400c68a0 | 1 | `Vvec3f::?$vector::push_back` |  |  |  |
 | 0x1400c68a0 | 192 | `Vvec3f::?$vector::push_back` |  |  |  |
-| 0x1400c6960 | 9 | `CameraDrivableManager::setCurrentCamera` | x | x | src/app/camera_drivable_manager.h, src/app/main.cpp |
+| 0x1400c6960 | 9 | `CameraDrivableManager::setCurrentCamera` | x | x | src/app/camera_drivable_manager.h, src/app/sim.cpp |
 | 0x1400c6970 | 55 | `CameraDrivableManager::setDrivableCameraDefAt` |  |  |  |
 | 0x1400c69b0 | 126 | `CameraDrivableManager::shouldUseInternalSounds` |  |  |  |
-| 0x1400c6a30 | 363 | `CameraDrivableManager::update` | x | x | src/app/camera_drivable_manager.cpp, src/app/camera_drivable_manager.h, src/app/main.cpp |
+| 0x1400c6a30 | 363 | `CameraDrivableManager::update` | x | x | src/app/camera_drivable_manager.cpp, src/app/camera_drivable_manager.h, src/app/sim.cpp |
 | 0x1400c6ba0 | 585 | `CameraDrivableManager::updateBonnet` | x | x | src/app/camera_drivable_manager.cpp |
 | 0x1400c6df0 | 813 | `CameraDrivableManager::updateBumper` | x | x | src/app/camera_drivable_manager.cpp |
 | 0x1400c7120 | 2603 | `CameraDrivableManager::updateChase` | x | x | src/app/camera_drivable_manager.cpp |
@@ -4000,11 +4000,11 @@
 | 0x1400335a0 | 233 | `_N::?$Event::addHandler` |  |  |  |
 | 0x140033690 | 63 | `ACCameraManager::fadeIn` | x | x | src/app/camera_fade.cpp, src/app/camera_fade.h |
 | 0x1400336d0 | 19 | `Sim::getCarsCount` |  |  |  |
-| 0x1400336f0 | 111 | `ACCameraManager::isCameraOnBoard` | x | x | src/app/car_avatar.h, src/app/main.cpp |
+| 0x1400336f0 | 111 | `ACCameraManager::isCameraOnBoard` | x | x | src/app/car_avatar.h, src/app/sim.cpp |
 | 0x140033760 | 14 | `ACCameraManager::isVirtualMirrorOn` |  |  |  |
 | 0x140033770 | 68 | `ksRand` | x | x | src/app/car_brake_lights.cpp, src/core/include/core/random.h |
 | 0x1400337c0 | 30 | `ksRand` | x | x | src/core/include/core/random.h |
-| 0x1400337e0 | 364 | `ACCameraManager::loadPreviousSessionUserCamera` | x | x | src/app/main.cpp |
+| 0x1400337e0 | 364 | `ACCameraManager::loadPreviousSessionUserCamera` | x | x | src/app/sim.cpp |
 | 0x140033950 | 299 | `std::Z::$$A6AXAEBM::PEAXV?$function::U?$pair::?$vector::push_back` |  |  |  |
 | 0x140033a80 | 299 | `$$A6AXAEBVACCamera::PEAXV?$function::U?$pair::?$vector::push_back` |  |  |  |
 | 0x140033bb0 | 299 | `std::Z::$$A6AXAEB_N::PEAXV?$function::U?$pair::?$vector::push_back` |  |  |  |
@@ -4012,12 +4012,12 @@
 | 0x140033e20 | 396 | `ACCameraManager::setAudioDistanceScale` |  |  |  |
 | 0x140033fb0 | 22 | `ACCameraManager::setCameraCarIndex` |  |  |  |
 | 0x140033fd0 | 254 | `ACCameraManager::setDrivableCarIndex` |  |  |  |
-| 0x1400340d0 | 536 | `ACCameraManager::setMode` | x | x | src/app/main.cpp |
+| 0x1400340d0 | 536 | `ACCameraManager::setMode` | x | x | src/app/sim.cpp |
 | 0x1400342f0 | 12 | `PEAVCarAvatar::?$vector::size` |  |  |  |
 | 0x140034300 | 600 | `ACCameraManager::stepCameraRandom` |  |  |  |
 | 0x140034560 | 60 | `std::_W::_WU?$char_traits::?$basic_stringbuf::str` |  |  |  |
 | 0x1400345a0 | 64 | `std::_W::_WU?$char_traits::?$basic_stringstream::str` |  |  |  |
-| 0x1400345e0 | 444 | `ACCameraManager::update` | x | x | src/app/main.cpp |
+| 0x1400345e0 | 444 | `ACCameraManager::update` | x | x | src/app/sim.cpp, src/app/sim.h |
 
 ## X360CarControl.obj — 13 functions, 12570 bytes
 
@@ -4308,13 +4308,13 @@
 | 0x1400e3ef0 | 146 | `UCarLodDef::?$vector::_Reserve` |  |  |  |
 | 0x1400e3f90 | 8 | `V<lambda_fd376660de336779c9d4ebdecdddf5e0>::U?$_Callable_obj::?$_Func_impl::_Target_type` |  |  |  |
 | 0x1400e3fa0 | 969 | `CarLodManager::initNoBodyNodes` | x |  |  |
-| 0x1400e4370 | 3103 | `CarLodManager::loadLod` | x | x | src/app/car_avatar.h, src/app/car_lod_manager.cpp, src/app/car_lod_manager.h, src/app/main.cpp, src/app/session_view.cpp, src/app/session_view.h, src/app/suspension_avatar.h, src/render/include/render/scene_kn5.h |
+| 0x1400e4370 | 3103 | `CarLodManager::loadLod` | x | x | src/app/car_avatar.h, src/app/car_lod_manager.cpp, src/app/car_lod_manager.h, src/app/session_view.cpp, src/app/session_view.h, src/app/sim.cpp, src/app/suspension_avatar.h, src/render/include/render/scene_kn5.h |
 | 0x1400e4f90 | 936 | `loadNode` |  |  |  |
 | 0x1400e5340 | 278 | `mat44f::print` | x | x | src/app/car_lod_manager.h |
 | 0x1400e5460 | 144 | `PEAVNode::?$vector::push_back` |  |  |  |
 | 0x1400e54f0 | 711 | `CarLodManager::renderHUD` |  |  |  |
 | 0x1400e57c0 | 71 | `CarLodManager::update` | x |  |  |
-| 0x1400e5810 | 651 | `CarLodManager::updateLodVisibility` | x | x | src/app/benchmark.cpp, src/app/car_avatar.h, src/app/car_lod_manager.cpp, src/app/car_lod_manager.h, src/app/main.cpp |
+| 0x1400e5810 | 651 | `CarLodManager::updateLodVisibility` | x | x | src/app/benchmark.cpp, src/app/car_avatar.h, src/app/car_lod_manager.cpp, src/app/car_lod_manager.h, src/app/sim.cpp, src/app/sim.h |
 | 0x1400e5aa0 | 384 | `writeNode` |  |  |  |
 
 ## CarBrakeLights.obj — 14 functions, 11685 bytes
@@ -4334,7 +4334,7 @@
 | 0x1400e02e0 | 209 | `UCarLightsVars::?$vector::push_back` |  |  |  |
 | 0x1400e03c0 | 94 | `MaterialVar::setFloat3` | x | x | src/app/car_brake_lights.cpp, src/render/include/render/scene.h |
 | 0x1400e0420 | 35 | `UCarLightsVars::?$vector::size` |  |  |  |
-| 0x1400e0450 | 1508 | `CarBrakeLights::update` | x | x | src/app/car_brake_lights.cpp, src/app/car_brake_lights.h, src/app/main.cpp |
+| 0x1400e0450 | 1508 | `CarBrakeLights::update` | x | x | src/app/car_brake_lights.cpp, src/app/car_brake_lights.h, src/app/sim.cpp |
 
 ## SharedMemoryWriter.obj — 18 functions, 11401 bytes
 
@@ -4499,7 +4499,7 @@
 | 0x140145290 | 101 | `RaceTimingServices::isBestSplit` | x | x | src/app/race_timing_services.cpp, src/app/race_timing_services.h |
 | 0x140145300 | 1381 | `RaceTimingServices::onLapCompleted` | x | x | src/app/race_timing_services.cpp, src/app/race_timing_services.h |
 | 0x140145870 | 206 | `RaceTimingServices::onNewSession` | x | x | src/app/race_timing_services.cpp, src/app/race_timing_services.h |
-| 0x140145940 | 470 | `RaceTimingServices::onSectorSplit` | x | x | src/app/main.cpp, src/app/race_timing_services.cpp, src/app/race_timing_services.h |
+| 0x140145940 | 470 | `RaceTimingServices::onSectorSplit` | x | x | src/app/race_timing_services.cpp, src/app/race_timing_services.h, src/app/sim.cpp |
 | 0x140145b20 | 144 | `PEAVLapDB::?$vector::push_back` |  |  |  |
 | 0x140145bb0 | 369 | `LapDB::reset` | x | x | src/app/race_timing_services.cpp, src/app/race_timing_services.h |
 | 0x140145d30 | 505 | `RaceTimingServices::resetCurrentLaps` | x | x | src/app/race_timing_services.cpp, src/app/race_timing_services.h |
@@ -4668,7 +4668,7 @@
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
 | 0x1400c8400 | 213 | `VSinSignalGenerator::?$SignalGenerator3D::?$SignalGenerator3D` | x | x | src/app/camera_on_board.h |
-| 0x1400c84e0 | 4320 | `CameraOnBoard::CameraOnBoard` | x | x | src/app/camera_on_board.cpp, src/app/camera_on_board.h, src/app/main.cpp |
+| 0x1400c84e0 | 4320 | `CameraOnBoard::CameraOnBoard` | x | x | src/app/camera_on_board.cpp, src/app/camera_on_board.h, src/app/sim.cpp |
 | 0x1400c95c0 | 35 | `VSinSignalGenerator::?$SignalGenerator3D::~?$SignalGenerator3D` |  |  |  |
 | 0x1400c95f0 | 204 | `CameraOnBoard::~CameraOnBoard` |  |  |  |
 | 0x1400c9740 | 1 | `V<lambda_a8f68f3097cdb216dd227827c0dc95cf>::U?$_Callable_obj::?$_Func_impl::_Copy` |  |  |  |
@@ -4686,7 +4686,7 @@
 | 0x1400c9b80 | 499 | `CameraOnBoard::lookLeftRight` | x | x | src/app/camera_drivable_manager.cpp, src/app/camera_on_board.cpp, src/gfx/src/camera.cpp |
 | 0x1400c9d80 | 144 | `UCameraOnBoardCustomSettings::?$vector::push_back` |  |  |  |
 | 0x1400c9e10 | 143 | `VSinSignalGenerator::?$SignalGenerator3D::step` | x | x | src/app/camera_on_board.h |
-| 0x1400c9ea0 | 2658 | `CameraOnBoard::update` | x | x | src/app/camera_on_board.cpp, src/app/camera_on_board.h, src/app/main.cpp, src/gfx/include/gfx/camera.h |
+| 0x1400c9ea0 | 2658 | `CameraOnBoard::update` | x | x | src/app/camera_on_board.cpp, src/app/camera_on_board.h, src/app/sim.cpp, src/gfx/include/gfx/camera.h |
 
 ## ESCMenu.obj — 36 functions, 9026 bytes
 
@@ -4724,7 +4724,7 @@
 | 0x1400fddf0 | 393 | `ESCMenu::addButton` | x | x | src/app/esc_menu.cpp |
 | 0x1400fdf80 | 827 | `ESCMenu::onShutdown` |  |  |  |
 | 0x1400fe2c0 | 349 | `ESCMenu::onVisibleChanged` | x | x | src/app/esc_menu.cpp |
-| 0x1400fe420 | 3573 | `ESCMenu::render` | x | x | src/app/esc_menu.cpp, src/app/main.cpp, src/app/physics_session.cpp |
+| 0x1400fe420 | 3573 | `ESCMenu::render` | x | x | src/app/esc_menu.cpp, src/app/physics_session.cpp, src/app/sim.cpp |
 | 0x1400ff220 | 126 | `ESCMenu::selectButton` | x | x | src/app/esc_menu.h |
 | 0x1400ff2a0 | 14 | `ESCMenu::setDriveButtonEnabled` |  |  |  |
 | 0x1400ff2b0 | 55 | `ESCMenu::setRaceControlScreen` | x | x | src/app/esc_menu.h |
@@ -4878,7 +4878,7 @@
 | 0x140122360 | 51 | `PhysicsAvatar::shutdown` | x | x | src/app/physics_avatar.cpp, src/app/physics_avatar.h |
 | 0x1401223a0 | 50 | `PhysicsAvatar::startPhysics` | x | x | src/app/physics_avatar.cpp, src/app/physics_avatar.h |
 | 0x1401223e0 | 153 | `PhysicsAvatar::stepCommandQueue` | x | x | src/app/concurrent_queue.h, src/app/physics_avatar.h |
-| 0x140122480 | 1055 | `PhysicsAvatar::update` | x | x | src/app/car_avatar.h, src/app/main.cpp, src/app/physics_avatar.cpp, src/app/physics_avatar.h |
+| 0x140122480 | 1055 | `PhysicsAvatar::update` | x | x | src/app/car_avatar.h, src/app/physics_avatar.cpp, src/app/physics_avatar.h, src/app/sim.cpp, src/app/sim.h |
 | 0x1401228a0 | 322 | `PhysicsAvatar::updateCrossThreadValues` | x | x | src/app/physics_avatar.cpp, src/app/physics_avatar.h |
 
 ## CommandManager.obj — 5 functions, 8554 bytes
@@ -5022,7 +5022,7 @@
 | 0x1401a0800 | 37 | `CarHintLoader::getHints` | x |  |  |
 | 0x1401a0830 | 747 | `SplashScreen::initHints` | x |  |  |
 | 0x1401a0b20 | 812 | `SplashScreen::loadHints` | x | x | src/app/car_hints.h |
-| 0x1401a0e50 | 320 | `SplashScreen::postRender` | x | x | src/app/main.cpp, src/app/splash_screen.h |
+| 0x1401a0e50 | 320 | `SplashScreen::postRender` | x | x | src/app/main.cpp, src/app/sim.h, src/app/splash_screen.h |
 | 0x1401a0f90 | 1941 | `SplashScreen::renderHUD` | x | x | src/app/splash_screen.cpp, src/app/splash_screen.h, src/gfx/src/screen2d.cpp |
 | 0x1401a1730 | 102 | `SplashScreen::setCurrentMessage` | x | x | src/app/splash_screen.cpp, src/app/splash_screen.h |
 | 0x1401a17a0 | 52 | `SplashScreen::setOnlinePlayerCar` |  |  |  |
@@ -5337,7 +5337,7 @@
 | 0x140062060 | 144 | `PEAUWingAnimation::?$vector::push_back` |  |  |  |
 | 0x1400620f0 | 75 | `UCarAnimation::?$unique_ptr::reset` |  |  |  |
 | 0x140062140 | 26 | `CarAnimations::setDoorOpen` | x | x | src/app/car_animations.h |
-| 0x140062160 | 774 | `CarAnimations::update` | x | x | src/app/car_animations.cpp, src/app/car_animations.h, src/app/main.cpp |
+| 0x140062160 | 774 | `CarAnimations::update` | x | x | src/app/car_animations.cpp, src/app/car_animations.h, src/app/sim.cpp |
 
 ## StartingTrackSemaphore.obj — 22 functions, 6338 bytes
 
@@ -5786,7 +5786,7 @@
 | 0x140123090 | 8 | `V<lambda_a31884c463cec41cb1c6f5f7fa799ac8>::U?$_Callable_obj::?$_Func_impl::_Target_type` |  |  |  |
 | 0x1401230a0 | 150 | `std::thread::join` |  |  |  |
 | 0x140123140 | 5 | `PhysicsDriveThread::pause` | x | x | src/app/physics_drive_thread.h |
-| 0x140123150 | 807 | `PhysicsDriveThread::run` | x | x | src/app/main.cpp, src/app/physics_drive_thread.cpp, src/app/physics_drive_thread.h, src/core/include/core/random.h, src/physics/include/physics/core.h, src/physics/include/physics/drive_loop.h |
+| 0x140123150 | 807 | `PhysicsDriveThread::run` | x | x | src/app/physics_drive_thread.cpp, src/app/physics_drive_thread.h, src/app/sim.cpp, src/core/include/core/random.h, src/physics/include/physics/core.h, src/physics/include/physics/drive_loop.h |
 | 0x140123480 | 217 | `PhysicsDriveThread::start` | x | x | src/app/physics_drive_thread.cpp, src/app/physics_drive_thread.h |
 | 0x140123560 | 703 | `PhysicsDriveThread::step` | x | x | src/app/physics_drive_thread.h |
 | 0x140123820 | 91 | `PhysicsDriveThread::stop` | x | x | src/app/physics_drive_thread.cpp, src/app/physics_drive_thread.h |
@@ -5807,10 +5807,10 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x1400fbd90 | 3344 | `DrivingAssistManager::DrivingAssistManager` | x | x | src/app/main.cpp, src/physics/include/physics/driving_assists.h, src/physics/include/physics/engine.h |
+| 0x1400fbd90 | 3344 | `DrivingAssistManager::DrivingAssistManager` | x | x | src/app/sim.cpp, src/physics/include/physics/driving_assists.h, src/physics/include/physics/engine.h |
 | 0x1400fcae0 | 27 | `DrivingAssistManager::getStabilityControl` |  |  |  |
 | 0x1400fcb00 | 25 | `DrivingAssistManager::setIdealLine` | x |  |  |
-| 0x1400fcb20 | 27 | `DrivingAssistManager::update` | x | x | src/app/main.cpp |
+| 0x1400fcb20 | 27 | `DrivingAssistManager::update` | x | x | src/app/sim.cpp |
 
 ## FuelLight.obj — 17 functions, 3174 bytes
 
@@ -6024,7 +6024,7 @@
 | 0x1401b3810 | 10 | `SuspensionAvatar::getGraphicsRadius` |  |  |  |
 | 0x1401b3820 | 9 | `SuspensionAvatar::getSusTransform` | x | x | src/app/suspension_avatar.h |
 | 0x1401b3830 | 9 | `SuspensionAvatar::getWheelTransform` | x | x | src/app/suspension_avatar.h |
-| 0x1401b3840 | 386 | `SuspensionAvatar::update` | x | x | src/app/main.cpp, src/app/suspension_avatar.cpp, src/app/suspension_avatar.h |
+| 0x1401b3840 | 386 | `SuspensionAvatar::update` | x | x | src/app/sim.cpp, src/app/suspension_avatar.cpp, src/app/suspension_avatar.h |
 
 ## RotatingObjects.obj — 4 functions, 2396 bytes
 
@@ -6329,7 +6329,7 @@
 | 0x1401adad0 | 238 | `SunAnimator::getSunDirection` | x |  |  |
 | 0x1401adbc0 | 6 | `SunAnimator::getVelocityMultiplier` |  |  |  |
 | 0x1401adbd0 | 63 | `SunAnimator::setSunDirection` |  |  |  |
-| 0x1401adc10 | 448 | `SunAnimator::update` | x | x | src/app/main.cpp, src/app/sun_animator.cpp, src/app/sun_animator.h, src/render/include/render/sky_box.h |
+| 0x1401adc10 | 448 | `SunAnimator::update` | x | x | src/app/sim.cpp, src/app/sun_animator.cpp, src/app/sun_animator.h, src/render/include/render/sky_box.h |
 
 ## TimeLimitedTest.obj — 5 functions, 1220 bytes
 
@@ -6348,9 +6348,9 @@
 | 0x1400c4470 | 129 | `CameraCarManager::CameraCarManager` | x | x | src/app/camera_car_manager.h |
 | 0x1400c4540 | 371 | `DirectX::XMQuaternionRotationMatrix` | x | x | src/core/include/core/xm_quat.h |
 | 0x1400c46c0 | 75 | `CameraCarManager::getCameraCount` | x | x | src/app/camera_car_manager.h |
-| 0x1400c4710 | 93 | `CameraCarManager::nextCamera` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/main.cpp |
+| 0x1400c4710 | 93 | `CameraCarManager::nextCamera` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/sim.cpp |
 | 0x1400c4770 | 94 | `CameraCarManager::setCurrentCamera` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h |
-| 0x1400c47d0 | 427 | `CameraCarManager::update` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/main.cpp |
+| 0x1400c47d0 | 427 | `CameraCarManager::update` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/sim.cpp |
 
 ## RaceEvent.obj — 7 functions, 1177 bytes
 
