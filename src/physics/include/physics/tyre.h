@@ -68,6 +68,10 @@ struct TyreStatus {
     float inflation = 1.0f;
     double flatSpot = 0;               // +0x98: Tyre::stepFlatSpot (0x140284500), 0..1
     float lastGrain = 0, lastBlister = 0; // +0xa0, +0xa4: Tyre::reset keeps the values it clears
+    // +0xb4: 1.0 from the ctor (0x14027b... tyre.c line 39); Tyre::
+    // getCorrectedD's out parameter — the wear curve's value — when
+    // addTyreForcesV10 (0x14027ed60) calls it.
+    float wearMult = 1.0f;
 };
 
 // One compound of a wheel as Tyre::initCompounds (0x140280800) reads it from
@@ -146,6 +150,7 @@ public:
     TyreStatus& statusForDrivetrain() { return status_; }
     float angularInertia() const { return angularInertia_; } // data.angularInertia
     float radius() const { return radius_; }                 // data.radius
+    float blisterThreshold() const { return blisterThreshold_; } // data.blisterThreshold
     float absOverride() const { return absOverride_; }
     // Tyre::absOverride, written by ABS::step (0x14028f610) and
     // AIDriver::stepSuperhuman (0x1402a2a60).
@@ -235,6 +240,9 @@ private:
     void updateLockedState(float dt);   // 0x140285070
     float getDynamicK() const;          // 0x140280560
     float getCorrectedD(float d) const; // 0x140280190
+    // The same with its out parameter: the wear curve's value, written only
+    // when the curve has points.
+    float getCorrectedD(float d, float* wearMult) const;
     void stepThermalModel(float dt);    // 0x140284ca0
     void stepGrainBlister(float dt, float hubVelocity); // 0x140284600
     void stepFlatSpot(float dt, float hubVelocity);     // 0x140284500

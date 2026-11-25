@@ -30,6 +30,7 @@ class Tyre;
 struct Plane4f {
     core::vec3f normal{};
     float d = 0.0f;
+    Plane4f() = default; // CarPhysicsState::groundPlane
     Plane4f(const core::vec3f& p1, const core::vec3f& p2, const core::vec3f& p3);
 };
 

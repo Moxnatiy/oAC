@@ -8,13 +8,15 @@
 // initControls: the keyboard; without one brake 1, as the original's page
 // shows at rest), then the physics thread's queue:
 // generateWind, goToSpawnPosition("PIT"), the session (onNewSession), the
-// session's SPAWN_SET, the setup screen. Stepped by PhysicsDriveThread::
-// run's 3 ms clock (physics/drive_loop.h). Not ported: AI cars, the other
-// race.ini cars, the physics thread itself (stepped on the main thread).
+// session's SPAWN_SET, the setup screen. Stepped on the physics thread by
+// PhysicsAvatar's PhysicsDriveThread; once that thread has started, the
+// car, the track and the engine belong to it — the main thread reads
+// CarAvatar::physicsState and queues work with executeOnPhysicsThread. Not
+// ported: AI cars, the other race.ini cars.
 
 #include "config/ini.h"
 #include "core/random.h"
-#include "physics/drive_loop.h"
+#include "physics_avatar.h"
 #include "physics/keyboard_car_control.h"
 #include "physics/session.h"
 #include "physics/session_setup.h"
@@ -22,6 +24,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,9 +45,10 @@ public:
                                                   const std::function<void()>& beforeCar,
                                                   physics::KeyboardCarControl::KeyDown keyDown = {});
 
-    // PhysicsAvatar::executeOnPhysicsThread: queued, run in order by the
-    // next step's evOnPreStep (PhysicsAvatar's stepCommandQueue).
-    void executeOnPhysicsThread(std::function<void()> f) { commandQueue_.push_back(std::move(f)); }
+    // PhysicsAvatar::executeOnPhysicsThread (the avatar set by setAvatar):
+    // queued, run in order by the next step's evOnPreStep.
+    void setAvatar(PhysicsAvatar* avatar) { avatar_ = avatar; }
+    void executeOnPhysicsThread(std::function<void()> f) { avatar_->executeOnPhysicsThread(std::move(f)); }
     // CarAvatar::setControlsLock (0x1400d9f00): lambda fcfb54b1 →
     // Car::lockControls(lock) on the physics thread.
     void setControlsLock(bool lock) {
@@ -64,19 +68,15 @@ public:
     // The keyboard provider initControls made; null without one.
     physics::KeyboardCarControl* keyboard() { return keyboard_.get(); }
 
-    // PhysicsDriveThread::run's pass at wall time `nowMs`.
-    void update(double nowMs);
-
-    // CarAvatar::bodyMatrix: makeBodyMatrix(the body's world matrix, car.ini
+    // CarAvatar::bodyMatrix: makeBodyMatrix(physicsState.worldMatrix, car.ini
     // GRAPHICS_OFFSET, GRAPHICS_PITCH_ROTATION · 0.017453).
-    core::mat44f bodyMatrix() const;
+    core::mat44f bodyMatrix(const core::mat44f& worldMatrix) const;
+    // The physics car: the physics thread's (or before it starts).
     physics::Car& car() { return *car_; }
-    // PhysicsEngine::stepCounter.
+    // PhysicsEngine::stepCounter, physics thread only.
     std::uint32_t stepCounter() const { return engine_.stepCounter(); }
     // The track's collision (Track::rayCast's).
     const physics::TrackSurfaces& trackSurfaces() const { return track_->surfaces; }
-    // The body's world matrix (physicsState.worldMatrix).
-    core::mat44f worldMatrix() const { return car_->body().getWorldMatrix(); }
     // CarAvatar::pitPosition: the PIT spawn the car was given (entry 0).
     const core::mat44f& pitPosition() const { return pitPosition_; }
     // car.ini [GRAPHICS] DRIVEREYES (CarAvatar::driverEyesPosition).
@@ -85,17 +85,21 @@ public:
     // nullopt when it is absent.
     std::optional<config::Ini> carDataIni(const std::string& name) const;
     physics::PhysicsEngine& engine() { return engine_; }
-    // An instrument: called before every physics step with the counter the
-    // step will have and its physicsTime (the app's --drive).
-    std::function<void(std::uint32_t, double)> beforeStep;
-    // CarAvatar::goToSpawnPosition(set): entry 0 of the track's set (the
-    // car's index, 0), as the physics thread's queued lambda does it.
+    // CarAvatar::goToSpawnPosition(set)'s physics-thread lambda: entry 0 of
+    // the track's set (the car's index, 0). Physics thread only — the main
+    // thread queues it.
     void goToSpawnPosition(const std::string& set);
-    // CarAvatar::lapQueue (+0x11f8) and splitQueue (+0x1220): the
-    // transponder's events pushed on the physics step; CarAvatar::
+    // CarAvatar::lapQueue (+0x11f8) and splitQueue (+0x1220), BufferedChannels:
+    // the transponder's events pushed on the physics thread; CarAvatar::
     // updateFromChannels (0x1400dd390) takes them once per frame, laps first.
-    std::vector<physics::OnLapCompletedEvent> takeLaps() { return std::exchange(lapQueue_, {}); }
-    std::vector<physics::OnSectorSplitEvent> takeSplits() { return std::exchange(splitQueue_, {}); }
+    std::vector<physics::OnLapCompletedEvent> takeLaps() {
+        std::lock_guard<std::mutex> lock(channelMutex_);
+        return std::exchange(lapQueue_, {});
+    }
+    std::vector<physics::OnSectorSplitEvent> takeSplits() {
+        std::lock_guard<std::mutex> lock(channelMutex_);
+        return std::exchange(splitQueue_, {});
+    }
 
 private:
     PhysicsSession() : engine_(core_) {}
@@ -105,14 +109,13 @@ private:
     std::unique_ptr<physics::CarFilesOwned> files_;
     std::unique_ptr<physics::Car> car_;
     core::CrtRandom physicsRandom_;
-    physics::DriveLoop loop_;
-    bool started_ = false;
+    PhysicsAvatar* avatar_ = nullptr;
     core::vec3f graphicsOffset_, driverEyes_;
     core::mat44f pitPosition_;
     float graphicsPitchRad_ = 0.0f;
+    std::mutex channelMutex_;
     std::vector<physics::OnLapCompletedEvent> lapQueue_;
     std::vector<physics::OnSectorSplitEvent> splitQueue_;
-    std::vector<std::function<void()>> commandQueue_;
     std::unique_ptr<physics::KeyboardCarControl> keyboard_;
 };
 

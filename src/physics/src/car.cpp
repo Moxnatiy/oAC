@@ -116,6 +116,10 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
             body_->addBoxCollider(centre, size, 4, 1, physicsGUID_ + 1);
         }
     }
+    // Car::Car, after initHeaveSprings (0x14026bf00; car_ctor): the ride
+    // height's pickup points take the front and rear suspensions' base z.
+    ridePickupPoint_[0].z = suspensions_[0]->getBasePosition().z;
+    ridePickupPoint_[1].z = suspensions_[2]->getBasePosition().z;
     // SetupManager::init, near the end of Car::Car (after updateBodyMass and
     // CarColliderManager::init).
     Suspension* s[4] = {suspensions_[0].get(), suspensions_[1].get(), suspensions_[2].get(), suspensions_[3].get()};
@@ -123,6 +127,7 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     setupManager_ = std::make_unique<SetupManager>();
     AntirollBar* arbs[2] = {&antirollBars_[0], &antirollBars_[1]};
     setupManager_->initItems(s, t, brakeSystem_.get(), arbs, &aero_.wings, drivetrain_.get());
+    setupManager_->initRules(*files.car);
     // Telemetry: not ported. SplineLocator::init (the call at 0x14026d33a)
     // on the track's best-lap spline, then StabilityControl::init (0x1402bfa30).
     splineLocator_.init(&engine_.trackAI.bestLapSpline);
@@ -397,6 +402,207 @@ float Car::getCGHeight() const {
     float s = 0.0f;
     for (const auto& t : tyres_) s = s + t->contactPoint().y;
     return body_->getPosition().y - s * 0.25f;
+}
+
+float Car::computeRideHeight(int i, const Plane& plane) const {
+    // Car::computeRideHeight (0x14026fc90), grouping from the disassembly:
+    // the pickup point p through the body's world matrix M (row vectors),
+    // then the plane's height under it along −y.
+    const core::mat44f M = body_->getWorldMatrix();
+    const core::vec3f& p = ridePickupPoint_[i];
+    const float wx = ((p.y * M.M21 + p.x * M.M11) + p.z * M.M31) + M.M41;
+    const float wy = ((p.x * M.M12 + p.y * M.M22) + p.z * M.M32) + M.M42;
+    const float wz = ((p.x * M.M13 + p.y * M.M23) + p.z * M.M33) + M.M43;
+    // n · (0, −1, 0) as ((n.x·0 + n.y·−1) + n.z·0) (−1.0f 0x1404abb9c);
+    // UCOMISS/JZ: 0 (or a NaN) → t = 0.
+    const float den = (plane.normal.x * 0.0f + plane.normal.y * -1.0f) + plane.normal.z * 0.0f;
+    float t = 0.0f;
+    if (!(den == 0.0f || std::isnan(den))) {
+        t = -((((plane.normal.x * wx + plane.normal.y * wy) + plane.normal.z * wz) + plane.d) / den) * -1.0f + wy;
+    }
+    return wy - t;
+}
+
+void Car::getWingState(std::vector<WingState>& out) {
+    out.clear();
+    for (const Wing& w : aero_.wings) {
+        WingState s = w.status;
+        s.angle = w.overrideStatus.isActive ? w.overrideStatus.overrideAngle : w.status.angleMult * w.status.angle;
+        s.isVertical = w.data.isVertical;
+        out.push_back(s);
+    }
+}
+
+void Car::getTyreThermalState(int i, TyreThermalState& s) const {
+    // Car::getTyreThermalState (0x1402727b0): the 3 × 12 patches, the
+    // stripes reversed on even tyres (stripe 2 − k) and in order on odd ones.
+    const Tyre& t = *tyres_[i];
+    const TyreThermalModel& th = t.thermalModel();
+    for (int k = 0; k < 3; ++k) {
+        const int stripe = (i % 2 == 0) ? 2 - k : k;
+        for (int j = 0; j < 12; ++j) s.temps[k][j] = th.getPatchAt(stripe, j).T;
+    }
+    s.coreTemp = th.coreTemp;
+    // (roadTemperature + status.thermalInput) · 0.0769230798f (0x3d9d89d9).
+    s.thermalInput = (engine_.roadTemperature + t.thermalInput()) * 0.0769230798f;
+    s.dynamicPressure = t.status().pressureDynamic;
+    s.staticPressure = t.status().pressureStatic;
+    s.cpTemperature = th.getCurrentCPTemp(t.status().camberRAD);
+    // status.lastTempIMO: not ported (0).
+    s.lastSetIMO[0] = s.lastSetIMO[1] = s.lastSetIMO[2] = 0.0f;
+    s.lastGrain = t.status().lastGrain;
+    s.lastBlister = t.status().lastBlister;
+    s.mult = th.thermalMultD;
+    s.isHot = t.blisterThreshold() <= th.practicalTemp;
+}
+
+void Car::getPhysicsState(CarPhysicsState& s) {
+    // Car::getPhysicsState (0x140270d70). `s` is the caller's persistent
+    // state (PhysicsAvatar::currentStates): the ride height's branch reads
+    // s.speed before this call writes it — the previous step's speed.
+    s.statusBytes = lightsOn ? 1u : 0u;  // DRS (bits 1, 2): not ported
+    s.p2pStatus = 0;                     // push-to-pass: not ported
+    s.lockControlsTime = static_cast<float>(lockControlsTime_ - engine_.physicsTime());
+    s.physicsGUID = static_cast<unsigned char>(physicsGUID_);
+    s.water = 0.0f;                      // water temperature: not ported
+    s.fuel = static_cast<float>(fuel_);
+    s.fuelLaps = 0.0f;                   // FuelLapEvaluator: not ported
+    s.airDensity = aero_.airDensity;
+    s.timeStamp = engine_.physicsTime();
+    const Plane gp = physicsStateGroundPlane();
+    s.groundPlane.normal = gp.normal;
+    s.groundPlane.d = gp.d;
+    // KERS / ERS (kersCharge, kersInput, kersCurrentKJ, kersIsCharging),
+    // turboBoostLevel, turboBov: not ported, left at 0.
+    s.engineLifeLeft = static_cast<float>(drivetrain_->acEngine.lifeLeft);
+    // |getDrivetrainSpeed()| (0x140266b70: (float)drive.velocity), ANDPS.
+    s.drivetrainSpeed = std::fabs(static_cast<float>(drivetrain_->drive.velocity));
+    s.turboBoost = drivetrain_->acEngine.status.turboBoost;
+    const float rpm = drivetrain_->getEngineRPM();
+    s.engineRPM = 0.0f <= rpm ? drivetrain_->getEngineRPM() : 0.0f;
+    // lastFF_Pure, lastFF_Final (the force feedback), the drift mode, the
+    // performance meter, the gear grinding, getRpmWindowStatus: not ported.
+    s.normalizedSplinePosition = splineLocatorData_.npos;
+    for (int z = 0; z < 5; ++z) s.damageZoneLevel[z] = damageZoneLevel_[z];
+
+    for (int i = 0; i < 4; ++i) {
+        Tyre& t = *tyres_[i];
+        const TyreStatus& st = t.status();
+        getTyreThermalState(i, s.tyreThermalStates[i]);
+        // modelData.maxWearKM is 0 in this port (its only writers: the ctor's
+        // 0 and the compound copy), so wear = −1 and wearMult is not written.
+        s.wear[i] = -1.0f;
+        s.tyreFlatSpot[i] = static_cast<float>(st.flatSpot);
+        s.susDamage[i] = 0.0f; // ISuspension +0x88: the damage is not ported
+        s.tyreInflation[i] = st.inflation;
+        s.tyreGrain[i] = static_cast<float>(st.grain);
+        s.tyreBlister[i] = static_cast<float>(st.blister);
+        s.tyreMatrix[i] = physicsStateTyreMatrix(i);
+        s.suspensionMatrix[i] = physicsStateSuspensionMatrix(i);
+        s.wheelAngularSpeed[i] = (!st.isLocked && sleepingFrames_ <= framesToSleep_) ? st.angularVelocity : 0.0f;
+        s.tyreSlip[i] = st.slipFactor;
+        s.ndSlip[i] = st.ndSlip;
+        s.load[i] = st.load;
+        s.Dy[i] = st.Dy;
+        s.camberRAD[i] = (i & 1) == 0 ? st.camberRAD : -st.camberRAD; // XORPS sign on odd tyres
+        s.slipRatio[i] = st.slipRatio;
+        s.Mz[i] = st.Mz;
+        // The surface is copied only when the tyre has one; otherwise the
+        // previous copy stays.
+        if (t.surfaceDef()) {
+            s.tyreSurfaceDef[i] = *t.surfaceDef();
+            s.hasTyreSurfaceDef[i] = true;
+        }
+        s.tyreDirtyLevel[i] = st.dirtyLevel;
+        s.slipAngle[i] = st.slipAngleRAD * 57.2957802f; // 0x42652ee1
+        s.tyreContactPoint[i] = t.contactPoint();
+        s.tyreContactNormal[i] = t.contactNormal();
+        s.tyreRadius[i] = t.radius();
+        s.tyreLoadedRadius[i] = t.radius() - st.depth;
+        s.suspensionTravel[i] = suspensions_[i]->status().travel; // ISuspension +0x48
+        s.tyreVirtualKM[i] = static_cast<float>(st.virtualKM);
+        s.discTemps[i] = brakeSystem_->discs[i].t;
+    }
+    s.worldMatrix = body_->getWorldMatrix();
+    // COMISS speed, 2.0f (0x1404a6864) / JNC, then minimumHeight_m vs 0 /
+    // JBE: either → computeRideHeight; else RaceEngineer::evalFront/
+    // RearRideHeight — not ported: the previous values stay.
+    if (s.speed >= 2.0f || setupManager_->minimumHeight_m <= 0.0f) {
+        for (int r = 0; r < 2; ++r) s.rideHeight[r] = computeRideHeight(r, gp);
+    }
+    s.accG = accG_;
+    s.steer = controls.steer * steerLock_;
+    s.gas = controls.gas;
+    s.brake = controls.brake;
+    s.clutch = controls.clutch;
+    s.gear = drivetrain_->currentGear;
+    s.speed = speed_;
+    s.velocity = body_->getVelocity();
+    s.localVelocity = body_->getLocalVelocity();
+    s.angularVelocity = body_->getAngularVelocity();
+    s.localAngularVelocity = body_->getLocalAngularVelocity();
+    s.cgHeight = getCGHeight();
+    s.isEngineLimiterOn = 0 < drivetrain_->acEngine.limiterOn; // Engine::isLimiterOn 0x140285e90
+    s.lapTime = static_cast<std::uint32_t>(transponder_.t);
+    s.lastLap = static_cast<std::uint32_t>(transponder_.lastLap);
+    s.bestLap = static_cast<std::uint32_t>(transponder_.bestLap);
+    s.lapCount = static_cast<std::uint32_t>(transponder_.lapCount);
+    s.aero.CD = aero_.dynamicCD;
+    s.aero.CL_Front = aero_.dynamicCL;
+    s.aero.CL_Rear = aero_.dynamicCL;
+    // Σ |(body velocity − suspension velocity) · the body matrix's row 2|,
+    // grouped ((dy·M22 + dx·M21) + dz·M23) (the disassembly at 0x1402719b7).
+    // Suspension::getVelocity (0x1402c1d70) is its hub's velocity.
+    s.bodyWorkVolume = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        const core::mat44f M = body_->getWorldMatrix();
+        const core::vec3f sv = suspensions_[i]->hub().getVelocity();
+        const core::vec3f bv = body_->getVelocity();
+        const float v = ((bv.y - sv.y) * M.M22 + (bv.x - sv.x) * M.M21) + (bv.z - sv.z) * M.M23;
+        s.bodyWorkVolume = std::fabs(v) + s.bodyWorkVolume;
+    }
+    s.limiterRPM = drivetrain_->acEngine.getLimiterRPM();
+    s.isRetired = isRetired.load();
+    // setupManager.setupState: the rules check is not ported; it stays 0.
+    s.actionsState = 0;
+    if (!isControlsLocked_ && lockControlsTime_ < engine_.physicsTime()) {
+        auto bit = [&s](int b, bool on) {
+            if (on) s.actionsState |= (1 << b);
+            else s.actionsState &= ~(1 << b);
+        };
+        // Provider actions (vtable +0x10), then the controls' flags, in the
+        // original's order.
+        if (controlsProvider_) {
+            bit(0, controlsProvider_->getAction(DriverActions::LookingLeft));
+            bit(1, controlsProvider_->getAction(DriverActions::LookingRight));
+            bit(4, controlsProvider_->getAction(DriverActions::HeadlightsSwitch));
+            bit(10, controlsProvider_->getAction(DriverActions::HeadlightsFlash));
+            bit(5, controlsProvider_->getAction(DriverActions::ChangingCamera));
+            bit(6, controlsProvider_->getAction(DriverActions::Horn));
+            bit(9, controlsProvider_->getAction(DriverActions::LookingBack));
+        }
+        bit(7, controls.gearUp);
+        bit(8, controls.gearDn);
+        bit(11, controls.tcUp);
+        bit(12, controls.tcDn);
+        bit(13, controls.absUp);
+        bit(14, controls.absDn);
+        bit(15, controls.turboUp);
+        bit(16, controls.turboDn);
+        bit(17, controls.brakeBalanceUp);
+        bit(18, controls.brakeBalanceDn);
+        bit(19, controls.drs);
+        bit(20, controls.kers);
+        bit(21, controls.engineBrakeUp);
+        bit(22, controls.engineBrakeDn);
+        bit(27, controls.MGUHMode);
+        bit(23, controls.MGUKDeliveryUp);
+        bit(24, controls.MGUKDeliveryDn);
+        bit(25, controls.MGUKRecoveryUp);
+        bit(26, controls.MGUKRecoveryDn);
+    }
+    // physicsGUID 0: RaceEngineer::getAntiSquat, getCasterRAD · 57.29578 —
+    // not ported, left 0.
 }
 
 void Car::step(float dt) {

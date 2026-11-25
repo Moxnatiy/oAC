@@ -64,14 +64,8 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     // setControlsLock(true), queued each frame).
     if (!s->car_->controlsProvider()) s->car_->controls.brake = 1.0f;
     s->engine_.addCar(s->car_.get());
-    // PhysicsAvatar's evOnPreStep handler (lambda ac4834ed):
-    // stepCommandQueue, the queued lambdas in order.
-    PhysicsSession* q = s.get();
-    s->engine_.onPreStep.push_back([q](double) {
-        auto cmds = std::exchange(q->commandQueue_, {});
-        for (auto& c : cmds) c();
-    });
-    // The physics thread's queue, in order.
+    // The physics thread's queue, in order (applied here, before the
+    // thread starts; PhysicsAvatar's evOnPreStep handler drains later ones).
     const auto pits = s->track_->spawnSet("PIT");
     if (pits.empty()) {
         std::printf("ERROR: no AC_PIT_0 in content/tracks/%s\n", track.c_str());
@@ -107,8 +101,14 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     // CarAvatar's handlers on the Car's evOnLapCompleted / evOnSectorSplit:
     // into the queues (BufferedChannel).
     PhysicsSession* self = s.get();
-    s->car_->transponder().evOnLapCompleted.push_back([self](const physics::OnLapCompletedEvent& e) { self->lapQueue_.push_back(e); });
-    s->car_->transponder().evOnSectorSplit.push_back([self](const physics::OnSectorSplitEvent& e) { self->splitQueue_.push_back(e); });
+    s->car_->transponder().evOnLapCompleted.push_back([self](const physics::OnLapCompletedEvent& e) {
+        std::lock_guard<std::mutex> lock(self->channelMutex_);
+        self->lapQueue_.push_back(e);
+    });
+    s->car_->transponder().evOnSectorSplit.push_back([self](const physics::OnSectorSplitEvent& e) {
+        std::lock_guard<std::mutex> lock(self->channelMutex_);
+        self->splitQueue_.push_back(e);
+    });
     return s;
 }
 
@@ -128,26 +128,14 @@ void PhysicsSession::goToSpawnPosition(const std::string& set) {
     physics::goToSpawnPosition(*car_, set, spawns[0]);
 }
 
-void PhysicsSession::update(double nowMs) {
-    if (!started_) {
-        // The thread starts with the clock at now (STARTING PHYSICS ENGINE).
-        loop_.setCurrentTime(nowMs);
-        started_ = true;
-    }
-    loop_.run(nowMs, [this](float dt, double physicsTime, double gameTime) {
-        if (beforeStep) beforeStep(engine_.stepCounter() + 1, physicsTime);
-        engine_.step(dt, physicsTime, gameTime);
-    });
-}
-
 std::optional<config::Ini> PhysicsSession::carDataIni(const std::string& name) const {
     const auto b = files_->data.read(name);
     if (!b) return std::nullopt;
     return config::Ini::parse(std::string(b->begin(), b->end()), name);
 }
 
-core::mat44f PhysicsSession::bodyMatrix() const {
-    return core::makeBodyMatrix(car_->body().getWorldMatrix(), graphicsOffset_, graphicsPitchRad_);
+core::mat44f PhysicsSession::bodyMatrix(const core::mat44f& worldMatrix) const {
+    return core::makeBodyMatrix(worldMatrix, graphicsOffset_, graphicsPitchRad_);
 }
 
 } // namespace oac::app

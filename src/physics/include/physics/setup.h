@@ -5,6 +5,8 @@
 // connects a float of the car to a value in setup units; SetupManager::step
 // writes the value back into the car every physics step when it differs.
 
+#include "config/ini.h"
+
 #include <functional>
 #include <string>
 #include <vector>
@@ -51,6 +53,19 @@ public:
     // (applySetupScreenAtSessionStart says which).
     void initItems(Suspension* const suspensions[4], Tyre* const tyres[4], BrakeSystem* brakes,
                    AntirollBar* const arbs[2], std::vector<Wing>* wings, Drivetrain* drivetrain = nullptr);
+
+    // SetupManager::init's rest (0x140289290, after initItems): car.ini
+    // (read through data.acd) with [RULES] → checkRules = true and
+    // MIN_HEIGHT read; only when it is > 0 is it (read again) stored in
+    // minimumHeight_m.
+    void initRules(const config::Ini& carIni);
+    // SetupManager::checkRules (acs.pdb): false from the ctor; the check
+    // that uses it (SetupManager::step, waitTime, setupState) is not ported.
+    bool checkRules = false;
+    // SetupManager::minimumHeight_m: −1.0 from Car::Car (car_ctor, the
+    // setupManager's fields); Car::getPhysicsState picks the ride height's
+    // branch on it.
+    float minimumHeight_m = -1.0f;
 
     // SetupManager::step (0x14028d090), from Car::stepComponents. The rules
     // check (checkRules, waitTime, minimumHeight_m) is not ported yet.

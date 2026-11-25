@@ -410,14 +410,20 @@ void Tyre::reset() {
     tyreBlanketsOn_ = true;
 }
 
-float Tyre::getCorrectedD(float d) const {
+float Tyre::getCorrectedD(float d) const { return getCorrectedD(d, nullptr); }
+
+float Tyre::getCorrectedD(float d, float* wearMult) const {
     // Tyre::getCorrectedD (0x140280190): the thermal factor
     // (TyreThermalModel::getCorrectedD, 0x1402adbc0: · thermalMultD when
     // active), the pressure term, then — when the compound has a wear curve —
-    // · wearCurve((float)virtualKM).
+    // · wearCurve((float)virtualKM), that value into *wearMult when given.
     float v = thermal_.getCorrectedD(d);
     v = v / (std::fabs(status_.pressureDynamic - idealPressure_) * pressureGainD_ + 1.0f);
-    if (wearCurve_.getCount() != 0) v = v * wearCurve_.getValue(static_cast<float>(status_.virtualKM));
+    if (wearCurve_.getCount() != 0) {
+        const float w = wearCurve_.getValue(static_cast<float>(status_.virtualKM));
+        v = v * w;
+        if (wearMult) *wearMult = w;
+    }
     return v;
 }
 
@@ -643,8 +649,9 @@ void Tyre::addTyreForcesV10(const core::vec3f& contact, const core::vec3f& n, co
         status_.slipAngleRAD = 0.0f;
         status_.slipRatio = 0.0f;
     }
-    // grip = getCorrectedD(1) · surface.gripMod · dynamicGripLevel.
-    const float pressureCorr = getCorrectedD(1.0f);
+    // grip = getCorrectedD(1, &status.wearMult) · surface.gripMod ·
+    // dynamicGripLevel (the out parameter at tyre.c's 0x14027ed60 call).
+    const float pressureCorr = getCorrectedD(1.0f, &status_.wearMult);
     // car->ksPhysics->track->dynamicGripLevel (0x14027f23a; 1.0 without a
     // car). Track::step (0x140278d20) sets it each step: with race.ini
     // [DYNAMIC_TRACK] it is laps · gripPerLap + baseGrip clamped to

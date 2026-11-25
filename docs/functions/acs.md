@@ -1030,6 +1030,132 @@ copies **0x2ac bytes into the 0x250-byte mapping** — it does not fault only
 because the view is backed by a whole 4 KiB page. A reader has to map the
 section with size 0 (all of it) and may then read 0x2ac bytes.
 
+## `PhysicsAvatar` — the physics' game object and its snapshot (read 2026-11-25)
+
+Ported: `src/app/physics_avatar.{h,cpp}`, `physics_drive_thread.{h,cpp}`,
+`concurrent_queue.h`, `sim.h` (Sim's channel). Layout (acs.pdb, 0x498): the
+`GameObject`; `engine` +0x58; `evOnStepCompleted` +0x2d0; `evOnFlagEvent`
++0x2e8; `occupancy` +0x300; `cpuTimeMS` +0x304; `useMatrixSmoothing` +0x308;
+`physicsLateLoops` +0x30c; `windData` +0x310 (`WindData`: `speed`,
+`directionDEG`); `commandQueue` +0x318 (a `concurrent_queue<std::function>`);
+`driveThread` +0x340; `timeMult` +0x3f8; `isPaused` +0x3fc; `sim` +0x400;
+`temperatureInfo` +0x408 and `temperatureInfoPT` +0x410 (`TemperatureInfo`:
+ambient, road); `mutex` +0x418; `currentStates` +0x440; `wingStates` +0x458;
+`dynamicTrackStatus` +0x470 and `…PT` +0x478 (`enabled`, `currentGripLevel`);
+`penaltyRecords` +0x480.
+
+* **The two threads.** `PT` fields belong to the physics thread, the others
+  to the main thread; the only shared data are `currentStates`, `wingStates`
+  and `dynamicTrackStatusPT` under `mutex`, and the two queues.
+* **`executeOnPhysicsThread`** (0x140121f20): `_Internal_push` into
+  `commandQueue`. **`stepCommandQueue`** (0x1401223e0), the ctor's
+  `evOnPreStep` handler (lambda ac4834ed): `_Internal_pop_if_present` until it
+  fails, each function called — one pushed during the drain runs in it.
+* **`onPhysicsStepCompleted`** (0x1401221a0), the drive thread's
+  `evPhysicsStepCompleted` handler (lambda 0315ffb6), after every step:
+  `updateCrossThreadValues`; under the mutex
+  `PhysicsEngine::getPhysicsStates(currentStates, wingStates)` and
+  `dynamicTrackStatusPT = {track.dynamicTrack.enabled || isExternal,
+  track.dynamicGripLevel}`; then `DRSManager::wasRaceSwitchedOn(car 0)` → a
+  main-thread lambda (8769fcaf: system message "DRS available for overtake",
+  "RACE CONTROL"); then `evOnStepCompleted({physicsTime, &currentStates})`.
+* **`updateCrossThreadValues`** (0x1401228a0): engine ambient/road ≠
+  `temperatureInfoPT` → PT takes them and a main-thread lambda (ff490ca0,
+  0x140121b10) writes `temperatureInfo` (+0x408, +0x40c). Engine wind
+  direction or speed ≠ **`windData`** (the main thread's copy) → a main-thread
+  lambda (11151673, 0x140121a60) writes `windData.directionDEG` (+0x314) and
+  `windData.speed = Speed::Speed(speed)` (0x140239990: `MOVSS [RCX],XMM1` —
+  the value itself). Until the main thread has run one, every step posts
+  another.
+* **`update(dt)`** (0x140122480), once per frame, unless `isPaused`:
+  `physicsLateLoops`, `occupancy`, `cpuTimeMS` from the drive thread's atomics;
+  under the mutex copies of `currentStates`, `wingStates`, and
+  `dynamicTrackStatus = …PT`; with `useMatrixSmoothing` and `timeScale ≤ 1`
+  each state's matrices through `getTimeCorrectedMatrix` (0x140121fd0) —
+  `useMatrixSmoothing` is set true then false in the ctor and no other writer
+  was found (physengine_all.c), so that branch is never reached and is not
+  ported (its time source, a double at `GameObject`-relative +0x18, not
+  established); then, when the copy's count equals `sim->cars`' count,
+  `CarAvatar::setNewPhysicsState(state[i], dt)` and `car->wingsStatus =
+  wings[i]` for each car in order.
+* **`startPhysics`** (0x1401223a0): `STARTING PHYSICS ENGINE`, then
+  `driveThread.start()` unless `hasStarted`. **`pausePhysics(p)`**
+  (0x140122300): `isPaused = p`; false → `driveThread.start()` (which, started,
+  only clears its `isPaused`); true → `driveThread.isPaused = true`.
+  **`shutdown`** (0x140122360): `driveThread.stop()` if started,
+  `DirectInput::cleanup` if `useDirectInput`. **`render`** (0x140122320):
+  paused with DirectInput → `forceFF(0)`. `setAllowedTyresOut` (0x140122350):
+  `engine.allowedTyresOut`. `getTemperatureInfo`, `getDynamicTrackStatus`:
+  the main thread's copies.
+* **Lambda 5253f544** (`sim.evOnNewSession`) → `executeOnPhysicsThread(lambda
+  910a5785)`: `PhysicsAvatar:: SESSION INFO RECEIVED`; `SessionInfo{index,
+  startTimeMS = newSession.startTime, type, timeSecs = durationMinutes ·
+  60.0f (0x42700000), laps}` → `PhysicsEngine::setSessionInfo`;
+  `evOnNewSessionPhysics`; core vtable +0x98 with 250. Ours applies the first
+  session in `PhysicsSession::create` (not as a handler) — moving it is the
+  RaceManager batch's.
+* **Lambda f40c66b6** (`engine.evOnFlagEvent`) → main-thread lambda 183286ed
+  → `evOnFlagEvent`: the flags are not ported.
+
+### `Sim::executeOnMainThread` (0x140199240) and its drain
+
+`_Internal_push` into `Sim::chFunctions` (+0x288, a `BufferedChannel`).
+`Sim::update` (0x14019ef90) pops until empty after counting the connected
+cars and before `CarNodeSorter::sort`.
+
+### `PhysicsEngine::getPhysicsStates` (0x140263ac0)
+
+Both vectors resized to cars + `additionalPhysicsProviders` when their size
+differs (so the elements **persist** between steps); per car
+`Car::getPhysicsState(&states[i])`, `Car::getWingState(&wings[i])`; then the
+providers' vtable +8 / +0x10.
+
+### `CarAvatar::setNewPhysicsState(state, dt)` (0x1400da420)
+
+`guid ≠ 0` (not the player): k = `dt · 10.0f` (0x41200000) clamped to
+[0, 1]; `steer`, `gas`, `brake` = `(new − old) · k + old`. Then the whole
+0xb70 bytes copied into `physicsState` (+0x268). `CarPhysicsState`'s ctor
+(0x1400bee60) zeroes everything but: each `tyreSurfaceDef` (vibrationLength
+1.5, gripMod 1, isValidTrack true), `engineLifeLeft` 1000, `setupState`
+Legal, `gearRpmWindow` 1, `tyreThermalStates[i].mult` 1, `tyreInflation[i]`
+1, `wearMult[i]` 1, `fuelLaps` −1.
+
+### `PhysicsDriveThread`'s constructor (0x140122a60), `start`, `stop`
+
+Fields: `timeScale` 1, `useDirectInput` true, `useTimerProcess` true,
+`setAffinityMask` false, `startTime = ksGetTime()`, the rest 0. Then
+`system/cfg/assetto_corsa.ini`: with `[THREADING]`, `Initialising threading
+with: %d cores` (ksGetNumberOfProcessors), the reader in verbose mode
+(`[THREADING] KEY: value` per key read), `SET_THREAD_AFFINITY_MASK` ≠ 0 and
+more than 4 processors → `setAffinityMask`; `USE_TIMER_PROCESS` −1 → cores
+< 3, else ≠ 0; `TimerProcess: ON` / `OFF`. `setAffinityMask` →
+`ksSetCurrentThreadAffinityMask(2)` on the main thread. Documents'
+`cfg/controls.ini [HEADER] INPUT_METHOD` = `EXTERNAL` → `useDirectInput`
+false. The bottle's log (8 cores, the shipped ini): the four lines, `TimerProcess:
+OFF` — the std::thread path. **`start`** (0x140123480): once — a std::thread
+on `run`, or `new TimerProcess(3 ms, step)`; then `hasStarted`; later calls
+clear `isPaused`. **`stop`** (0x140123820): `shuttingDown`; join, or delete
+the TimerProcess and `ksSleep(500)`. **`pause`** (0x140123140): `isPaused`.
+The dtor: `shuttingDown`, `std::terminate` if the thread is still joinable.
+`run`'s first-pass IPhysicsCore vtable +8 is **`PhysicsCore::initMultithreading`**
+(0x1402ccc60, slot read from the vtable at 0x140500608):
+`dAllocateODEDataForThread(~0)` — without it ODE's trimesh colliders crash on
+the physics thread (measured: ours segfaulted in
+`COdeTls::GetTrimeshCollidersCache` before it was called). `run`'s paused
+branch calls **`PhysicsEngine::stepPaused`** (0x140265320): car 0's controls
+provider, when present, `setVibrations({0})` (vtable +0x48) and `sendFF(0, 0,
+0)` (+0x18).
+
+Not ported: DirectInput / `DICommandManager`, the affinity masks, TimerProcess
+and `PhysicsDriveThread::step` (0x140123560), `isTestMode`'s ×20.
+
+A known divergence of ours: `run`'s first pass seeds the physics thread's C
+runtime generator (`srand(ksGetSystemTime())`), and the original's queued
+`generateWind` draws after it; ours (`PhysicsSession::create`) draws the wind
+before the thread exists, from the generator's default seed. Through
+`srandPhysicsThread` the seed now reaches nothing — the queued initOffline
+lambdas are the RaceManager batch's.
+
 ## `PhysicsDriveThread` — the physics loop
 
 Layout (`tools/pdb_type.py "Game Files/acs.pdb" PhysicsDriveThread`, size 0xb8):

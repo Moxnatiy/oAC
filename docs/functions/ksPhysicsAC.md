@@ -2457,6 +2457,94 @@ step for step** (index, normalizedPos and offset bits, isOutsideLimits;
 06-driven-case.md, "The spline locator". SplineLocatorData (sides,
 sideVelocity, sidesFromIL) is not compared yet.
 
+## The physics state (read 2026-11-25)
+
+`CarPhysicsState` (acs.pdb 0xb70; `physics/car_physics_state.h`, every field
+in order) is what the main thread sees of a car. **`Car::getPhysicsState`**
+(0x140270d70) fills the caller's persistent element (PhysicsAvatar's
+`currentStates`), in this order:
+
+1. `statusBytes` = lightsOn | DRS isAvailable << 1 | isActive << 2 (when DRS
+   is present); `p2pStatus` 0, or with p2p enabled 3 active / 1 no
+   activations or `timeAccum ≤ coolDownS` / 2; `p2pActivations`;
+   `lockControlsTime = (float)(lockControlsTime − physicsTime)`;
+   `physicsGUID`; `water = water.t`; `fuel`; `fuelLaps`
+   (`FuelLapEvaluator::getFuelLaps`); `airDensity`; `timeStamp =
+   physicsTime`; `groundPlane = plane4f(tyres[0..2].unmodifiedContactPoint)`;
+   KERS or ERS charge, input, `currentJ · 0.001f` (0x3a83126f), ERS
+   isCharging; `turboBoostLevel`; `turboBov`; `engineLifeLeft`;
+   `drivetrainSpeed = |getDrivetrainSpeed()|` (ANDPS); `turboBoost`;
+   `engineRPM = getEngineRPM()` when ≥ 0, else 0; `lastFF_Pure = lastFF`;
+   `lastFF_Final = provider's getFFGlobalGain() (+0x28) · userFFGain ·
+   lastFF`; `normalizedSplinePosition`; the drift mode's points, instant
+   drift, valid (not invalid and drifting), combo, extreme; the performance
+   meter's split; `isGearGrinding`; `getRpmWindowStatus`; `damageZoneLevel[5]`.
+2. Per tyre: `getTyreThermalState`; `wear` = −1 when `modelData.maxWearKM`
+   is 0, else `min(virtualKM / maxWearKM, 1.0)` (double) **and only then**
+   `wearMult = status.wearMult`; `tyreFlatSpot`; `susDamage` (ISuspension
+   +0x88); `tyreInflation`; `tyreGrain`, `tyreBlister`; `tyreMatrix` =
+   `getFinalTyreRotation` with the hub matrix's translation;
+   `suspensionMatrix` = hub world matrix (+8); `wheelAngularSpeed` =
+   angularVelocity unless `isLocked` or `sleepingFrames > framesToSleep`
+   (then 0); `tyreSlip` = slipFactor, `ndSlip`, `load`, `Dy`; `camberRAD`
+   (sign flipped on odd tyres, XORPS); `slipRatio`, `Mz`; `tyreSurfaceDef` =
+   a copy of `*surfaceDef` **only when it is not null** (else the previous
+   copy stays); `tyreDirtyLevel`; `slipAngle = slipAngleRAD · 57.29578f`
+   (0x42652ee1); contact point and normal; `tyreRadius`; `tyreLoadedRadius =
+   radius − depth`; `suspensionTravel` (ISuspension +0x48 → status.travel);
+   `tyreVirtualKM`; `discTemps = brakeSystem.discs[i].t`.
+3. `worldMatrix` (body +0x48). **The ride height** reads `s.speed` —
+   **the previous step's**, step 5 writes it: `speed ≥ 2.0f` (COMISS/JNC)
+   or `setupManager.minimumHeight_m ≤ 0` → `computeRideHeight(0/1,
+   groundPlane)`; else `RaceEngineer::evalFront/RearRideHeight` (not
+   ported: the values stay).
+4. `accG`; `steer = controls.steer · steerLock`; gas, brake, clutch;
+   `gear = currentGear`; `speed`; velocity (+0x78), local velocity (+0xb8),
+   angular velocity (+0xa8), local angular velocity (+0xb0:
+   `getLocalAngularVelocity` 0x1402ce430 = worldToLocalNormal(angular));
+   `cgHeight` = body y − Σ contactPoint.y · 0.25f; `isEngineLimiterOn`
+   (`Engine::isLimiterOn` 0x140285e90: `0 < limiterOn`); lap time, last,
+   best, count from the transponder; `aero = {dynamicCD, dynamicCL,
+   dynamicCL}`; `bodyWorkVolume = Σ |((bv.y − sv.y)·M22 + (bv.x − sv.x)·M21)
+   + (bv.z − sv.z)·M23|` over the suspensions (sv: ISuspension +0xa0,
+   `Suspension::getVelocity` 0x1402c1d70 = the hub's velocity; bv the body's;
+   M row 2 of the body matrix; grouping from 0x1402719b7); `limiterRPM`
+   (Engine +8, `getLimiterRPM`); `isRetired`; `setupState`.
+5. `actionsState` 0, then — only when `!isControlsLocked && lockControlsTime
+   < physicsTime` — the provider's `getAction` (+0x10) for 0, 1, 4, 10, 5,
+   6, 9 into bits 0, 1, 4, 10, 5, 6, 9, and the controls' flags: gearUp 7,
+   gearDn 8, tcUp 11, tcDn 12, absUp 13, absDn 14, turboUp 15, turboDn 16,
+   brakeBalanceUp 17, Dn 18, drs 19, kers 20, engineBrakeUp 21, Dn 22,
+   MGUHMode 27, MGUKDeliveryUp 23, Dn 24, MGUKRecoveryUp 25, Dn 26.
+6. `physicsGUID == 0`: `RaceEngineer::getAntiSquat`, `getCasterRAD(front
+   and rear suspension) · 57.29578f` (not ported).
+
+**`Car::getTyreThermalState(i)`** (0x1402727b0): `temps[k][j] =
+getPatchAt(stripe, j).T` with stripe `2 − k` on even tyres, `k` on odd;
+`coreTemp`; `thermalInput = (roadTemperature + status.thermalInput) ·
+0.0769230798f` (0x3d9d89d9); dynamic and static pressure;
+`cpTemperature = getCurrentCPTemp(camberRAD)`; `lastSetIMO =
+status.lastTempIMO`; `lastGrain`, `lastBlister`; `mult = thermalMultD`;
+`isHot = blisterThreshold ≤ practicalTemp`.
+
+**`Car::computeRideHeight(i, plane)`** (0x14026fc90, from the disassembly):
+the pickup point p = `ridePickupPoint[i]` (+0x3df4) through the body
+matrix — `wx = ((p.y·M21 + p.x·M11) + p.z·M31) + M41`, `wy = ((p.x·M12 +
+p.y·M22) + p.z·M32) + M42`, `wz` like wy with column 3; `den = (n.x·0 +
+n.y·−1) + n.z·0` (−1.0f at 0x1404abb9c); 0 or NaN (UCOMISS/JZ) → t = 0, else
+`t = −((((n.x·wx + n.y·wy) + n.z·wz) + d) / den) · −1 + wy`; return `wy − t`.
+`ridePickupPoint`: 0 from Car::Car, then after `initHeaveSprings` its z =
+suspensions[0] / [2]'s `getBasePosition().z` (ISuspension +0x50).
+
+**`SetupManager::init`**'s end (0x140289290): car.ini `hasSection("RULES")`
+→ `checkRules = true`, `getFloat("RULES", "MIN_HEIGHT")`, and when that is
+> 0 a second read stored in `minimumHeight_m` (−1 from Car::Car).
+
+**`Car::getWingState`** (0x140272a20) → `AeroMap::getWingStatus`
+(0x1402b5bc0): each wing's status, `angle = getCurrentModifiedAngle()`
+(0x1402b2b80: the override's angle when active, else `angleMult · angle`),
+`isVertical = data.isVertical`.
+
 ## The controls (read 2026-11-23)
 
 Decompilation and disassembly: `ghidra_projects/decomp/controls.c`,

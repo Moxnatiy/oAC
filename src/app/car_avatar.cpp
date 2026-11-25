@@ -13,8 +13,29 @@ void CarAvatar::readVideoIni(const config::Ini* vi) {
     hideSteer = vi->getInt("ASSETTOCORSA", "HIDE_STEER").value_or(0) != 0;
 }
 
+void CarAvatar::initPhysicsInfo(physics::Car& car) {
+    physicsInfo.steerLock = car.steerLock();
+    physicsInfo.maxGear = static_cast<int>(car.drivetrain().gears.size()) - 2;
+    physicsInfo.minHeightM = car.setupManager().minimumHeight_m;
+    physicsInfo.powerClassIndex = car.powerClassIndex();
+}
+
+void CarAvatar::setNewPhysicsState(physics::CarPhysicsState s, float dt) {
+    if (guid != 0) {
+        // dt · 10.0f (0x41200000), clamped to [0, 1] (the original
+        // evaluates the clamp once per channel; the value is the same).
+        const float k8 = dt * 10.0f;
+        float k = 1.0f;
+        if (k8 <= 1.0f) k = k8 < 0.0f ? 0.0f : k8;
+        s.steer = (s.steer - physicsState.steer) * k + physicsState.steer;
+        s.gas = (s.gas - physicsState.gas) * k + physicsState.gas;
+        s.brake = (s.brake - physicsState.brake) * k + physicsState.brake;
+    }
+    physicsState = std::move(s);
+}
+
 void CarAvatar::initGraphicSteerLock(const config::Ini* gp) {
-    graphicSteerLockDegrees = physics ? physics->steerLock() : 0.0f;
+    graphicSteerLockDegrees = physics ? physicsInfo.steerLock : 0.0f;
     if (!gp) return;
     const float maxDeg = gp->getFloat("STEER_ANIMATION", "MAX_DEGREES").value_or(0.0f);
     if (maxDeg != 0.0f && maxDeg < graphicSteerLockDegrees) graphicSteerLockDegrees = maxDeg;
@@ -24,7 +45,7 @@ float CarAvatar::getGraphicSteerDeg() const {
     // physicsState.steer = controls.steer · steerLock (Car::getPhysicsState);
     // without a physics car the original returns physicsState.steer.
     if (!physics) return 0.0f;
-    return (physics->physicsStateSteer() / physics->steerLock()) * graphicSteerLockDegrees;
+    return (physicsState.steer / physicsInfo.steerLock) * graphicSteerLockDegrees;
 }
 
 void CarAvatar::update(const CarAvatarFrame& f) {
@@ -72,12 +93,12 @@ void CarAvatar::update(const CarAvatarFrame& f) {
     DriverCarState ds;
     ds.graphicSteerDeg = graphicSteerDeg;
     ds.world = f.worldMatrix;
-    ds.accG = physics->accG();
-    ds.gear = physics->drivetrain().currentGear;                            // Car::getPhysicsState
-    ds.maxGear = static_cast<int>(physics->drivetrain().gears.size()) - 2; // CarAvatar::initPhysics (physicsInfo.maxGear)
-    ds.engineRPM = physics->drivetrain().getEngineRPM();
-    ds.gas = physics->controls.gas;
-    ds.speed = physics->getSpeed();
+    ds.accG = physicsState.accG;
+    ds.gear = physicsState.gear;
+    ds.maxGear = physicsInfo.maxGear;
+    ds.engineRPM = physicsState.engineRPM;
+    ds.gas = physicsState.gas;
+    ds.speed = physicsState.speed;
     for (DriverModel* d : {driverModel_HR, driverModel_LR})
         if (d) d->update(f.dt, ds, f.sceneCamera, f.onBoard);
 }

@@ -27,6 +27,7 @@
 #include "physics/brakes.h"
 #include "physics/car_body.h"
 #include "physics/car_controls.h"
+#include "physics/car_physics_state.h"
 #include "physics/drivetrain.h"
 #include "physics/engine.h"
 #include "physics/lap_invalidator.h"
@@ -41,6 +42,7 @@
 #include "physics/traction_control.h"
 #include "physics/tyre.h"
 
+#include <atomic>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -170,9 +172,25 @@ public:
     // evOnControlsProviderChanged (no handler ported).
     void setControllerProvider(ICarControlsProvider* provider) { controlsProvider_ = provider; }
     ICarControlsProvider* controlsProvider() const { return controlsProvider_; }
+    ICarControlsProvider* getControlsProvider() override { return controlsProvider_; }
     // Car::blackFlagged (+0x3d20): false from Car::Car; the penalty
     // manager sets it — not ported.
     bool blackFlagged() const { return blackFlagged_; }
+    // Car::getPhysicsState (0x140270d70): the snapshot the main thread
+    // reads (car_physics_state.h; docs/functions/ksPhysicsAC.md "The
+    // physics state").
+    void getPhysicsState(CarPhysicsState& s) override;
+    // Car::getWingState (0x140272a20): AeroMap::getWingStatus (0x1402b5bc0)
+    // — each wing's status with angle = Wing::getCurrentModifiedAngle
+    // (0x1402b2b80: overrideStatus.overrideAngle when active, else
+    // status.angleMult · status.angle) and isVertical = data.isVertical.
+    void getWingState(std::vector<WingState>& out) override;
+    // Car::getTyreThermalState (0x1402727b0).
+    void getTyreThermalState(int i, TyreThermalState& s) const;
+    // Car::isRetired (+0xf0): false from Car::Car; RaceManager::
+    // finalizeCurrentSession sets it from the main thread (raceEngineer->
+    // car->isRetired) — atomic here, as both threads touch it.
+    std::atomic<bool> isRetired{false};
     // Car::steerLock: car.ini [CONTROLS] STEER_LOCK (Car::initData).
     // CarAvatar::initPhysics (0x1400d7660) copies it into physicsInfo.steerLock.
     float steerLock() const { return steerLock_; }
@@ -286,6 +304,12 @@ private:
     CarBounds bounds_;
     int framesToSleep_ = 50; // 0x32 (Car::Car, Car::forcePosition)
     int sleepingFrames_ = 0;
+    // Car::ridePickupPoint (+0x3df4, vec3f[2]): 0 from Car::Car; after
+    // initHeaveSprings, z = suspensions[0] / [2]'s getBasePosition().z
+    // (ISuspension +0x50). Car::computeRideHeight reads it.
+    core::vec3f ridePickupPoint_[2]{};
+    // Car::computeRideHeight (0x14026fc90).
+    float computeRideHeight(int i, const Plane& plane) const;
 };
 
 } // namespace oac::physics

@@ -50,6 +50,7 @@
 #include "telemetry/recorded_driver.h"
 #include "telemetry/shm_log.h"
 #include "physics_session.h"
+#include "sim.h"
 #include "camera_car_manager.h"
 #include "virtual_keys.h"
 #include "key_script.h"
@@ -624,12 +625,17 @@ int main(int argc, char** argv) {
     }
     std::optional<app::SunAnimator> sunAnimator;
     app::WeatherManager weatherManager; // Sim::Sim's WEATHER_MANAGER game object
+    app::Sim sim;                // sim.obj (sim.h: its main-thread channel so far)
+    app::AsyncKeyState asyncKeys; // GetAsyncKeyState for the physics thread
     std::unique_ptr<app::PhysicsSession> physicsSession;
     std::optional<app::PhysicsRaceCars> raceCars; // what RaceManager reads of car 0
     std::optional<telemetry::ShmLog> driveLog;     // --drive
     std::optional<telemetry::RecordedControls> driveInputs;
     std::optional<telemetry::RecordedDriver> driveDriver;
     double driveStart = 0.0;
+    // Sim::physicsAvatar: declared after everything its thread touches, so
+    // it is destroyed (the thread joined) first.
+    std::unique_ptr<app::PhysicsAvatar> physicsAvatar;
     std::optional<app::CameraModeStart> startCamera;
     std::optional<app::StartCameraOut> startCameraOut;
     // ACCameraManager's mode and its eCar object (CameraCarManager) over
@@ -737,24 +743,40 @@ int main(int argc, char** argv) {
             // The keyboard provider's GetAsyncKeyState: SDL's key state
             // (app/virtual_keys.h). --drive feeds the capture's inputs
             // instead: no provider.
+            // The provider runs on the physics thread: it reads asyncKeys,
+            // which the main loop fills each frame from the key script or SDL.
             physics::KeyboardCarControl::KeyDown keyDown;
-            if (keyScript) {
-                keyDown = [&keyScript](int vk) { return keyScript->isDown(vk); };
-            } else if (opt.driveCapture.empty() && opt.screenshot.empty()) {
-                gfx::Device* dev = device.get();
-                keyDown = [dev](int vk) {
-                    const SDL_Scancode sc = app::scancodeFromVirtualKey(vk);
-                    return sc != SDL_SCANCODE_UNKNOWN && dev->isKeyDown(sc);
-                };
-            }
+            if (keyScript || (opt.driveCapture.empty() && opt.screenshot.empty()))
+                keyDown = [&asyncKeys](int vk) { return asyncKeys.isDown(vk); };
             physicsSession = app::PhysicsSession::create(opt.root, track, car, *raceIniData, documents / "cfg", mainRng,
                                                          [&] { request.skin = app::chooseSkin(opt.root, car, skin, skinCounters, mainRng); },
                                                          std::move(keyDown));
             if (!physicsSession) return false;
+            // Sim::Sim's PhysicsAvatar (built before the RaceManager in the
+            // original — here after the physics it wraps, so its log lines
+            // come later).
+            physicsAvatar = std::make_unique<app::PhysicsAvatar>(
+                *physicsSession, opt.root, documents / "cfg", [] { return nowMS(); },
+                [&sim](std::function<void()> f) { sim.executeOnMainThread(std::move(f)); });
+            physicsSession->setAvatar(physicsAvatar.get());
+            // --controls-log: every 100th step, on the physics thread.
+            if (opt.controlsLog) {
+                app::PhysicsSession* ps = physicsSession.get();
+                physicsAvatar->evOnStepCompleted.push_back([ps](const app::OnPhysicsStepCompleted&) {
+                    if (ps->stepCounter() % 100 != 0) return;
+                    const physics::Car& c = ps->car();
+                    std::printf("CONTROLS step %u: gas %.3f brake %.3f steer %.3f clutch %.3f gear %d locked %d speed %.2f km/h\n",
+                                ps->stepCounter(), c.controls.gas, c.controls.brake, c.controls.steer, c.controls.clutch,
+                                ps->car().drivetrain().currentGear - 1, c.isControlsLocked() ? 1 : 0, c.getSpeed() * 3.6f);
+                });
+            }
         }
         session = app::loadSessionView(request);
         if (!session) return false;
-        if (!session->carNode) physicsSession.reset();
+        if (!session->carNode) {
+            physicsAvatar.reset();
+            physicsSession.reset();
+        }
         // CarAvatar's ctor: car.ini [GRAPHICS] USE_ANIMATED_SUSPENSIONS
         // (getInt) 0 → "USING PHYSICS DRIVEN SUSPENSIONS" and a
         // SuspensionAvatar; else SuspensionAnimator (not ported). Then
@@ -777,7 +799,7 @@ int main(int argc, char** argv) {
             // CarAvatar's CarFakeShadow on the Sim's CAR_SHADOWS node.
             const auto ambientIni = physicsSession->carDataIni("ambient_shadows.ini");
             fakeShadow.emplace(opt.root, car, *screen.graphics(), *session->carFakeShadowsNode, *session->carRootNode,
-                               *session->carNode, physicsSession->car(), ambientIni ? &*ambientIni : nullptr);
+                               *session->carNode, carAvatar.physicsState, ambientIni ? &*ambientIni : nullptr);
         }
         // ACCameraManager::setMode(eStart) (DISABLE_SHOW_MODE 0): the start
         // camera around car 0.
@@ -808,6 +830,7 @@ int main(int argc, char** argv) {
             // Car 0's CarAvatar: its physics, nodes and drivers; initPhysics'
             // graphicSteerLockDegrees; initCommonPostPhysics' video.ini keys.
             carAvatar.physics = &physicsSession->car();
+            carAvatar.initPhysicsInfo(physicsSession->car());
             carAvatar.bodyTransform = session->carNode;
             carAvatar.steerTransformHR = session->steerTransform;
             carAvatar.orgSteerMatrix = session->orgSteerMatrix;
@@ -903,9 +926,15 @@ int main(int argc, char** argv) {
             // race start's lambdas) and the cars: initOffline's timing
             // services and loadSessions' per-car lists. The car's guiName
             // (ui_car.json) is not read: the car's folder name.
-            raceManager->setPhysicsPenaltyMode = [&](int m) { physicsSession->engine().penaltyMode = m; };
-            raceManager->setPhysicsSessionStartTime = [&](double t) { physicsSession->engine().setCurrentSessionStartTime(t); };
-            raceCars.emplace(*physicsSession, car);
+            // Both reach the engine on the physics thread (PhysicsAvatar's
+            // queued lambdas: the session info, lambda 910a5785).
+            raceManager->setPhysicsPenaltyMode = [&](int m) {
+                physicsSession->executeOnPhysicsThread([&, m] { physicsSession->engine().penaltyMode = m; });
+            };
+            raceManager->setPhysicsSessionStartTime = [&](double t) {
+                physicsSession->executeOnPhysicsThread([&, t] { physicsSession->engine().setCurrentSessionStartTime(t); });
+            };
+            raceCars.emplace(*physicsSession, carAvatar, car);
             raceManager->attachCars(&*raceCars,
                                     static_cast<int>(physicsSession->engine().trackTiming.sectorsNormalizedPositions.size()),
                                     nowMS());
@@ -929,7 +958,8 @@ int main(int argc, char** argv) {
                 driveStart = opt.driveStartTimeMS - opt.drivePhysicsTime + 3.0 * static_cast<double>(opt.driveStartStep);
             std::printf("--drive: %s, respawn at step %u, inputs from packet %ld\n", opt.driveCapture.c_str(), pre + 1,
                         opt.driveRespawnPacket);
-            physicsSession->beforeStep = [&, pre](std::uint32_t step, double physicsTime) {
+            // On the physics thread, before each step.
+            physicsAvatar->driveThread.beforeStep = [&, pre](std::uint32_t step, double physicsTime) {
                 if (step == 1 && opt.driveRaceStart) {
                     // The clock's origin is known once the first step runs.
                     physicsSession->engine().setCurrentSessionStartTime(driveStart + (physicsTime - 3.0));
@@ -999,6 +1029,9 @@ int main(int argc, char** argv) {
         escMenu = new app::EscMenu(&gui, menuIn);
         gui.addControl(escMenu);
         escMenu->setVisible(!bench && disableShowMode == 0.0f);
+        // Sim::Sim's end (the call at 0x140195213): PhysicsAvatar::
+        // startPhysics — the physics thread runs from here.
+        if (physicsAvatar) physicsAvatar->startPhysics();
         // Sim::onPostLoad (0x14019e020): unless the game is closing,
         // initStaticCubemap — its model is loaded here (log.txt's LOADING
         // MODEL before TIME TO INIT); its six faces are drawn at the first
@@ -1044,18 +1077,14 @@ int main(int argc, char** argv) {
         // +0x150) — the in-race PauseMenu, not the ESCMenu shown after
         // loading; PauseMenu is not ported (hidden), so never paused here.
         if (sunAnimator) sunAnimator->update(*screen.graphics(), dt, false, skyBox.get());
-        // The physics thread's passes (stepped here), and CarAvatar's body
-        // node at the car's body matrix.
-        if (physicsSession) {
-            const std::uint32_t stepsBefore = physicsSession->stepCounter();
-            physicsSession->update(nowMS());
-            if (opt.controlsLog && physicsSession->stepCounter() / 100 != stepsBefore / 100) {
-                const physics::Car& c = physicsSession->car();
-                std::printf("CONTROLS step %u: gas %.3f brake %.3f steer %.3f clutch %.3f gear %d locked %d speed %.2f km/h\n",
-                            physicsSession->stepCounter(), c.controls.gas, c.controls.brake, c.controls.steer, c.controls.clutch,
-                            physicsSession->car().drivetrain().currentGear - 1, c.isControlsLocked() ? 1 : 0, c.getSpeed() * 3.6f);
-            }
-            session->carNode->matrix = physicsSession->bodyMatrix();
+        // Sim::update: the functions the physics thread queued for this one.
+        sim.runMainThreadFunctions();
+        // PhysicsAvatar::update: car 0's physicsState from the last step
+        // (the physics runs on its own thread), and CarAvatar's body node at
+        // the car's body matrix.
+        if (physicsSession && physicsAvatar) {
+            physicsAvatar->update(dt, {&carAvatar});
+            session->carNode->matrix = physicsSession->bodyMatrix(carAvatar.physicsState.worldMatrix);
             // CarAvatar::update (car_avatar.h). ACCameraManager::
             // isCameraOnBoard (0x1400336f0): the focused car in eCockpit, or
             // eDrivable's eDash.
@@ -1065,23 +1094,34 @@ int main(int argc, char** argv) {
             cf.dash = cameraMode == app::CameraMode::Drivable && drivableCamera &&
                       drivableCamera->currentMode == app::DrivableCamera::Dash;
             cf.onBoard = cameraMode == app::CameraMode::Cockpit || cf.dash;
-            cf.worldMatrix = physicsSession->worldMatrix();
+            cf.worldMatrix = carAvatar.physicsState.worldMatrix;
             cf.sceneCamera = sceneCameraMatrix;
             carAvatar.update(cf);
             // SuspensionAvatar::update (a game object of the CarAvatar).
-            if (suspensionAvatar) suspensionAvatar->update(physicsSession->car());        }
+            if (suspensionAvatar) suspensionAvatar->update(carAvatar.physicsState);
+        }
         // --key-script: the events due by now (from TIME TO INIT); a click
         // goes to the GUI as a press and release at that client point.
         if (keyScript && initDoneMs > 0.0) {
             for (const auto& e : keyScript->advance(nowMS() - initDoneMs)) {
                 std::printf("KEYSCRIPT %.0f ms: %s 0x%x (step %u)\n", e.ms,
                             e.kind == app::KeyScriptEvent::Kind::Down ? "down" : e.kind == app::KeyScriptEvent::Kind::Up ? "up" : "click",
-                            static_cast<unsigned>(e.vk), physicsSession ? physicsSession->stepCounter() : 0u);
+                            static_cast<unsigned>(e.vk), physicsAvatar ? physicsAvatar->stateStepCounter : 0u);
                 if (e.kind != app::KeyScriptEvent::Kind::Click) continue;
                 const float fx = static_cast<float>(e.x), fy = static_cast<float>(e.y);
                 if (const auto d = app::toKglMouse({app::WindowMouseKind::Down, fx, fy, 1}, 1.0f, 1.0f, true)) gui.onMouseDown(*d);
                 if (const auto u = app::toKglMouse({app::WindowMouseKind::Up, fx, fy, 1}, 1.0f, 1.0f, true)) gui.onMouseUp(*u);
             }
+        }
+        // The keys the physics thread's GetAsyncKeyState sees until the next
+        // frame: the key script's, else SDL's (not with --drive / a shot).
+        if (keyScript) {
+            asyncKeys.update([&](int vk) { return keyScript->isDown(vk); });
+        } else if (opt.driveCapture.empty() && opt.screenshot.empty()) {
+            asyncKeys.update([&](int vk) {
+                const SDL_Scancode sc = app::scancodeFromVirtualKey(vk);
+                return sc != SDL_SCANCODE_UNKNOWN && device->isKeyDown(sc);
+            });
         }
         // ESCMenu::render (0x1400fe420) step 1, each frame it is shown: car
         // 0's setControlsLock(true).
@@ -1129,23 +1169,19 @@ int main(int argc, char** argv) {
         }
         // The glances: the controls provider's getAction
         // (physicsState.actionsState's bits 0, 1, 9).
-        bool lookingLeft = false, lookingRight = false, lookingBack = false;
-        if (physicsSession)
-            if (physics::KeyboardCarControl* k = physicsSession->keyboard()) {
-                lookingLeft = k->getAction(physics::DriverActions::LookingLeft);
-                lookingRight = k->getAction(physics::DriverActions::LookingRight);
-                lookingBack = k->getAction(physics::DriverActions::LookingBack);
-            }
+        const physics::CarPhysicsState& ps = carAvatar.physicsState;
+        const bool lookingLeft = (ps.actionsState & (1 << 0)) != 0;
+        const bool lookingRight = (ps.actionsState & (1 << 1)) != 0;
+        const bool lookingBack = (ps.actionsState & (1 << 9)) != 0;
         // eDrivable: CameraDrivableManager::update on car 0.
         if (cameraMode == app::CameraMode::Drivable && physicsSession && drivableCamera && onBoardCamera) {
             app::DrivableCar dc;
-            physics::Car& c = physicsSession->car();
-            dc.world = physicsSession->worldMatrix();
+            dc.world = ps.worldMatrix;
             dc.bodyMatrix = session->carNode->matrix;
-            dc.rearSuspension[0] = c.physicsStateSuspensionMatrix(2);
-            dc.rearSuspension[1] = c.physicsStateSuspensionMatrix(3);
-            dc.accG = c.accG();
-            dc.speed = c.getSpeed();
+            dc.rearSuspension[0] = ps.suspensionMatrix[2];
+            dc.rearSuspension[1] = ps.suspensionMatrix[3];
+            dc.accG = ps.accG;
+            dc.speed = ps.speed;
             dc.lookingLeft = lookingLeft;
             dc.lookingRight = lookingRight;
             dc.lookingBack = lookingBack;
@@ -1157,8 +1193,8 @@ int main(int argc, char** argv) {
             app::OnBoardCar oc;
             oc.bodyMatrix = session->carNode->matrix;
             oc.driverEyesPosition = physicsSession->driverEyesPosition();
-            oc.accG = physicsSession->car().accG();
-            oc.speed = physicsSession->car().getSpeed();
+            oc.accG = ps.accG;
+            oc.speed = ps.speed;
             oc.lookingLeft = lookingLeft;
             oc.lookingRight = lookingRight;
             oc.lookingBack = lookingBack;
@@ -1169,8 +1205,8 @@ int main(int argc, char** argv) {
         // eStart: the start camera.
         if (cameraMode == app::CameraMode::Start && startCamera && physicsSession) {
             app::StartCameraCar sc;
-            for (int i = 0; i < 4; ++i) sc.contact[i] = physicsSession->car().tyre(i).contactPoint();
-            sc.worldMatrix = physicsSession->worldMatrix();
+            for (int i = 0; i < 4; ++i) sc.contact[i] = ps.tyreContactPoint[i];
+            sc.worldMatrix = ps.worldMatrix;
             sc.driverEyesPosition = physicsSession->driverEyesPosition();
             sc.pitPosition = physicsSession->pitPosition();
             startCameraOut = startCamera->updateCar(dt, sc, mainRng);
@@ -1183,20 +1219,18 @@ int main(int argc, char** argv) {
             carAnimations->setDoorOpen(startCamera.has_value() && cameraMode == app::CameraMode::Start);
             // physicsState / physicsInfo: car 0's state this frame
             // (CarAvatar::setNewPhysicsState once per frame).
-            physics::Car& c = physicsSession->car();
-            carAnimations->update(dt, c.physicsStateSteer(), c.steerLock());
+            carAnimations->update(dt, ps.steer, carAvatar.physicsInfo.steerLock);
         }
         // CarBrakeLights::update (a game object after CarAnimations).
         if (brakeLights && physicsSession) {
-            physics::Car& c = physicsSession->car();
             app::CarLightsInput in;
-            in.brake = c.controls.brake;
-            in.lightsOn = c.lightsOn;
-            // actionsState bit 10: 0 while the controls are locked; the
-            // controls provider is not ported. kersIsCharging: ERS not
-            // ported.
-            for (int i = 0; i < 4; ++i)
-                if (const physics::SurfaceDef* s = c.tyre(i).surfaceDef()) tyrePitlane[i] = s->isPitlane;
+            in.brake = ps.brake;
+            in.lightsOn = (ps.statusBytes & 1u) != 0;
+            in.flashAction = (ps.actionsState & (1 << 10)) != 0;
+            in.kersIsCharging = ps.kersIsCharging;
+            // CarAvatar::updateInPitlaneState: each tyre's copied
+            // tyreSurfaceDef (kept from the last step that had a surface).
+            for (int i = 0; i < 4; ++i) tyrePitlane[i] = ps.tyreSurfaceDef[i].isPitlane;
             in.inPitlane = tyrePitlane[0] || tyrePitlane[1] || tyrePitlane[2] || tyrePitlane[3];
             brakeLights->update(dt, in);
         }
@@ -1250,11 +1284,10 @@ int main(int argc, char** argv) {
             // The page's lap fields after them (an instrument line).
             if (raceManager->rts && (!laps.empty() || !splits.empty())) {
                 const auto f = app::pageLapFields(*raceManager->rts, 0);
-                const auto& t = physicsSession->car().transponder();
                 std::printf("RACE step %u: %zu lap(s), %zu split(s) — completedLaps %d currentSectorIndex %d lastSectorTime %u "
                             "iLastTime %u iBestTime %u position %d\n",
-                            physicsSession->stepCounter(), laps.size(), splits.size(), f.completedLaps, f.currentSectorIndex,
-                            f.lastSectorTime, t.lastLap, t.bestLap, raceManager->getCarLeaderboardPosition(0));
+                            physicsAvatar->stateStepCounter, laps.size(), splits.size(), f.completedLaps, f.currentSectorIndex,
+                            f.lastSectorTime, ps.lastLap, ps.bestLap, raceManager->getCarLeaderboardPosition(0));
             }
         }
         if (raceManager && dt > 0.0f) raceManager->update(dt);
@@ -1460,7 +1493,7 @@ int main(int argc, char** argv) {
         // (`--frames` counts the frames after that).
         const bool fadesOver = !splash.isActive() && (!cameraFade || cameraFade->finished());
         const bool shotDue =
-            opt.shotAtStep >= 0 ? physicsSession && static_cast<long>(physicsSession->stepCounter()) >= opt.shotAtStep
+            opt.shotAtStep >= 0 ? physicsAvatar && static_cast<long>(physicsAvatar->stateStepCounter) >= opt.shotAtStep
             : opt.shotAfter >= 0.0 ? initDoneMs > 0.0 && nowMS() - initDoneMs >= opt.shotAfter * 1000.0
                                    : fadesOver && --opt.frames <= 0;
         if (!interactive && session && shotDue) {
@@ -1469,11 +1502,12 @@ int main(int argc, char** argv) {
                 exitCode = 1;
             } else {
                 std::printf("saved %s\n", opt.screenshot.c_str());
-                if (physicsSession) {
-                    // The shot's physics step and car 0's body world matrix, in
-                    // ac_camera_probe's `# step` / `# shotWorldMatrix` form.
-                    std::printf("# step %u\n# shotWorldMatrix", physicsSession->stepCounter());
-                    const core::mat44f w = physicsSession->worldMatrix();
+                if (physicsAvatar) {
+                    // The shot's physics step and car 0's body world matrix (the
+                    // frame's snapshot), in ac_camera_probe's `# step` /
+                    // `# shotWorldMatrix` form.
+                    std::printf("# step %u\n# shotWorldMatrix", physicsAvatar->stateStepCounter);
+                    const core::mat44f w = carAvatar.physicsState.worldMatrix;
                     for (const float* p = &w.M11; p <= &w.M44; ++p) std::printf(" %.9g", static_cast<double>(*p));
                     std::printf("\n# lightingSettings");
                     const render::LightingSettings& l = screen.graphics()->lightingSettings;

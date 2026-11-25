@@ -96,6 +96,16 @@ SetupItem* SetupManager::find(const std::string& name) {
     return nullptr;
 }
 
+void SetupManager::initRules(const config::Ini& carIni) {
+    // SetupManager::init (0x140289290): INIReader::hasSection("RULES"), then
+    // getFloat("RULES", "MIN_HEIGHT") — a missing key reads 0 — and, when
+    // 0 < it, a second getFloat stored in minimumHeight_m.
+    if (!carIni.hasSection("RULES")) return;
+    checkRules = true;
+    const float v = carIni.getFloat("RULES", "MIN_HEIGHT").value_or(0.0f);
+    if (0.0f < v) minimumHeight_m = carIni.getFloat("RULES", "MIN_HEIGHT").value_or(0.0f);
+}
+
 void SetupManager::step() {
     // The For_each lambda (0x140288b20).
     for (auto& item : items_) {

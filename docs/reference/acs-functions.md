@@ -1473,7 +1473,7 @@
 | 0x1400d3a80 | 10 | `CarAvatar::getTyreCompoundIndex` |  |  |  |
 | 0x1400d3a90 | 9 | `CarAvatar::getUserFFGain` |  |  |  |
 | 0x1400d3aa0 | 63 | `CarAvatar::getWingAngle` |  |  |  |
-| 0x1400d3ae0 | 134 | `CarAvatar::goToSpawnPosition` | x | x | src/app/physics_session.h, src/app/race_cars.h |
+| 0x1400d3ae0 | 134 | `CarAvatar::goToSpawnPosition` | x | x | src/app/physics_race_cars.h, src/app/physics_session.h, src/app/race_cars.h |
 | 0x1400d3b70 | 20 | `CarAvatar::hasPenalty` |  |  |  |
 | 0x1400d3b90 | 3110 | `CarAvatar::init3D` | x | x | src/app/session_view.cpp |
 | 0x1400d47c0 | 3871 | `CarAvatar::initCameraCar` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/main.cpp |
@@ -1483,7 +1483,7 @@
 | 0x1400d7380 | 399 | `CarAvatar::initDriver` | x | x | src/app/driver_model.cpp, src/app/driver_model.h, src/app/session_view.cpp |
 | 0x1400d7510 | 212 | `CarAvatar::initGhostCar` |  |  |  |
 | 0x1400d75f0 | 103 | `CarAvatar::initMirrorMaterials` |  |  |  |
-| 0x1400d7660 | 5154 | `CarAvatar::initPhysics` | x | x | src/app/benchmark.cpp, src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/model_boundaries.h, src/app/physics_session.cpp, src/physics/include/physics/car.h, src/physics/include/physics/session.h |
+| 0x1400d7660 | 5154 | `CarAvatar::initPhysics` | x | x | src/app/benchmark.cpp, src/app/car_avatar.h, src/app/model_boundaries.h, src/app/physics_session.cpp, src/physics/include/physics/car.h, src/physics/include/physics/session.h |
 | 0x1400d8a90 | 21 | `CarAvatar::isAbsAvailable` |  |  |  |
 | 0x1400d8ab0 | 40 | `CarAvatar::isAbsEnabled` |  |  |  |
 | 0x1400d8ae0 | 83 | `CarAvatar::isAbsInAction` |  |  |  |
@@ -1522,7 +1522,7 @@
 | 0x1400d9d50 | 132 | `CarAvatar::setAutoShifter` | x | x | src/physics/include/physics/driving_assists.h, src/physics/src/driving_assists.cpp |
 | 0x1400d9de0 | 134 | `CarAvatar::setBallastKG` |  |  |  |
 | 0x1400d9e70 | 132 | `CarAvatar::setBlackFlag` |  |  |  |
-| 0x1400d9f00 | 132 | `CarAvatar::setControlsLock` | x | x | src/app/physics_race_cars.h, src/app/physics_session.h, src/app/race_cars.h, src/app/start_game.h |
+| 0x1400d9f00 | 132 | `CarAvatar::setControlsLock` | x | x | src/app/physics_session.h, src/app/race_cars.h, src/app/start_game.h |
 | 0x1400d9f90 | 133 | `CarAvatar::setControlsProvider` | x | x | src/app/physics_session.h |
 | 0x1400da020 | 134 | `CarAvatar::setDamageLevel` |  |  |  |
 | 0x1400da0b0 | 172 | `CarAvatar::setDriverInfo` |  |  |  |
@@ -1533,7 +1533,7 @@
 | 0x1400da330 | 9 | `CarAvatar::setGraphicsPitchRotation` |  |  |  |
 | 0x1400da340 | 132 | `CarAvatar::setHeadlights` | x | x | src/app/weather_manager.h |
 | 0x1400da3d0 | 65 | `CarAvatar::setMultVolume` |  |  |  |
-| 0x1400da420 | 361 | `CarAvatar::setNewPhysicsState` | x | x | src/app/main.cpp |
+| 0x1400da420 | 361 | `CarAvatar::setNewPhysicsState` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/main.cpp, src/physics/include/physics/car_physics_state.h |
 | 0x1400da590 | 132 | `CarAvatar::setP2PActivations` |  |  |  |
 | 0x1400da620 | 142 | `CarAvatar::setP2PStartingActivations` |  |  |  |
 | 0x1400da6b0 | 134 | `CarAvatar::setRestrictor` |  |  |  |
@@ -1914,7 +1914,7 @@
 | 0x1401982e0 | 2642 | `Sim::createCamera` | x |  |  |
 | 0x140198d40 | 250 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::erase` |  |  |  |
 | 0x140198e40 | 1018 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::erase` |  |  |  |
-| 0x140199240 | 129 | `Sim::executeOnMainThread` |  |  |  |
+| 0x140199240 | 129 | `Sim::executeOnMainThread` | x | x | src/app/physics_avatar.h, src/app/sim.h |
 | 0x1401992d0 | 4 | `MouseHider::forceMouseHide` |  |  |  |
 | 0x1401992e0 | 41 | `Sim::getCar` | x | x | src/app/camera_car_manager.h |
 | 0x140199310 | 8 | `Sim::getConsole` |  |  |  |
@@ -1956,7 +1956,7 @@
 | 0x14019eb00 | 203 | `Sim::startGame` | x | x | src/app/esc_menu.cpp, src/app/esc_menu.h, src/app/start_game.h |
 | 0x14019ebd0 | 512 | `Sim::stepPhysicsEvent` |  |  |  |
 | 0x14019edd0 | 444 | `Sim::unloadMeshResources` |  |  |  |
-| 0x14019ef90 | 2483 | `Sim::update` |  |  |  |
+| 0x14019ef90 | 2483 | `Sim::update` | x | x | src/app/concurrent_queue.h, src/app/main.cpp, src/app/sim.h |
 | 0x14019f950 | 115 | `Sim::writeOutputJson` |  |  |  |
 
 ## PythonInterface.obj — 186 functions, 46008 bytes
@@ -4797,11 +4797,11 @@
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
 | 0x14011fe60 | 133 | `UWingState::?$vector::?$vector` |  |  |  |
-| 0x14011fef0 | 2617 | `CarPhysicsState::CarPhysicsState` |  |  |  |
-| 0x140120930 | 679 | `PhysicsAvatar::PhysicsAvatar` | x |  |  |
+| 0x14011fef0 | 2617 | `CarPhysicsState::CarPhysicsState` | x | x | src/physics/include/physics/car_physics_state.h |
+| 0x140120930 | 679 | `PhysicsAvatar::PhysicsAvatar` | x | x | src/app/physics_avatar.cpp, src/app/physics_avatar.h |
 | 0x140120c40 | 110 | `V<lambda_910a5785d0fc45e675e295a4584260fd>::U?$_Callable_obj::?$_Func_impl::~?$_Func_impl` |  |  |  |
 | 0x140120cb0 | 101 | `std::$$A6AXXZ::V?$function::?$concurrent_queue::~?$concurrent_queue` |  |  |  |
-| 0x140120d20 | 169 | `PhysicsAvatar::~PhysicsAvatar` |  |  |  |
+| 0x140120d20 | 169 | `PhysicsAvatar::~PhysicsAvatar` | x | x | src/app/physics_avatar.cpp, src/app/physics_avatar.h |
 | 0x140120dd0 | 1 | `PhysicsValueCache::~PhysicsValueCache` |  |  |  |
 | 0x140120dd0 | 5 | `WindData::~WindData` |  |  |  |
 | 0x140120de0 | 73 | `std::$$A6AXXZ::V?$function::?$concurrent_queue::_Destroyer::~_Destroyer` |  |  |  |
@@ -4834,15 +4834,15 @@
 | 0x1401219e0 | 1 | `Vmat44f::?$concurrent_queue::_Deallocate_page` |  |  |  |
 | 0x1401219e0 | 8 | `std::_K::_KV?$allocator::?$concurrent_queue::_Deallocate_page` |  |  |  |
 | 0x1401219f0 | 90 | `UWingState::V?$vector::?$vector::_Destroy` |  |  |  |
-| 0x140121a50 | 13 | `V<lambda_0315ffb690d124cac7ae51327f4a3466>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
-| 0x140121a60 | 65 | `V<lambda_111516734e7ca4bb4e774e04ec869705>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
+| 0x140121a50 | 13 | `V<lambda_0315ffb690d124cac7ae51327f4a3466>::U?$_Callable_obj::?$_Func_impl::_Do_call` | x | x | src/app/physics_avatar.cpp |
+| 0x140121a60 | 65 | `V<lambda_111516734e7ca4bb4e774e04ec869705>::U?$_Callable_obj::?$_Func_impl::_Do_call` | x | x | src/app/physics_avatar.cpp |
 | 0x140121ab0 | 9 | `V<lambda_183286edab2764142780c97ff9f4c6ca>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
 | 0x140121ac0 | 9 | `V<lambda_5253f544cda32d820aae87b275d45967>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
 | 0x140121ad0 | 9 | `V<lambda_8769fcafdb0cdf3e7e1bbba9a31dbd98>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
 | 0x140121ae0 | 9 | `V<lambda_910a5785d0fc45e675e295a4584260fd>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
-| 0x140121af0 | 9 | `V<lambda_ac4834edea6b90f90eb825f21c237522>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
+| 0x140121af0 | 9 | `V<lambda_ac4834edea6b90f90eb825f21c237522>::U?$_Callable_obj::?$_Func_impl::_Do_call` | x | x | src/app/physics_avatar.cpp |
 | 0x140121b00 | 9 | `V<lambda_f40c66b67ae5e84db15788445f2e2600>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
-| 0x140121b10 | 27 | `V<lambda_ff490ca0eb0af2a85a8a6024b51db8f0>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
+| 0x140121b10 | 27 | `V<lambda_ff490ca0eb0af2a85a8a6024b51db8f0>::U?$_Callable_obj::?$_Func_impl::_Do_call` | x | x | src/app/physics_avatar.cpp |
 | 0x140121b30 | 1 | `V<lambda_0315ffb690d124cac7ae51327f4a3466>::U?$_Callable_obj::?$_Func_impl::_Copy` |  |  |  |
 | 0x140121b30 | 64 | `V<lambda_0315ffb690d124cac7ae51327f4a3466>::U?$_Callable_obj::?$_Func_impl::_Move` |  |  |  |
 | 0x140121b70 | 1 | `V<lambda_111516734e7ca4bb4e774e04ec869705>::U?$_Callable_obj::?$_Func_impl::_Copy` |  |  |  |
@@ -4867,19 +4867,19 @@
 | 0x140121e90 | 1 | `std::E::EV?$allocator::V?$vector::?$vector::clear` |  |  |  |
 | 0x140121e90 | 1 | `std::M::MV?$allocator::V?$vector::?$vector::clear` |  |  |  |
 | 0x140121e90 | 138 | `UWingState::V?$vector::?$vector::clear` |  |  |  |
-| 0x140121f20 | 129 | `PhysicsAvatar::executeOnPhysicsThread` | x | x | src/app/physics_session.h |
-| 0x140121fb0 | 14 | `PhysicsAvatar::getDynamicTrackStatus` |  |  |  |
-| 0x140121fc0 | 14 | `PhysicsAvatar::getTemperatureInfo` | x |  |  |
-| 0x140121fd0 | 457 | `getTimeCorrectedMatrix` |  |  |  |
-| 0x1401221a0 | 340 | `PhysicsAvatar::onPhysicsStepCompleted` |  |  |  |
-| 0x140122300 | 26 | `PhysicsAvatar::pausePhysics` | x |  |  |
-| 0x140122320 | 47 | `PhysicsAvatar::render` |  |  |  |
-| 0x140122350 | 7 | `PhysicsAvatar::setAllowedTyresOut` |  |  |  |
-| 0x140122360 | 51 | `PhysicsAvatar::shutdown` |  |  |  |
-| 0x1401223a0 | 50 | `PhysicsAvatar::startPhysics` | x |  |  |
-| 0x1401223e0 | 153 | `PhysicsAvatar::stepCommandQueue` | x |  |  |
-| 0x140122480 | 1055 | `PhysicsAvatar::update` |  |  |  |
-| 0x1401228a0 | 322 | `PhysicsAvatar::updateCrossThreadValues` |  |  |  |
+| 0x140121f20 | 129 | `PhysicsAvatar::executeOnPhysicsThread` | x | x | src/app/physics_avatar.h, src/app/physics_session.h |
+| 0x140121fb0 | 14 | `PhysicsAvatar::getDynamicTrackStatus` | x | x | src/app/physics_avatar.h |
+| 0x140121fc0 | 14 | `PhysicsAvatar::getTemperatureInfo` | x | x | src/app/physics_avatar.h |
+| 0x140121fd0 | 457 | `getTimeCorrectedMatrix` | x |  |  |
+| 0x1401221a0 | 340 | `PhysicsAvatar::onPhysicsStepCompleted` | x | x | src/app/physics_avatar.cpp, src/app/physics_avatar.h |
+| 0x140122300 | 26 | `PhysicsAvatar::pausePhysics` | x | x | src/app/physics_avatar.cpp, src/app/physics_avatar.h |
+| 0x140122320 | 47 | `PhysicsAvatar::render` | x |  |  |
+| 0x140122350 | 7 | `PhysicsAvatar::setAllowedTyresOut` | x |  |  |
+| 0x140122360 | 51 | `PhysicsAvatar::shutdown` | x | x | src/app/physics_avatar.cpp, src/app/physics_avatar.h |
+| 0x1401223a0 | 50 | `PhysicsAvatar::startPhysics` | x | x | src/app/physics_avatar.cpp, src/app/physics_avatar.h |
+| 0x1401223e0 | 153 | `PhysicsAvatar::stepCommandQueue` | x | x | src/app/concurrent_queue.h, src/app/physics_avatar.h |
+| 0x140122480 | 1055 | `PhysicsAvatar::update` | x | x | src/app/car_avatar.h, src/app/main.cpp, src/app/physics_avatar.cpp, src/app/physics_avatar.h |
+| 0x1401228a0 | 322 | `PhysicsAvatar::updateCrossThreadValues` | x | x | src/app/physics_avatar.cpp, src/app/physics_avatar.h |
 
 ## CommandManager.obj — 5 functions, 8554 bytes
 
@@ -5774,10 +5774,10 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x140122a60 | 1339 | `PhysicsDriveThread::PhysicsDriveThread` | x |  |  |
+| 0x140122a60 | 1339 | `PhysicsDriveThread::PhysicsDriveThread` | x | x | src/app/physics_drive_thread.cpp, src/app/physics_drive_thread.h |
 | 0x140122fa0 | 1 | `XV<lambda_2d1c79924b2314287d86e9928fba3782>::$0A::V?$_Bind::?$_LaunchPad::~?$_LaunchPad` |  |  |  |
 | 0x140122fa0 | 7 | `XV<lambda_9b1b62f93a07db65796d8ab6036977be>::$0A::V?$_Bind::?$_LaunchPad::~?$_LaunchPad` |  |  |  |
-| 0x140122fb0 | 66 | `PhysicsDriveThread::~PhysicsDriveThread` | x |  |  |
+| 0x140122fb0 | 66 | `PhysicsDriveThread::~PhysicsDriveThread` | x | x | src/app/physics_drive_thread.cpp, src/app/physics_drive_thread.h |
 | 0x140123000 | 22 | `std::thread::~thread` |  |  |  |
 | 0x140123020 | 9 | `V<lambda_a31884c463cec41cb1c6f5f7fa799ac8>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
 | 0x140123030 | 32 | `XV<lambda_2d1c79924b2314287d86e9928fba3782>::$0A::V?$_Bind::?$_LaunchPad::_Go` |  |  |  |
@@ -5785,11 +5785,11 @@
 | 0x140123050 | 64 | `V<lambda_a31884c463cec41cb1c6f5f7fa799ac8>::U?$_Callable_obj::?$_Func_impl::_Move` |  |  |  |
 | 0x140123090 | 8 | `V<lambda_a31884c463cec41cb1c6f5f7fa799ac8>::U?$_Callable_obj::?$_Func_impl::_Target_type` |  |  |  |
 | 0x1401230a0 | 150 | `std::thread::join` |  |  |  |
-| 0x140123140 | 5 | `PhysicsDriveThread::pause` | x |  |  |
-| 0x140123150 | 807 | `PhysicsDriveThread::run` | x | x | src/app/main.cpp, src/app/physics_session.h, src/core/include/core/random.h, src/physics/include/physics/drive_loop.h |
-| 0x140123480 | 217 | `PhysicsDriveThread::start` | x |  |  |
-| 0x140123560 | 703 | `PhysicsDriveThread::step` | x |  |  |
-| 0x140123820 | 91 | `PhysicsDriveThread::stop` | x |  |  |
+| 0x140123140 | 5 | `PhysicsDriveThread::pause` | x | x | src/app/physics_drive_thread.h |
+| 0x140123150 | 807 | `PhysicsDriveThread::run` | x | x | src/app/main.cpp, src/app/physics_drive_thread.cpp, src/app/physics_drive_thread.h, src/core/include/core/random.h, src/physics/include/physics/core.h, src/physics/include/physics/drive_loop.h |
+| 0x140123480 | 217 | `PhysicsDriveThread::start` | x | x | src/app/physics_drive_thread.cpp, src/app/physics_drive_thread.h |
+| 0x140123560 | 703 | `PhysicsDriveThread::step` | x | x | src/app/physics_drive_thread.h |
+| 0x140123820 | 91 | `PhysicsDriveThread::stop` | x | x | src/app/physics_drive_thread.cpp, src/app/physics_drive_thread.h |
 
 ## SuspensionGraphicsGenerator.obj — 7 functions, 3485 bytes
 
@@ -6160,7 +6160,7 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x1400bee60 | 1570 | `CarPhysicsState::CarPhysicsState` |  |  |  |
+| 0x1400bee60 | 1570 | `CarPhysicsState::CarPhysicsState` | x | x | src/physics/include/physics/car_physics_state.h |
 | 0x1400bf490 | 12 | `CarPhysicsState::~CarPhysicsState` |  |  |  |
 | 0x1400bf4a0 | 11 | `ICarPhysicsStateProvider::~ICarPhysicsStateProvider` |  |  |  |
 | 0x1400bf4b0 | 10 | `ThreadLocker::~ThreadLocker` |  |  |  |
@@ -6440,7 +6440,7 @@
 | 0x14006bda0 | 1 | `W4SystemMessageType::V?$_Tmap_traits::?$_Tree::_Erase` |  |  |  |
 | 0x14006bda0 | 80 | `std::_K::_K_NU?$less::V?$_Tmap_traits::?$_Tree::_Erase` |  |  |  |
 | 0x14006bdf0 | 58 | `CarNodeSorter::addCar` | x |  |  |
-| 0x14006be30 | 374 | `CarNodeSorter::sort` |  |  |  |
+| 0x14006be30 | 374 | `CarNodeSorter::sort` | x | x | src/app/sim.h |
 
 ## CarColliderRenderer.obj — 6 functions, 745 bytes
 

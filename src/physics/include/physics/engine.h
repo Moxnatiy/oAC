@@ -17,13 +17,20 @@
 
 namespace oac::physics {
 
-// What PhysicsEngine::step calls on a car (Car::stepPreCacheValues,
-// Car::step).
+struct CarPhysicsState;
+struct WingState;
+class ICarControlsProvider;
+
+// What PhysicsEngine calls on a car: step calls Car::stepPreCacheValues and
+// Car::step; getPhysicsStates calls Car::getPhysicsState and getWingState.
 class ICarStep {
 public:
     virtual ~ICarStep() = default;
     virtual void stepPreCacheValues(float dt) = 0;
     virtual void step(float dt) = 0;
+    virtual void getPhysicsState(CarPhysicsState&) {}
+    virtual void getWingState(std::vector<WingState>&) {}
+    virtual ICarControlsProvider* getControlsProvider() { return nullptr; } // Car::getControlsProvider
 };
 
 // SessionInfo (acs.pdb): what PhysicsEngine knows of the session.
@@ -38,6 +45,7 @@ struct SessionInfo {
 class PhysicsEngine {
 public:
     explicit PhysicsEngine(PhysicsCore& core) : core_(core) {}
+    PhysicsCore& getCore() { return core_; } // PhysicsEngine::getCore (0x140263a80)
 
     // In the original's order: times and counter, evOnPreStep, Track::step,
     // stepWind, every car's stepPreCacheValues, every car's step, the core
@@ -50,6 +58,15 @@ public:
     // The engine's car count — Car::Car takes it as its physicsGUID
     // (0x14026c87b) before the car is added.
     std::size_t carCount() const { return cars_.size(); }
+    // PhysicsEngine::getPhysicsStates (0x140263ac0): both vectors resized
+    // to the cars plus the additional physics providers (none here) when
+    // their size differs, then per car Car::getPhysicsState into its
+    // element and Car::getWingState. The elements persist between calls.
+    void getPhysicsStates(std::vector<CarPhysicsState>& states, std::vector<std::vector<WingState>>& wings);
+    // PhysicsEngine::stepPaused (0x140265320), the paused drive thread's
+    // call: car 0's controls provider, when it has one, gets
+    // setVibrations({0}) (vtable +0x48) and sendFF(0, 0, 0) (+0x18).
+    void stepPaused();
 
     // The new session on the physics thread: PhysicsAvatar's evOnNewSession
     // handler (lambda 5253f544, 0x140121220) queues lambda 910a5785

@@ -1,7 +1,7 @@
 #include "car_fake_shadow.h"
 
 #include "gfx/camera.h"
-#include "physics/car.h"
+#include "physics/car_physics_state.h"
 #include "render/camera_pass.h"
 #include "render/gl_renderer.h"
 #include "render/graphics_manager.h"
@@ -26,7 +26,7 @@ core::vec3f corner(const core::mat44f& m, float x, float z) {
 // (n.x·0 + n.y·−1) + n.z·0; 0 (UCOMISS/JZ, a NaN too) → 0; else
 // ((((n.x·x + n.y·y) + n.z·z) + d) · (−1 / denom)) · −1 + y. Then + 0.01
 // (0x1404ae7d8) either way.
-float onGround(const physics::Car::Plane& g, const core::vec3f& p) {
+float onGround(const physics::Plane4f& g, const core::vec3f& p) {
     const float zero = 0.0f, minusOne = -1.0f;
     const float denom = (g.normal.x * zero + g.normal.y * minusOne) + g.normal.z * zero;
     float y = 0.0f;
@@ -41,8 +41,9 @@ float onGround(const physics::Car::Plane& g, const core::vec3f& p) {
 
 CarFakeShadow::CarFakeShadow(const std::filesystem::path& root, const std::string& carName, render::GraphicsManager& graphics,
                              render::NodeEvent& carFakeShadowsNode, const render::Node& carNode,
-                             const render::Node& bodyTransform, const physics::Car& car, const config::Ini* ini)
-    : graphics_(graphics), carNode_(carNode), bodyTransform_(bodyTransform), car_(car) {
+                             const render::Node& bodyTransform, const physics::CarPhysicsState& physicsState,
+                             const config::Ini* ini)
+    : graphics_(graphics), carNode_(carNode), bodyTransform_(bodyTransform), physicsState_(physicsState) {
     localGL_ = graphics_.createGLRenderer(6);
     carFakeShadowsNode.evOnRender.push_back([this](const render::RenderContext& ctx) { onNodeRenderEvent(ctx); });
     shFakeCarShadows_ = graphics_.getShader("ksFakeCarShadows");
@@ -85,7 +86,7 @@ void CarFakeShadow::onNodeRenderEvent(const render::RenderContext& ctx) {
     const core::mat44f& b = bodyTransform_.matrix;
     const float w = width, l = length;
     core::vec3f c0 = corner(b, -w, -l), c1 = corner(b, -w, l), c2 = corner(b, w, l), c3 = corner(b, w, -l);
-    const physics::Car::Plane ground = car_.physicsStateGroundPlane();
+    const physics::Plane4f& ground = physicsState_.groundPlane;
     c0.y = onGround(ground, c0);
     c1.y = onGround(ground, c1);
     c2.y = onGround(ground, c2);
@@ -102,8 +103,8 @@ void CarFakeShadow::onNodeRenderEvent(const render::RenderContext& ctx) {
     for (int i = 0; i < 4; ++i) {
         gl.begin(render::eQuads, shFakeCarShadows_);
         g.setTexture(0, txWheels_[static_cast<std::size_t>(i)].kid);
-        core::mat44f m = car_.physicsStateSuspensionMatrix(i);
-        const core::vec3f& n = car_.tyre(i).contactNormal();
+        core::mat44f m = physicsState_.suspensionMatrix[i];
+        const core::vec3f& n = physicsState_.tyreContactNormal[i];
         // heading = −row 3, its part along n removed (0x1400e2a7d..): dot =
         // ((hx·nx) + hy·ny) + hz·nz; h − dot·n; normalised by 1/√((y² + x²)
         // + z²) unless the root is 0 (UCOMISS/JZ).
@@ -118,7 +119,7 @@ void CarFakeShadow::onNodeRenderEvent(const render::RenderContext& ctx) {
         const float x = m.M41, z = m.M43;
         gfx::setFromHeadingUp(m, h, n);
         m.M41 = x;
-        m.M42 = car_.tyre(i).contactPoint().y;
+        m.M42 = physicsState_.tyreContactPoint[i].y;
         m.M43 = z;
         g.setWorldMatrix(m);
         const float s = tyreSideSize;

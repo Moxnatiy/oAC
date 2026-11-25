@@ -11,6 +11,8 @@ void nearCallbackTrampoline(void* data, dGeomID g1, dGeomID g2) {
 
 } // namespace
 
+void PhysicsCore::initMultithreading() { dAllocateODEDataForThread(0xffffffffu); }
+
 PhysicsCore::PhysicsCore() {
     // PhysicsCore::PhysicsCore (0x1402cba80), in its order.
     dInitODE2(0);

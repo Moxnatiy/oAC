@@ -26,6 +26,10 @@ public:
     // PhysicsCore::PhysicsCore (0x1402cba80).
     PhysicsCore();
     ~PhysicsCore();
+    // PhysicsCore::initMultithreading (0x1402ccc60, IPhysicsCore vtable +8):
+    // dAllocateODEDataForThread(~0) — ODE's per-thread data for the calling
+    // thread; PhysicsDriveThread::run calls it on its first pass.
+    void initMultithreading();
     PhysicsCore(const PhysicsCore&) = delete;
     PhysicsCore& operator=(const PhysicsCore&) = delete;
 

@@ -206,6 +206,10 @@ core::vec3f RigidBody::worldToLocalNormal(const core::vec3f& v) const {
 
 core::vec3f RigidBody::getLocalVelocity() const { return worldToLocalNormal(getVelocity()); }
 
+// RigidBodyODE::getLocalAngularVelocity (0x1402ce430): the vtable's
+// getAngularVelocity (+0xa8) through worldToLocalNormal (+0x68).
+core::vec3f RigidBody::getLocalAngularVelocity() const { return worldToLocalNormal(getAngularVelocity()); }
+
 void RigidBody::addLocalForce(const core::vec3f& f) { dBodyAddRelForceAtRelPos(id_, f.x, f.y, f.z, 0.0f, 0.0f, 0.0f); }
 
 void RigidBody::setEnabled(bool enabled) {

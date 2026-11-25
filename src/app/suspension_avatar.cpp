@@ -1,6 +1,6 @@
 #include "suspension_avatar.h"
 
-#include "physics/car.h"
+#include "physics/car_physics_state.h"
 
 #include <cmath>
 #include <cstdio>
@@ -96,16 +96,16 @@ void SuspensionAvatar::addModel(render::Node& model, const config::Ini* ini) {
     }
 }
 
-void SuspensionAvatar::update(const physics::Car& car) {
+void SuspensionAvatar::update(const physics::CarPhysicsState& ps) {
     for (int i = 0; i < 4; ++i) {
-        const core::mat44f tyre = car.physicsStateTyreMatrix(i);
+        const core::mat44f tyre = ps.tyreMatrix[i];
         if (wheelTransforms_[i]) wheelTransforms_[i]->matrix = tyre;
-        if (susTransforms_[i]) susTransforms_[i]->matrix = car.physicsStateSuspensionMatrix(i);
+        if (susTransforms_[i]) susTransforms_[i]->matrix = ps.suspensionMatrix[i];
         if (discTransforms_[i]) discTransforms_[i]->matrix = tyre;
     }
     if (rearAxle_ != nullptr) {
-        const core::mat44f s2 = car.physicsStateSuspensionMatrix(2);
-        const core::mat44f s3 = car.physicsStateSuspensionMatrix(3);
+        const core::mat44f s2 = ps.suspensionMatrix[2];
+        const core::mat44f s3 = ps.suspensionMatrix[3];
         rearAxle_->matrix = s2;
         rearAxle_->matrix.M41 = (s2.M41 + s3.M41) * 0.5f; // 0.5 (__real_3f000000)
         rearAxle_->matrix.M42 = (s2.M42 + s3.M42) * 0.5f;

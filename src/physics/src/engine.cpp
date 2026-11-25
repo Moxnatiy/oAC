@@ -2,6 +2,8 @@
 
 #include "core/crt.h"
 #include "core/transform.h"
+#include "physics/car_controls.h"
+#include "physics/car_physics_state.h"
 
 #include <cmath>
 #include <cstdio>
@@ -40,6 +42,26 @@ void PhysicsEngine::stepWind() {
     }
     const core::vec3f v{speed * d.x, speed * d.y, speed * d.z};
     if (std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)) wind.vector = v;
+}
+
+void PhysicsEngine::getPhysicsStates(std::vector<CarPhysicsState>& states, std::vector<std::vector<WingState>>& wings) {
+    // PhysicsEngine::getPhysicsStates (0x140263ac0); additionalPhysicsProviders
+    // (vtable +8, +0x10 after the cars): not ported, none.
+    const std::size_t n = cars_.size();
+    if (states.size() != n) states.resize(n);
+    if (wings.size() != n) wings.resize(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        cars_[i]->getPhysicsState(states[i]);
+        cars_[i]->getWingState(wings[i]);
+    }
+}
+
+void PhysicsEngine::stepPaused() {
+    if (cars_.empty()) return;
+    if (ICarControlsProvider* p = cars_[0]->getControlsProvider()) {
+        p->setVibrations(VibrationDef{});
+        p->sendFF(0.0f, 0.0f, 0.0f);
+    }
 }
 
 void PhysicsEngine::step(float dt, double physicsTime, double gameTime) {

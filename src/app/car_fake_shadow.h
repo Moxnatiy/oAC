@@ -13,7 +13,7 @@
 #include <string>
 
 namespace oac::physics {
-class Car;
+struct CarPhysicsState;
 }
 namespace oac::render {
 class GLRenderer;
@@ -32,11 +32,11 @@ public:
     // 0.3, ambientGain 0.5, bodyRefHeight 0, heightGain 0; body_shadow.png
     // exists → loadShadows, else generateFakeShadow (not ported: a warning).
     // `carNode` is CarAvatar::carNode (isConnected reads its isActive),
-    // `bodyTransform` the body node. `car` stands for CarAvatar::
+    // `bodyTransform` the body node. `physicsState` is CarAvatar::
     // physicsState and must outlive this object.
     CarFakeShadow(const std::filesystem::path& root, const std::string& carName, render::GraphicsManager& graphics,
                   render::NodeEvent& carFakeShadowsNode, const render::Node& carNode, const render::Node& bodyTransform,
-                  const physics::Car& car, const config::Ini* ambientShadows);
+                  const physics::CarPhysicsState& physicsState, const config::Ini* ambientShadows);
 
     float width = 2.0f, length = 4.0f;   // 0x58, 0x5c
     float tyreSideSize = 0.300000012f;   // 0x138
@@ -53,7 +53,7 @@ private:
     render::GraphicsManager& graphics_;
     const render::Node& carNode_;
     const render::Node& bodyTransform_;
-    const physics::Car& car_;
+    const physics::CarPhysicsState& physicsState_;
     render::Texture txBody_;                     // 0x70
     std::array<render::Texture, 4> txWheels_{};  // 0x98
     render::Shader* shFakeCarShadows_ = nullptr; // 0x148

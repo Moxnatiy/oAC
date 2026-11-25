@@ -11,7 +11,7 @@
 #include <array>
 
 namespace oac::physics {
-class Car;
+struct CarPhysicsState;
 }
 
 namespace oac::app {
@@ -39,9 +39,8 @@ public:
     // update(dt) (0x1401b3840): wheelTransforms[i] and discTransforms[i] =
     // physicsState.tyreMatrix[i], susTransforms[i] = suspensionMatrix[i];
     // rearAxle = suspensionMatrix[2] with the translation the mean of
-    // suspensions 2 and 3 ((a + b) · 0.5). `car` stands for CarAvatar::
-    // physicsState (Car::getPhysicsState of the last step).
-    void update(const physics::Car& car);
+    // suspensions 2 and 3 ((a + b) · 0.5), from CarAvatar::physicsState.
+    void update(const physics::CarPhysicsState& physicsState);
 
     float graphicsRadius(int axle) const { return graphicsRadius_[axle]; } // getGraphicsRadius
 
