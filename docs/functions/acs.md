@@ -1183,6 +1183,53 @@ Not ported: `getKmPerLiter` (FuelLapEvaluator), `getEdlOutLevel` /
 `getScreenName` (Car::screenName), `getTyreCompoundIndex`
 (currentTyreCompoundIndex).
 
+**The tyre compounds** (read 2026-11-25). `Tyre::setCompound(i)`
+(0x1402834e0), after copying the def: `currentCompoundIndex = i`,
+`status.dirtyLevel = 0`, `status.virtualKM = 0`, `TyreThermalModel::reset`,
+`Tyre::reset`, then `car->evOnTyreCompoundChanged({tyre index, i})` (ours
+lacked the resets and the event; orig_case3 stays byte-identical with
+them). `Tyre::initCompounds` (0x140280800): with `[HEADER] VERSION > 3`
+`SHORT_NAME` is read and the def's **name becomes `NAME (SHORT)`**, printed
+`LOADING TYRE COMPOUND %S`; the wear curve's lowest point (from 100,
+strictly below) is printed `MAX WEAR AT: %f vKM , mult %f` **and stored as
+the compound's `modelData.maxWearKM` / `maxWearMult`** (the loop's locals
+sit at TyreModelData +0x1f0 / +0x1f4 of the def being built, its wearCurve
+at +0x58) — so `Car::getPhysicsState`'s `wear` is `min(virtualKM /
+maxWearKM, 1)`, not −1 as this file said before. `Car::Car`: when the four
+tyres' compound counts agree, tyres[0]'s names into `tyreCompounds`, each
+printed `TYRE COMPOUND: %S`; else `ERROR: Tyre compound count does not
+match!` (measured: ours prints `TYRE COMPOUND: Street (ST)` / `Semislicks
+(SM)` as the original's log). CarAvatar's handler on the event pushes into
+`chTyreCompound`; `updateFromChannels` pops it after the laps and splits:
+`currentTyreCompoundIndex[tyre] = compound` and its own
+`evOnTyreCompoundChanged({tyre, compound, physicsInfo.tyreCompounds
+[compound]})`. Ours applies the setup screen's compound before the handler
+exists (PhysicsSession::create), so the indices are taken from the tyres
+once when the CarAvatar is attached. Getters: `getTyreCompoundIndex`,
+`getTyreCompound(i, current)` (current → `tyreCompounds[index]`; else
+compound i's `shortName` +0x28), `getCurrentCompoundIdealPressure` /
+`StaticPressure` (car 0: `(int)` modelData.idealPressure (def +0x94) /
+pressureStatic (+0x358)).
+
+**Spline distances**: `getDistancesOnSpline(other, &ahead, &behind)`
+(0x1400d3330) and `getTimeDifferenceOnSpline(other)` (0x1400d3860): the
+normalized positions' differences, below 0 + 1.0f, times the best-lap
+spline's length; the time: `behind ≤ ahead` → `−(behind / other's speed)`,
+else `ahead / own speed`, a speed ≤ 0.1f (0x1414196e0) taken as 0.1f, then
+· 1000.0f (0x141419720) widened to double.
+
+**Front bias** `setFrontBias(dir)` (0x1400da1f0, lambda 6daa985b) →
+`BrakeSystem::setManualFrontBias` (0x14028e5d0): with `hasCockpitBias`;
+`biasOverride == −1` first takes `frontBias`; `v = (float)dir · biasStep +
+biasOverride`; `v > limitUp` → limitUp, `v ≥ limitDown` → v, else (NaN too)
+limitDown. **Slip stream** `setSlipStreamEffects(receive, speed)`
+(0x1400da740, a jump to `Car::setSlipStreamEffects` 0x140275d40 with a
+physics car): `Car::setSlipStreamEffects: receive:%f speed_factor:%f`,
+`slipStreamEffectGain = 1.0`, `slipStream.speedFactor = speed · 0.5f`
+(DrivingAssistManager: car 0's `(max(SLIPSTREAM, 1), 1)` — measured: the
+line as the original's). Small getters: `getAutoBlip`, `getAutoShifter`,
+`getControlsProvider`, `getSetupManager`, `getTimeTransponder`.
+
 `setSpawnPositionIndex(set, i)` (0x1400da760): `"PIT"` with a physics car →
 `pitPosition = getSpawnPosition("PIT", i)` and the same written straight
 into `physics->pitPosition` (Car +0x3a90) from the main thread; then

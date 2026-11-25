@@ -204,6 +204,23 @@ public:
     // feedback that reads both is not ported.
     float userFFGain = 1.0f;
     float ffMult = 0.003f;
+    // Car::tyreCompounds: tyres[0]'s compound names (Car::Car).
+    std::vector<std::string> tyreCompounds;
+    // Car::evOnTyreCompoundChanged {tyre, compound}: fired by Tyre::setCompound
+    // on the physics thread.
+    std::vector<std::function<void(int, int)>> evOnTyreCompoundChanged;
+    // Car::slipStreamEffectGain (+0x3e24): 1.0 from Car::Car; SlipStream::
+    // speedFactor (Car +0x3d0c): 0.5 from SlipStream's ctor, 0.25 from
+    // Car::Car. Readers: Car::updateAirPressure (other cars' streams; with
+    // one car the result is ρ) and the stream itself — not ported.
+    float slipStreamEffectGain = 1.0f;
+    float slipStreamSpeedFactor = 0.25f;
+    // Car::setSlipStreamEffects(receive, speedFactor) (0x140275d40;
+    // CarAvatar::setSlipStreamEffects 0x1400da740 forwards when it has a
+    // physics car): "Car::setSlipStreamEffects: receive:%f speed_factor:%f",
+    // then slipStreamEffectGain = 1.0 (0x3f800000 — `receive` only printed)
+    // and slipStream.speedFactor = speedFactor · 0.5f (0x1414196ec).
+    void setSlipStreamEffects(float receive, float speedFactor);
     // Car::setBallastKG (0x1402759e0): ballastKG = kg.
     void setBallastKG(float kg) { ballastKG_ = kg; }
     // Car::setRestrictor (0x140275d10): v = value · 0.0025f (0x3b23d70a);

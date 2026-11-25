@@ -152,6 +152,17 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
     TyreCompound c;
     SCTM& sctm = c.scTM;
     c.name = ini.getString(s, "NAME");
+    // TyreCompoundDef::shortName (+0x28): SHORT_NAME, read when [HEADER]
+    // VERSION > 3 (initCompounds 0x140280800); then the def's name becomes
+    // "NAME (SHORT)" (the " (" + short + ")" append) and is printed as
+    // "LOADING TYRE COMPOUND %S" — the name Car::Car lists ("TYRE
+    // COMPOUND: %S") and CarAvatar::physicsInfo.tyreCompounds holds. The rest
+    // of initCompounds' log (TEST MAX, COOL FACTOR FINAL, …) is not printed.
+    if (3 < version) {
+        c.shortName = ini.getString(s, "SHORT_NAME");
+        c.name += " (" + c.shortName + ")";
+    }
+    std::printf("LOADING TYRE COMPOUND %s\n", c.name.c_str());
     c.width = getF(ini, s, "WIDTH");
     if (c.width <= 0.0f) c.width = 0.15f;
     c.radius = getF(ini, s, "RADIUS");
@@ -310,6 +321,11 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
                 }
             }
             std::printf("MAX WEAR AT: %f vKM , mult %f\n", static_cast<double>(at), static_cast<double>(mult));
+            // Both are the compound's modelData (the loop's locals sit at
+            // TyreModelData +0x1f0 maxWearKM and +0x1f4 maxWearMult of the
+            // def under construction, whose wearCurve is at +0x58).
+            c.maxWearKM = at;
+            c.maxWearMult = mult;
         }
         const std::string ts = thermalBase + suffix;
         // VERSION > 2: BLISTER_GAMMA, BLISTER_GAIN, GRAIN_GAMMA, GRAIN_GAIN —
@@ -546,6 +562,7 @@ void Tyre::setCompound(int index) {
     idealPressure_ = c.idealPressure;
     pressureRef_ = c.pressureStatic;
     wearCurve_ = c.wearCurve;
+    maxWearKM_ = c.maxWearKM; // TyreModelData::operator= (modelData +0x1f0)
     scTM_ = c.scTM;
     status_.pressureStatic = c.pressureStatic;
     status_.pressureDynamic = c.pressureStatic;
@@ -559,7 +576,14 @@ void Tyre::setCompound(int index) {
     thermal_.patchData = c.thermalPatchData;
     optimumTemp_ = c.optimumTemp;
     thermal_.performanceCurve = c.performanceCurve;
+    // Then (0x1402834e0, after currentCompoundIndex): status.dirtyLevel 0,
+    // status.virtualKM 0, TyreThermalModel::reset, Tyre::reset, and the car's
+    // evOnTyreCompoundChanged({index, compound}).
+    status_.dirtyLevel = 0.0f;
+    status_.virtualKM = 0.0;
     thermal_.reset();
+    reset();
+    if (onCompoundChanged) onCompoundChanged(index_, index);
 }
 
 float Tyre::getDynamicK() const {

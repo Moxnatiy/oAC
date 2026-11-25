@@ -15,7 +15,10 @@
 
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace oac::app {
 
@@ -192,6 +195,48 @@ public:
     void readGraphicsOffset(const config::Ini& carIni);
     core::mat44f bodyMatrix() const;
 
+    // The tyre compound channel: CarAvatar's handler on Car::
+    // evOnTyreCompoundChanged pushes {tyre, compound} into chTyreCompound
+    // (physics thread); updateFromChannels (0x1400dd390), after the laps and
+    // splits, pops each: currentTyreCompoundIndex[tyre] = compound, then
+    // evOnTyreCompoundChanged({tyre, compound, physicsInfo.tyreCompounds
+    // [compound]}) (no handler ported).
+    void attachTyreCompoundChannel();
+    void updateTyreCompoundChannel();
+    int getTyreCompoundIndex(int tyre) const { return currentTyreCompoundIndex[tyre]; } // 0x1400d3a80
+    // getTyreCompound(i, current) (0x1400d3980): current → physicsInfo.
+    // tyreCompounds[currentTyreCompoundIndex[i]]; else, with a physics car
+    // and i < tyres[0]'s compound count, compound i's shortName; else "".
+    std::string getTyreCompound(int i, bool current) const;
+    // getCurrentCompoundIdealPressure / StaticPressure(tyre) (0x1400d3180 /
+    // 0x1400d32b0): car 0 with a physics car and a valid current index →
+    // (int) the compound's modelData.idealPressure / pressureStatic; else 0.
+    int getCurrentCompoundIdealPressure(int tyre) const;
+    int getCurrentCompoundStaticPressure(int tyre) const;
+    // getDistancesOnSpline(other, ahead, behind) (0x1400d3330): the spline
+    // positions' differences wrapped into [0, 1) (+1.0f below 0), times the
+    // best-lap spline's length.
+    void getDistancesOnSpline(const CarAvatar& other, float& ahead, float& behind) const;
+    // getTimeDifferenceOnSpline(other) (0x1400d3860): the same distances;
+    // behind ≤ ahead → −(behind / other's speed), else ahead / this speed —
+    // a speed ≤ 0.1f (0x1414196e0) taken as 0.1f — · 1000.0f (0x141419720).
+    double getTimeDifferenceOnSpline(const CarAvatar& other) const;
+    // setFrontBias(dir) (0x1400da1f0; lambda 6daa985b): BrakeSystem::
+    // setManualFrontBias(dir) on the physics thread.
+    void setFrontBias(int dir);
+    // setSlipStreamEffects (0x1400da740): Car::setSlipStreamEffects, called
+    // straight from the main thread.
+    void setSlipStreamEffects(float receive, float speedFactor) {
+        if (physics) physics->setSlipStreamEffects(receive, speedFactor);
+    }
+    bool getAutoBlip() const { return physics && physics->autoBlip().isActive; }    // 0x1400d30d0
+    bool getAutoShifter() const { return physics && physics->autoShift().isActive; } // 0x1400d30f0
+    physics::ICarControlsProvider* getControlsProvider() const {                     // 0x1400d3160
+        return physics ? physics->controlsProvider() : nullptr;
+    }
+    physics::SetupManager* getSetupManager() const { return physics ? &physics->setupManager() : nullptr; } // 0x1400d3710
+    physics::TimeTransponder* getTimeTransponder() const { return physics ? &physics->transponder() : nullptr; } // 0x1400d3960
+
     // CarAvatar::initCommonPostPhysics (0x1400d6190), the part read so far:
     // Documents' cfg/video.ini [ASSETTOCORSA] LOCK_STEER, HIDE_ARMS,
     // HIDE_STEER, all three when the section exists.
@@ -225,6 +270,9 @@ public:
     SuspensionAvatar* suspensionAvatar = nullptr; // CarAvatar::suspensionAvatar
     core::mat44f pitPosition;                 // CarAvatar::pitPosition
     std::map<std::string, int> spawnPositionIndices; // raceInfo's (CarRaceInfo)
+    int currentTyreCompoundIndex[4] = {0, 0, 0, 0};  // 0x1258: 0 from the ctor
+    std::mutex chTyreCompoundMutex;                  // chTyreCompound (0x1020), a BufferedChannel
+    std::vector<std::pair<int, int>> chTyreCompound;
     // Ours: what the CarAvatar reaches through its Sim — sim->physicsAvatar,
     // the physics session (the car and the track's spawn sets), sim->pitStop.
     PhysicsAvatar* physicsAvatar = nullptr;

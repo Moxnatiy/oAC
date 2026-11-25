@@ -119,7 +119,7 @@ struct CarPhysicsState {
     float water = 0.0f;                     // 0x818: not ported (the water temperature): 0
     TyreThermalState tyreThermalStates[4];  // 0x81c
     float discTemps[4] = {};                // 0xb1c
-    float wear[4] = {};                     // 0xb2c: min(virtualKM / maxWearKM, 1); −1 without maxWearKM
+    float wear[4] = {};                     // 0xb2c: min(virtualKM / maxWearKM, 1); −1 when maxWearKM is 0
     float wearMult[4] = {1.0f, 1.0f, 1.0f, 1.0f}; // 0xb3c
     float lockControlsTime = 0.0f;          // 0xb4c: lockControlsTime − physicsTime
     float kersCurrentKJ = 0.0f;             // 0xb50: not ported: 0

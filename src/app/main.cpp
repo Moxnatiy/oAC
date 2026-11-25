@@ -844,6 +844,11 @@ int main(int argc, char** argv) {
             carAvatar.physicsAvatar = physicsAvatar.get();
             carAvatar.physicsSession = physicsSession.get();
             carAvatar.initPhysicsInfo(physicsSession->car());
+            carAvatar.attachTyreCompoundChannel();
+            // The setup screen's compound was applied in PhysicsSession::
+            // create, before this handler existed (the original queues it to
+            // the physics thread, after the CarAvatar is built): taken here.
+            for (int i = 0; i < 4; ++i) carAvatar.currentTyreCompoundIndex[i] = physicsSession->car().tyre(i).compound();
             if (carIniData) carAvatar.readGraphicsOffset(*carIniData);
             carAvatar.suspensionAvatar = suspensionAvatar ? &*suspensionAvatar : nullptr;
             // Sim::addCar: the car's PIT and START spawn indices = its index (0).
@@ -1304,6 +1309,8 @@ int main(int argc, char** argv) {
             for (const auto& e : laps) raceManager->onLapCompleted(e);
             for (const auto& e : splits)
                 if (raceManager->rts) raceManager->rts->onSectorSplit(e);
+            // updateFromChannels' third channel: the tyre compounds.
+            carAvatar.updateTyreCompoundChannel();
             // The page's lap fields after them (an instrument line).
             if (raceManager->rts && (!laps.empty() || !splits.empty())) {
                 const auto f = app::pageLapFields(*raceManager->rts, 0);

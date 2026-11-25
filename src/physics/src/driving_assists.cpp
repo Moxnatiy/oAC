@@ -3,6 +3,8 @@
 #include "physics/car.h"
 #include "physics/engine.h"
 
+#include <algorithm>
+
 namespace oac::physics {
 
 DrivingAssists DrivingAssists::read(const config::Ini* a, const config::Ini* controls) {
@@ -66,12 +68,13 @@ void DrivingAssists::apply(Car& car, PhysicsEngine& engine) const {
     if (clutchOn) car.autoClutch().useAutoOnChange = true;
     // Offline only (no ACClient): DAMAGE · 0.01f → mechanicalDamageRate,
     // FUEL_RATE → fuelConsumptionRate, TYRE_WEAR → tyreConsumptionRate,
-    // TYRE_BLANKETS ≠ 0 → allowTyreBlankets. SLIPSTREAM → max(v, 1) for car
-    // 0's setSlipStreamEffects: not ported (one car).
+    // TYRE_BLANKETS ≠ 0 → allowTyreBlankets. SLIPSTREAM → max(v, 1): car 0's
+    // CarAvatar::setSlipStreamEffects(v, 1) (the others' (1, v): one car here).
     engine.mechanicalDamageRate = static_cast<float>(damage) * 0.01f;
     engine.fuelConsumptionRate = fuelRate;
     engine.tyreConsumptionRate = tyreWear;
     engine.allowTyreBlankets = tyreBlankets != 0;
+    car.setSlipStreamEffects(std::max(slipStream, 1.0f), 1.0f);
 }
 
 } // namespace oac::physics

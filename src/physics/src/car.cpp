@@ -118,6 +118,26 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
             body_->addBoxCollider(centre, size, 4, 1, physicsGUID_ + 1);
         }
     }
+    // Car::Car (0x14026bf00), after the tyres' onStepCompleted handlers:
+    // the four tyres' compound counts equal → each of tyres[0]'s names into
+    // tyreCompounds, "TYRE COMPOUND: %S"; else "ERROR: Tyre compound count
+    // does not match!". Then initHeaveSprings (not ported).
+    {
+        const std::size_t n = tyres_[0]->compounds().size();
+        if (tyres_[1]->compounds().size() == n && tyres_[2]->compounds().size() == n && tyres_[3]->compounds().size() == n) {
+            for (const TyreCompound& c : tyres_[0]->compounds()) {
+                tyreCompounds.push_back(c.name);
+                std::printf("TYRE COMPOUND: %s\n", c.name.c_str());
+            }
+        } else {
+            std::printf("ERROR: Tyre compound count does not match!\n");
+        }
+    }
+    // Each tyre's setCompound fires Car::evOnTyreCompoundChanged.
+    for (auto& t : tyres_)
+        t->onCompoundChanged = [this](int tyre, int compound) {
+            for (auto& h : evOnTyreCompoundChanged) h(tyre, compound);
+        };
     // Car::Car, after initHeaveSprings (0x14026bf00; car_ctor): the ride
     // height's pickup points take the front and rear suspensions' base z.
     ridePickupPoint_[0].z = suspensions_[0]->getBasePosition().z;
@@ -406,6 +426,13 @@ float Car::getCGHeight() const {
     return body_->getPosition().y - s * 0.25f;
 }
 
+void Car::setSlipStreamEffects(float receive, float speedFactor) {
+    std::printf("Car::setSlipStreamEffects: receive:%f speed_factor:%f\n", static_cast<double>(receive),
+                static_cast<double>(speedFactor));
+    slipStreamEffectGain = 1.0f;
+    slipStreamSpeedFactor = speedFactor * 0.5f;
+}
+
 void Car::setRestrictor(float value) {
     const float v = value * 0.00249999994f;
     float r = 1.0f;
@@ -501,9 +528,17 @@ void Car::getPhysicsState(CarPhysicsState& s) {
         Tyre& t = *tyres_[i];
         const TyreStatus& st = t.status();
         getTyreThermalState(i, s.tyreThermalStates[i]);
-        // modelData.maxWearKM is 0 in this port (its only writers: the ctor's
-        // 0 and the compound copy), so wear = −1 and wearMult is not written.
-        s.wear[i] = -1.0f;
+        // modelData.maxWearKM 0 → wear −1 (wearMult left); else wear =
+        // (float)min(virtualKM / (double)maxWearKM, 1.0) and wearMult =
+        // status.wearMult (the compound's "MAX WEAR AT" vKM, tyre.cpp).
+        if (t.maxWearKM() == 0.0f) {
+            s.wear[i] = -1.0f;
+        } else {
+            double w = st.virtualKM / static_cast<double>(t.maxWearKM());
+            if (1.0 <= w) w = 1.0;
+            s.wear[i] = static_cast<float>(w);
+            s.wearMult[i] = st.wearMult;
+        }
         s.tyreFlatSpot[i] = static_cast<float>(st.flatSpot);
         s.susDamage[i] = 0.0f; // ISuspension +0x88: the damage is not ported
         s.tyreInflation[i] = st.inflation;

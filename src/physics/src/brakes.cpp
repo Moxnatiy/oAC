@@ -53,6 +53,15 @@ BrakeSystem::BrakeSystem(const config::Ini& ini, const config::Ini* setupIni) {
     }
 }
 
+void BrakeSystem::setManualFrontBias(int dir) {
+    if (!hasCockpitBias) return;
+    if (-1.0f == biasOverride) biasOverride = frontBias;
+    const float v = static_cast<float>(dir) * biasStep + biasOverride;
+    if (v > limitUp) biasOverride = limitUp;
+    else if (v >= limitDown) biasOverride = v;
+    else biasOverride = limitDown;
+}
+
 void BrakeSystem::reset(float ambientTemperature) {
     biasOverride = -1.0f;
     for (auto& d : discs) d.t = ambientTemperature;

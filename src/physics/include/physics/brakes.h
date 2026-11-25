@@ -50,6 +50,12 @@ public:
     void reset(float ambientTemperature);
 
     float getFrontBias() const { return biasOverride == -1.0f ? frontBias : biasOverride; } // 0x14028d630
+    // setManualFrontBias(dir) (0x14028e5d0; CarAvatar::setFrontBias's
+    // lambda 6daa985b): with hasCockpitBias — biasOverride −1 (0x1404abb9c)
+    // first takes frontBias; v = (float)dir · biasStep + biasOverride; above
+    // limitUp → limitUp (COMISS/JA), v ≥ limitDown → v, else (a NaN too)
+    // limitDown.
+    void setManualFrontBias(int dir);
     float getBrakePower() const { return brakePower; }                                      // 0x14028d620
 
     // The fields as acs.pdb names them; frontBias and brakePowerMultiplier are

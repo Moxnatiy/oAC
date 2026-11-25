@@ -79,6 +79,10 @@ struct TyreStatus {
 // copies into the tyre that are used so far.
 struct TyreCompound {
     std::string name; // NAME — CarAvatar::setTyreCompound finds compounds by it
+    std::string shortName; // SHORT_NAME (TyreCompoundDef +0x28)
+    // TyreModelData::maxWearKM / maxWearMult (+0x1f0 / +0x1f4): the wear
+    // curve's lowest point, "MAX WEAR AT" (0 / 100 when no point is below 100).
+    float maxWearKM = 0.0f, maxWearMult = 100.0f;
     // TyreData
     float width = 0, radius = 0, k = 0, d = 0, angularInertia = 0, rimRadius = 0, radiusRaiseK = 0;
     // TyreData's thermal keys, from [THERMAL_FRONT] / [THERMAL_REAR] (+_n);
@@ -133,8 +137,11 @@ public:
     void reset();          // 0x140283380
 
     // Tyre::setCompound (0x1402834e0): the compound's data into the tyre;
-    // pressureStatic = pressureDynamic = its PRESSURE_STATIC.
+    // pressureStatic = pressureDynamic = its PRESSURE_STATIC; then the
+    // resets and Car::evOnTyreCompoundChanged(tyre index, compound).
     void setCompound(int index);
+    // Car::evOnTyreCompoundChanged as this tyre fires it (the Car sets it).
+    std::function<void(int tyre, int compound)> onCompoundChanged;
     int compound() const { return compound_; }
     const std::vector<TyreCompound>& compounds() const { return compounds_; }
     // The field the PRESSURE_x setup item is connected to.
@@ -151,6 +158,7 @@ public:
     float angularInertia() const { return angularInertia_; } // data.angularInertia
     float radius() const { return radius_; }                 // data.radius
     float blisterThreshold() const { return blisterThreshold_; } // data.blisterThreshold
+    float maxWearKM() const { return maxWearKM_; }               // modelData.maxWearKM
     float absOverride() const { return absOverride_; }
     // Tyre::absOverride, written by ABS::step (0x14028f610) and
     // AIDriver::stepSuperhuman (0x1402a2a60).
@@ -279,6 +287,7 @@ private:
     // TyreData
     float width_ = 0, radius_ = 0, k_ = 0, d_ = 0, angularInertia_ = 0, rimRadius_ = 0, radiusRaiseK_ = 0;
     float grainThreshold_ = 0, blisterThreshold_ = 9000.0f, grainGamma_ = 1.0f, blisterGamma_ = 1.0f;
+    float maxWearKM_ = 0.0f; // modelData.maxWearKM (+0x1f0 of TyreModelData)
     float grainGain_ = 0, blisterGain_ = 0, softnessIndex_ = 0;
     static constexpr float flatSpotK_ = 0.15f; // Tyre::flatSpotK (+0x650, const), Tyre ctor: 0.15 (0x3e19999a)
     // TyreModelData (the parts used)

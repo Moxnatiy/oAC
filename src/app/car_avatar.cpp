@@ -26,6 +26,89 @@ void CarAvatar::initPhysicsInfo(physics::Car& car) {
     physicsInfo.maxGear = static_cast<int>(car.drivetrain().gears.size()) - 2;
     physicsInfo.minHeightM = car.setupManager().minimumHeight_m;
     physicsInfo.powerClassIndex = car.powerClassIndex();
+    physicsInfo.tyreCompounds = car.tyreCompounds; // Car::tyreCompounds
+}
+
+void CarAvatar::attachTyreCompoundChannel() {
+    if (!physics) return;
+    physics->evOnTyreCompoundChanged.push_back([this](int tyre, int compound) {
+        std::lock_guard<std::mutex> lock(chTyreCompoundMutex);
+        chTyreCompound.emplace_back(tyre, compound);
+    });
+}
+
+void CarAvatar::updateTyreCompoundChannel() {
+    std::vector<std::pair<int, int>> items;
+    {
+        std::lock_guard<std::mutex> lock(chTyreCompoundMutex);
+        items.swap(chTyreCompound);
+    }
+    for (const auto& [tyre, compound] : items) {
+        currentTyreCompoundIndex[tyre] = compound;
+        // evOnTyreCompoundChanged({tyre, compound, tyreCompounds[compound]}):
+        // no handler ported.
+    }
+}
+
+std::string CarAvatar::getTyreCompound(int i, bool current) const {
+    if (current) {
+        const int c = currentTyreCompoundIndex[i];
+        return physicsInfo.tyreCompounds.at(static_cast<std::size_t>(c));
+    }
+    if (physics && static_cast<std::size_t>(i) < physics->tyre(0).compounds().size())
+        return physics->tyre(0).compounds()[static_cast<std::size_t>(i)].shortName;
+    return "";
+}
+
+int CarAvatar::getCurrentCompoundIdealPressure(int tyre) const {
+    if (guid != 0 || !physics) return 0;
+    const int c = currentTyreCompoundIndex[tyre];
+    const auto& defs = physics->tyre(tyre).compounds();
+    if (c < 0 || static_cast<std::size_t>(c) >= defs.size()) return 0;
+    return static_cast<int>(defs[static_cast<std::size_t>(c)].idealPressure);
+}
+
+int CarAvatar::getCurrentCompoundStaticPressure(int tyre) const {
+    if (guid != 0 || !physics) return 0;
+    const int c = currentTyreCompoundIndex[tyre];
+    const auto& defs = physics->tyre(tyre).compounds();
+    if (c < 0 || static_cast<std::size_t>(c) >= defs.size()) return 0;
+    return static_cast<int>(defs[static_cast<std::size_t>(c)].pressureStatic);
+}
+
+void CarAvatar::getDistancesOnSpline(const CarAvatar& other, float& ahead, float& behind) const {
+    ahead = other.physicsState.normalizedSplinePosition - physicsState.normalizedSplinePosition;
+    behind = physicsState.normalizedSplinePosition - other.physicsState.normalizedSplinePosition;
+    if (ahead < 0.0f) ahead = ahead + 1.0f;
+    if (behind < 0.0f) behind = behind + 1.0f;
+    const float len = physicsSession->engine().trackAI.bestLapSpline.spline.length();
+    ahead = len * ahead;
+    behind = len * behind;
+}
+
+double CarAvatar::getTimeDifferenceOnSpline(const CarAvatar& other) const {
+    float ahead = other.physicsState.normalizedSplinePosition - physicsState.normalizedSplinePosition;
+    float behind = physicsState.normalizedSplinePosition - other.physicsState.normalizedSplinePosition;
+    if (ahead < 0.0f) ahead = ahead + 1.0f;
+    if (behind < 0.0f) behind = behind + 1.0f;
+    const float len = physicsSession->engine().trackAI.bestLapSpline.spline.length();
+    ahead = ahead * len;
+    behind = behind * len;
+    float t;
+    if (behind <= ahead) {
+        const float v = other.physicsState.speed <= 0.100000001f ? 0.100000001f : other.physicsState.speed;
+        t = -(behind / v);
+    } else {
+        const float v = physicsState.speed <= 0.100000001f ? 0.100000001f : physicsState.speed;
+        t = ahead / v;
+    }
+    return static_cast<double>(t * 1000.0f);
+}
+
+void CarAvatar::setFrontBias(int dir) {
+    if (!physics) return;
+    physics::Car* c = physics;
+    physicsAvatar->executeOnPhysicsThread([c, dir] { c->brakeSystem().setManualFrontBias(dir); }); // lambda 6daa985b
 }
 
 void CarAvatar::setNewPhysicsState(physics::CarPhysicsState s, float dt) {
