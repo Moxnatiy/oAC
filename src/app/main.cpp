@@ -56,6 +56,7 @@
 #include "camera_on_board.h"
 #include "camera_drivable_manager.h"
 #include "model_boundaries.h"
+#include "car_avatar.h"
 #include "splash_screen.h"
 #include "sun_animator.h"
 #include "esc_menu.h"
@@ -646,11 +647,8 @@ int main(int argc, char** argv) {
     // The scene camera's nearPlane as setMode leaves it (eCar: 0.05f).
     float sceneNearPlane = 0.1f;
     bool f6WasDown = false; // ours: F6's edge (WM_KEYDOWN repeats are not)
-    // CarAvatar::graphicSteerLockDegrees (initPhysics): the car's
-    // steerLock, replaced by Documents' cfg/gameplay.ini [STEER_ANIMATION]
-    // MAX_DEGREES when that is non-zero and smaller.
-    float graphicSteerLockDegrees = 0.0f;
-    bool isDriverHR = true; // CarAvatar::isDriverHR
+    // Car 0's CarAvatar (car_avatar.h: the parts moved there so far).
+    app::CarAvatar carAvatar;
     // ACCameraManager's cameraOnBoard (eCockpit) for car 0, and the scene
     // camera it writes.
     std::optional<app::CameraOnBoard> onBoardCamera;
@@ -661,15 +659,6 @@ int main(int argc, char** argv) {
     render::Camera onBoardCam;
     bool f1WasDown = false;
     core::mat44f sceneCameraMatrix; // the scene camera's matrix of the last frame drawn
-    // Documents' cfg/video.ini [ASSETTOCORSA] LOCK_STEER, HIDE_ARMS,
-    // HIDE_STEER (CarAvatar's lockVirtualSteer, hideArmsInCockpit, hideSteer;
-    // initCommonPostPhysics 0x1400d6190: all three when the section exists).
-    bool lockVirtualSteer = false, hideArmsInCockpit = false, hideSteer = false;
-    if (const auto vi = config::Ini::load((documents / "cfg" / "video.ini").string()); vi && vi->hasSection("ASSETTOCORSA")) {
-        lockVirtualSteer = vi->getInt("ASSETTOCORSA", "LOCK_STEER").value_or(0) != 0;
-        hideArmsInCockpit = vi->getInt("ASSETTOCORSA", "HIDE_ARMS").value_or(0) != 0;
-        hideSteer = vi->getInt("ASSETTOCORSA", "HIDE_STEER").value_or(0) != 0;
-    }
     std::optional<app::KeyScript> keyScript; // --key-script
     if (!opt.keyScript.empty()) {
         std::string err;
@@ -816,11 +805,18 @@ int main(int argc, char** argv) {
             drivableCamera.emplace(drivableIni ? &*drivableIni : nullptr, managerIni ? &*managerIni : nullptr,
                                    onboardIni ? &*onboardIni : nullptr, carIniData ? &*carIniData : nullptr,
                                    dashIni ? &*dashIni : nullptr, chaseIni ? &*chaseIni : nullptr, bounds);
-            graphicSteerLockDegrees = physicsSession->car().steerLock();
-            if (const auto gp = config::Ini::load((documents / "cfg" / "gameplay.ini").string())) {
-                const float maxDeg = gp->getFloat("STEER_ANIMATION", "MAX_DEGREES").value_or(0.0f);
-                if (maxDeg != 0.0f && maxDeg < graphicSteerLockDegrees) graphicSteerLockDegrees = maxDeg;
-            }
+            // Car 0's CarAvatar: its physics, nodes and drivers; initPhysics'
+            // graphicSteerLockDegrees; initCommonPostPhysics' video.ini keys.
+            carAvatar.physics = &physicsSession->car();
+            carAvatar.bodyTransform = session->carNode;
+            carAvatar.steerTransformHR = session->steerTransform;
+            carAvatar.orgSteerMatrix = session->orgSteerMatrix;
+            carAvatar.driverModel_HR = session->driverHR.get();
+            carAvatar.driverModel_LR = session->driverLR.get();
+            const auto gameplayIni = config::Ini::load((documents / "cfg" / "gameplay.ini").string());
+            carAvatar.initGraphicSteerLock(gameplayIni ? &*gameplayIni : nullptr);
+            const auto videoIni = config::Ini::load((documents / "cfg" / "video.ini").string());
+            carAvatar.readVideoIni(videoIni ? &*videoIni : nullptr);
         }
         if (const auto li = config::Ini::load((opt.root / "system" / "cfg" / "lighting.ini").string())) {
             hdrMinExposure = li->getFloat("HDR", "MIN_EXPOSURE").value_or(0.0f);
@@ -1060,72 +1056,18 @@ int main(int argc, char** argv) {
                             physicsSession->car().drivetrain().currentGear - 1, c.isControlsLocked() ? 1 : 0, c.getSpeed() * 3.6f);
             }
             session->carNode->matrix = physicsSession->bodyMatrix();
-            // CarAvatar::update (0x1400db830) after bodyTransform: unless
-            // lockVirtualSteer with the camera on board (eCockpit, or
-            // eDrivable's eDash),
-            // steerTransformHR = XMMatrixMultiply(createFromAxisAngle((0,0,1),
-            // getGraphicSteerDeg() · 0.017453f (0x3c8ef998)), orgSteerMatrix).
-            // getGraphicSteerDeg (0x1400d34b0): (physicsState.steer /
-            // physics.steerLock) · graphicSteerLockDegrees.
-            // ACCameraManager::isCameraOnBoard (0x1400336f0): the focused car
-            // in eCockpit, or eDrivable's eDash.
-            const bool onBoard = cameraMode == app::CameraMode::Cockpit ||
-                                 (cameraMode == app::CameraMode::Drivable && drivableCamera &&
-                                  drivableCamera->currentMode == app::DrivableCamera::Dash);
-            const physics::Car& pc = physicsSession->car();
-            const float graphicSteerDeg = (pc.physicsStateSteer() / pc.steerLock()) * graphicSteerLockDegrees;
-            if (session->steerTransform) {
-                if (!lockVirtualSteer || !onBoard)
-                    session->steerTransform->matrix = core::mulXM(
-                        core::createFromAxisAngle({0.0f, 0.0f, 1.0f}, graphicSteerDeg * 0.0174530004f), session->orgSteerMatrix);
-                else
-                    session->steerTransform->matrix = session->orgSteerMatrix;
-            }
-            // The drivers: with lockVirtualSteer, lockAnimation = on board
-            // (and the locked position); HR active iff isDriverHR, LR the
-            // other; the shown one hidden in eStart (car 0 — the door open,
-            // CarAnimations), else shown unless eDash, the steer transform
-            // with it; HIDE_ARMS / HIDE_STEER hide it on board.
-            if (lockVirtualSteer)
-                for (app::DriverModel* d : {session->driverHR.get(), session->driverLR.get()})
-                    if (d) {
-                        d->lockAnimation = onBoard;
-                        if (onBoard) d->setLockedPosition();
-                    }
-            if (session->driverHR) session->driverHR->driverRoot->isActive = isDriverHR;
-            if (session->driverLR) session->driverLR->driverRoot->isActive = !isDriverHR;
-            if (app::DriverModel* d = isDriverHR ? session->driverHR.get() : session->driverLR.get()) {
-                if (cameraMode == app::CameraMode::Start) {
-                    d->setVisible(false);
-                } else {
-                    // eDrivable's eDash on the focused car (car 0).
-                    const bool dash = cameraMode == app::CameraMode::Drivable && drivableCamera &&
-                                      drivableCamera->currentMode == app::DrivableCamera::Dash;
-                    d->setVisible(!dash);
-                    if (session->steerTransform) session->steerTransform->isActive = !dash;
-                    if (hideArmsInCockpit) d->setVisible(!onBoard);
-                    if (hideSteer) {
-                        d->setVisible(!onBoard);
-                        if (session->steerTransform) session->steerTransform->isActive = !onBoard;
-                    }
-                }
-            }
-            // DriverModel::update, both (game objects of the CarAvatar,
-            // after its update).
-            for (app::DriverModel* d : {session->driverHR.get(), session->driverLR.get()})
-                if (d) {
-                    physics::Car& mc = physicsSession->car();
-                    app::DriverCarState ds;
-                    ds.graphicSteerDeg = graphicSteerDeg;
-                    ds.world = physicsSession->worldMatrix();
-                    ds.accG = mc.accG();
-                    ds.gear = mc.drivetrain().currentGear;                                 // Car::getPhysicsState
-                    ds.maxGear = static_cast<int>(mc.drivetrain().gears.size()) - 2;      // CarAvatar::initPhysics
-                    ds.engineRPM = mc.drivetrain().getEngineRPM();
-                    ds.gas = mc.controls.gas;
-                    ds.speed = mc.getSpeed();
-                    d->update(dt, ds, sceneCameraMatrix, onBoard);
-                }
+            // CarAvatar::update (car_avatar.h). ACCameraManager::
+            // isCameraOnBoard (0x1400336f0): the focused car in eCockpit, or
+            // eDrivable's eDash.
+            app::CarAvatarFrame cf;
+            cf.dt = dt;
+            cf.cameraMode = cameraMode;
+            cf.dash = cameraMode == app::CameraMode::Drivable && drivableCamera &&
+                      drivableCamera->currentMode == app::DrivableCamera::Dash;
+            cf.onBoard = cameraMode == app::CameraMode::Cockpit || cf.dash;
+            cf.worldMatrix = physicsSession->worldMatrix();
+            cf.sceneCamera = sceneCameraMatrix;
+            carAvatar.update(cf);
             // SuspensionAvatar::update (a game object of the CarAvatar).
             if (suspensionAvatar) suspensionAvatar->update(physicsSession->car());        }
         // --key-script: the events due by now (from TIME TO INIT); a click
@@ -1454,7 +1396,7 @@ int main(int argc, char** argv) {
                 // the ctor registers — and its place in the frame are not read).
                 sceneCameraMatrix = cam.matrix;
                 if (session->carLods && session->carNode)
-                    isDriverHR = session->carLods->updateLodVisibility({cam.matrix.M41, cam.matrix.M42, cam.matrix.M43}, cam.fov,
+                    carAvatar.isDriverHR = session->carLods->updateLodVisibility({cam.matrix.M41, cam.matrix.M42, cam.matrix.M43}, cam.fov,
                                                                        session->carNode->matrix,
                                                                        cameraMode == app::CameraMode::Track);
                 screen.setScene([&, cam, aspect, modeSplits, splits, camPos](render::GraphicsManager& gm) {

@@ -1453,7 +1453,7 @@
 | 0x1400d33e0 | 133 | `CarAvatar::getERSPower` |  |  |  |
 | 0x1400d3470 | 25 | `CarAvatar::getEdlOutLevel` |  |  |  |
 | 0x1400d3490 | 25 | `CarAvatar::getFFMult` |  |  |  |
-| 0x1400d34b0 | 37 | `CarAvatar::getGraphicSteerDeg` | x | x | src/app/benchmark.cpp, src/app/benchmark.h, src/app/driver_model.h, src/app/main.cpp |
+| 0x1400d34b0 | 37 | `CarAvatar::getGraphicSteerDeg` | x | x | src/app/benchmark.cpp, src/app/benchmark.h, src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/driver_model.h |
 | 0x1400d34e0 | 25 | `CarAvatar::getGraphicsOffset` |  |  |  |
 | 0x1400d3500 | 7 | `CarAvatar::getGuid` | x | x | src/app/driver_model.h |
 | 0x1400d3510 | 48 | `CarAvatar::getKmPerLiter` |  |  |  |
@@ -1478,12 +1478,12 @@
 | 0x1400d3b90 | 3110 | `CarAvatar::init3D` | x | x | src/app/session_view.cpp |
 | 0x1400d47c0 | 3871 | `CarAvatar::initCameraCar` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/main.cpp |
 | 0x1400d56e0 | 2729 | `CarAvatar::initCommon` | x | x | src/app/benchmark.cpp, src/app/physics_session.cpp, src/app/session_view.cpp, src/app/session_view.h, src/core/include/core/transform.h, src/physics/src/session.cpp |
-| 0x1400d6190 | 3480 | `CarAvatar::initCommonPostPhysics` | x | x | src/app/main.cpp |
+| 0x1400d6190 | 3480 | `CarAvatar::initCommonPostPhysics` | x | x | src/app/car_avatar.h, src/app/main.cpp |
 | 0x1400d6f30 | 1103 | `CarAvatar::initControls` | x | x | src/app/physics_session.cpp, src/app/physics_session.h, src/physics/include/physics/keyboard_car_control.h |
 | 0x1400d7380 | 399 | `CarAvatar::initDriver` | x | x | src/app/driver_model.cpp, src/app/driver_model.h, src/app/session_view.cpp |
 | 0x1400d7510 | 212 | `CarAvatar::initGhostCar` |  |  |  |
 | 0x1400d75f0 | 103 | `CarAvatar::initMirrorMaterials` |  |  |  |
-| 0x1400d7660 | 5154 | `CarAvatar::initPhysics` | x | x | src/app/benchmark.cpp, src/app/main.cpp, src/app/model_boundaries.h, src/app/physics_session.cpp, src/physics/include/physics/car.h, src/physics/include/physics/session.h |
+| 0x1400d7660 | 5154 | `CarAvatar::initPhysics` | x | x | src/app/benchmark.cpp, src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/model_boundaries.h, src/app/physics_session.cpp, src/physics/include/physics/car.h, src/physics/include/physics/session.h |
 | 0x1400d8a90 | 21 | `CarAvatar::isAbsAvailable` |  |  |  |
 | 0x1400d8ab0 | 40 | `CarAvatar::isAbsEnabled` |  |  |  |
 | 0x1400d8ae0 | 83 | `CarAvatar::isAbsInAction` |  |  |  |
@@ -1552,7 +1552,7 @@
 | 0x1400daef0 | 145 | `H::?$EventTriggerOnChange::update` |  |  |  |
 | 0x1400daf90 | 1400 | `AbsNotifier::update` |  |  |  |
 | 0x1400db510 | 794 | `BrakeBiasNotifier::update` |  |  |  |
-| 0x1400db830 | 1453 | `CarAvatar::update` | x | x | src/app/main.cpp, src/model/include/model/kn5_flatten.h |
+| 0x1400db830 | 1453 | `CarAvatar::update` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/main.cpp, src/model/include/model/kn5_flatten.h |
 | 0x1400dbde0 | 904 | `EngineBrakeNotifier::update` |  |  |  |
 | 0x1400dc170 | 771 | `MGUHModeNotifier::update` |  |  |  |
 | 0x1400dc480 | 737 | `MGUKDeliveryNotifier::update` |  |  |  |
@@ -1922,7 +1922,7 @@
 | 0x140199330 | 7 | `Sim::getFocusedCarIndex` | x | x | src/app/benchmark.cpp |
 | 0x140199340 | 5 | `MouseHider::getForceMouseHide` |  |  |  |
 | 0x140199350 | 731 | `Sim::getNationFlag` |  |  |  |
-| 0x140199630 | 8 | `Sim::getSceneCamera` | x |  |  |
+| 0x140199630 | 8 | `Sim::getSceneCamera` | x | x | src/app/car_avatar.h |
 | 0x140199640 | 339 | `Sim::getTrackData` |  |  |  |
 | 0x1401997a0 | 860 | `Sim::initCubemaps` | x | x | src/app/main.cpp, src/app/sim_cubemaps.h |
 | 0x140199b00 | 616 | `Sim::initHDRLevels` | x | x | src/app/main.cpp |
@@ -3279,7 +3279,7 @@
 | 0x1400fb260 | 798 | `DriverModel::loadDriverSkin` | x | x | src/app/driver_model.cpp |
 | 0x1400fb580 | 29 | `DriverModel::setLockedPosition` | x | x | src/app/driver_model.h |
 | 0x1400fb5a0 | 37 | `DriverModel::setVisible` | x | x | src/app/driver_model.h |
-| 0x1400fb5d0 | 961 | `DriverModel::update` | x | x | src/app/driver_model.cpp, src/app/driver_model.h, src/app/main.cpp |
+| 0x1400fb5d0 | 961 | `DriverModel::update` | x | x | src/app/car_avatar.cpp, src/app/driver_model.cpp, src/app/driver_model.h |
 | 0x1400fb9a0 | 1005 | `DriverModel::updateHeadMovement` | x | x | src/app/driver_model.cpp, src/app/driver_model.h |
 
 ## PitCrew.obj — 58 functions, 17103 bytes
@@ -4000,7 +4000,7 @@
 | 0x1400335a0 | 233 | `_N::?$Event::addHandler` |  |  |  |
 | 0x140033690 | 63 | `ACCameraManager::fadeIn` | x | x | src/app/camera_fade.cpp, src/app/camera_fade.h |
 | 0x1400336d0 | 19 | `Sim::getCarsCount` |  |  |  |
-| 0x1400336f0 | 111 | `ACCameraManager::isCameraOnBoard` | x | x | src/app/main.cpp |
+| 0x1400336f0 | 111 | `ACCameraManager::isCameraOnBoard` | x | x | src/app/car_avatar.h, src/app/main.cpp |
 | 0x140033760 | 14 | `ACCameraManager::isVirtualMirrorOn` |  |  |  |
 | 0x140033770 | 68 | `ksRand` | x | x | src/app/car_brake_lights.cpp, src/core/include/core/random.h |
 | 0x1400337c0 | 30 | `ksRand` | x | x | src/core/include/core/random.h |
@@ -4308,13 +4308,13 @@
 | 0x1400e3ef0 | 146 | `UCarLodDef::?$vector::_Reserve` |  |  |  |
 | 0x1400e3f90 | 8 | `V<lambda_fd376660de336779c9d4ebdecdddf5e0>::U?$_Callable_obj::?$_Func_impl::_Target_type` |  |  |  |
 | 0x1400e3fa0 | 969 | `CarLodManager::initNoBodyNodes` | x |  |  |
-| 0x1400e4370 | 3103 | `CarLodManager::loadLod` | x | x | src/app/car_lod_manager.cpp, src/app/car_lod_manager.h, src/app/main.cpp, src/app/session_view.cpp, src/app/session_view.h, src/app/suspension_avatar.h, src/render/include/render/scene_kn5.h |
+| 0x1400e4370 | 3103 | `CarLodManager::loadLod` | x | x | src/app/car_avatar.h, src/app/car_lod_manager.cpp, src/app/car_lod_manager.h, src/app/main.cpp, src/app/session_view.cpp, src/app/session_view.h, src/app/suspension_avatar.h, src/render/include/render/scene_kn5.h |
 | 0x1400e4f90 | 936 | `loadNode` |  |  |  |
 | 0x1400e5340 | 278 | `mat44f::print` | x | x | src/app/car_lod_manager.h |
 | 0x1400e5460 | 144 | `PEAVNode::?$vector::push_back` |  |  |  |
 | 0x1400e54f0 | 711 | `CarLodManager::renderHUD` |  |  |  |
 | 0x1400e57c0 | 71 | `CarLodManager::update` | x |  |  |
-| 0x1400e5810 | 651 | `CarLodManager::updateLodVisibility` | x | x | src/app/benchmark.cpp, src/app/car_lod_manager.cpp, src/app/car_lod_manager.h, src/app/main.cpp |
+| 0x1400e5810 | 651 | `CarLodManager::updateLodVisibility` | x | x | src/app/benchmark.cpp, src/app/car_avatar.h, src/app/car_lod_manager.cpp, src/app/car_lod_manager.h, src/app/main.cpp |
 | 0x1400e5aa0 | 384 | `writeNode` |  |  |  |
 
 ## CarBrakeLights.obj — 14 functions, 11685 bytes

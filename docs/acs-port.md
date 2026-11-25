@@ -52,7 +52,7 @@ classes. Ours follow them:
 |---|---|---|
 | `sim.obj` (`Sim`, 51.7 KB, 63 % ported) | spread over `main.cpp`, `session_view.cpp` (initSceneGraph), `sim_cubemaps.*`, `start_game.*` | `sim.h/.cpp` (`Sim`), keeping `sim_cubemaps` only if it is the original's split |
 | `acs.obj` (wWinMain, 13.2 KB) | `main.cpp`, `race_ini_check.*`, `video_settings.*` | `main.cpp` = acs.obj |
-| `CarAvatar.obj` (63.9 KB, 43 %) | `main.cpp` (update: wheel, drivers, door), `physics_session.*` (initPhysics, controls, queues), `session_view.cpp` (init3D, initDriver), `camera_car_manager.cpp` (initCameraCar), `model_boundaries.*` | `car_avatar.h/.cpp` (`CarAvatar`) |
+| `CarAvatar.obj` (63.9 KB, 43 %) | **started 2026-11-25**: `car_avatar.*` holds `update`'s wheel and driver part, `getGraphicSteerDeg`, initPhysics' graphicSteerLockDegrees, initCommonPostPhysics' video.ini keys (moved out of `main.cpp`, no behaviour change: the driver shot and orig_case3 identical). Still elsewhere: `physics_session.*` (initPhysics, controls, queues), `session_view.cpp` (init3D, initDriver), `camera_car_manager.cpp` (initCameraCar), `model_boundaries.*` (computeAAModelBoundaries belongs to KunosSim's `ModelBoundaries`) | `car_avatar.h/.cpp` (`CarAvatar`) |
 | `PhysicsAvatar.obj`, `PhysicsDriveThread.obj` | `physics_session.*`, physics' `drive_loop` | `physics_avatar.*`, `physics_drive_thread.*` |
 | `TrackAvatar.obj` (29.3 KB, 47 %) | `session_view.cpp`, physics' `track_surfaces` | `track_avatar.*` |
 | `ACCameraManager.obj` (12.4 KB, 48 %) | `camera_fade.*`, `main.cpp` (modes, keys) | `ac_camera_manager.*` (`ACCameraManager`, its fade inside) |
