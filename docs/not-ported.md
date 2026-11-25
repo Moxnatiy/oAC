@@ -99,6 +99,60 @@ ported") and are added here when a port meets them again.
 | `Sim::unloadMeshResources` | 0x14019edd0 | not read (frees the meshes' CPU copies) | kept |
 | `Sim::getTrackData`, `getNationFlag`, `setSplashLoadingCar`, `writeOutputJson`, `addForm`, `activatePauseMenu`, `render`, `renderHUD` | 0x140199640, 0x140199350, 0x14019e7e0, 0x14019f950, 0x140197ae0, 0x140197840, 0x14019e4b0, 0x14019e4f0 | the apps, the pause menu, the output json | `renderHUD`'s start lights are in main.cpp's drawSplash |
 
+## The renderer (KunosSim)
+
+From the whole-library inventory of 2026-11-25
+(`reference/kunossim-functions.md`, `tools/acs_inventory.py --lib KunosSim`:
+729 functions, 184 KB; 54 % read and 52 % ported by size). Left out here:
+STL instantiations (`vector::_Reallocate`, `_Reserve`, `push_back`, the
+`std::function` `_Func_impl` thunks, `codecvt_utf8`) — library code, rule
+15 — and destructors whose only job is freeing members. "Not read" means
+the purpose below is the name's, not established.
+
+### Reachable in a 1.16.4 session, with a stand-in
+
+| function | address | called by | waits on | stand-in now |
+|---|---|---|---|---|
+| `GLRenderer::initFullScreenQuad`, `fullScreenQuad` | 0x1401feb30, 0x1401feaa0 | `GraphicsManager`'s ctor; YEBIS' FXAA and depth resolve, `CameraForward::solveBlur` | the post-processing path | `fullScreenQuad` must be false (`gl_renderer.h`) |
+| `CameraForward::renderBlurred`, `solveBlur`, `setSolveBlurRenderTarget` | 0x14021fde0, 0x140220280, 0x140220250 | `CameraForward::render` with `useBlur`, `CameraForwardYebis::renderApplyEffect` with motion blur | motion blur (needs ppHDREnabled / YEBIS motion blur) | the scene pass alone (exact while `useBlur` is false, ksCameraYebis.md) |
+| `CameraForward::onResize`, `preparePostRenderTargets`, `resetHDR`, `setBloomBaseLevel`, `setBloomLevel`, `setHighPassThreshold` | 0x14021f990, 0x14021fac0, 0x140220150, 0x140220170, 0x140220190, 0x140220230 | the window's resize, PostProcessEffectsUpdater | resizing; the post-process settings | the window is not resized; the two R8G8B8A8 `postTempTargets` not made |
+| `HDR::HDR`, `begin`, `reset` | 0x14022d430, 0x14022e0d0, 0x14022e160 | `CameraForward::onResize` only when `hdr` exists | — | none: `hdr` is null from CameraForward's ctor in 1.16.4 (ksCameraYebis.md), so unreachable |
+| `GraphicsManager::onResize`, `setRenderTarget` (read), `setTextureRT`, `setDepthTextureRT`, `getShadowMapBias`, `RenderState` | 0x140204330, 0x140204760, 0x140204cd0, 0x140204630, 0x140202c90, 0x140201f80 | the cameras, the window | resizing; the render-state stack | `render::` sets the targets itself (KunosSim.md "setRenderTarget") |
+| `GraphicsManager::beginMainRenderPass`, `endMainRenderPass` | 0x140202570, 0x140202840 | `CameraForward::render` | — | none (5-byte bodies: nothing to do in 1.16.4, not read) |
+| `GPUProfiler` (ctor, `beginFrame`, `endFrame`, `triggerQuery`, `getQuery`, `hasQuery`, `fetchResults`, `getResults`, `setActive`) | 0x140227f70, 0x140228350, 0x1402283f0, 0x1402288b0, 0x140228500, 0x140228680, 0x1402284a0, 0x140228650, 0x1402288a0 | every pass (`SHADOW_MAP`, `MAIN_PASS`, `CUBEMAP`, `YEBIS`) | the profiler display | no queries |
+| `SkyBox`'s cloud list (`CloudBillboard`), `SkyBox::renderClouds` | 0x14021cce0 … | `SkyBox::render` | the clouds | `--clouds` measured from the original (ours, KunosSim.md "The sky") |
+| `NodeBoundingSphere` (ctor, `applyNoCull`, `render` (read)) | 0x140218a30, 0x140218b50, 0x140218b80 | the debug view | debug | none |
+| `Mesh::Mesh` (read), `Renderable::Renderable` (the Mesh's) | 0x140225ab0, 0x140225cf0 | KN5IO, ShapeBuilder | — | `render::Mesh` built field by field (no ctor cited) |
+| `Texture::Texture` ×4 (read), `release` | 0x1401fddc0, 0x1401fde40, 0x1401fde80, 0x1401fdec0, 0x1401fdf10 | KN5IO, the GUI | — | ours wraps `kgl::Texture` |
+| `Font::cleanup`, `setColor` ×2 | 0x140200f30, 0x140201530, 0x1402015b0 | ksGUI | — | the colour passed per draw |
+| `RenderWindow` (ctor (read), `onKeyDown`, `onKeyUp`, `onChar`, `onMouseWheel`, `onResize`, `onClose`, `hasFocus`, `setFocus`, `step`) | 0x1401fd640, 0x1401fda30, 0x1401fdaa0, 0x1401fd950, 0x1401fdca0, 0x1401fdd20, 0x1401fd9c0, 0x1401fd930, 0x1401fdd90, 0x1401fdda0 | the Win32 message loop | — | SDL's events in `main.cpp` (ours) |
+| `Camera::Camera`, `setClearColor` | 0x14020ea40, 0x14020fbe0 | every camera | — | `render::Camera`'s defaults (not cited to the ctor) |
+| `Camera::renderAxis` (read) | 0x14020f360 | `renderPass` when `axisRenderingMode` ≠ 0 | debug | skipped |
+| `Curve::print` (read) | 0x140207350 | debug | — | none |
+| `AnimationPlayer::isAnimatingNode` | 0x140208d00 | not read | — | — |
+| `Node::renderAudio` | 0x14020e5a0 | the scene graph | FMOD (phase 6) | none |
+
+### Not reached by a 1.16.4 desktop session (VR, triple screen, tools)
+
+| function | address | what (from the name unless read) | waits on |
+|---|---|---|---|
+| `StereoCameraForwardVive` — 30 functions (`StereoCameraVive` ctor, `configureOpenVR`, `initOpenVR`, `UpdateHMDMatrixPose`, `computeEyePoses`, `computeCameraMatrix`, `viveRenderPass`, `render`, `renderNoPP`, `renderYebis`, `renderMirrorTexture`, `finishRendering`, eye distance and render multiplier) | 0x140220b80 – 0x140224620 | OpenVR | VR (phase 8, `ViveManager`) |
+| `StereoCameraForward` — 15 functions (ctor, `Init`, `initOculus`, `computeEyePoses`, `computeCameraMatrix`, `oculusRenderPass`, `render` (read), `renderNoPP`, `renderYebis`, `renderMirrorTexture`, `finishRendering`) | 0x140211370 – 0x140213f40 | LibOVR | VR (`OculusManager`) |
+| `CameraTripleScreen` (ctor, `TripleScreenData`, `beginVirtualScreenPass`, `renderPass`, a lambda) | 0x1402248e0, 0x140224ba0, 0x140224e30, 0x140225180, 0x140224dc0 | `video.ini` triple screen | the triple-screen mode |
+| `CameraMirror` (ctor, `renderOpaque`, `renderTransparent`), `RenderTarget` (ctor (read), `clear`), `DynamicBuffer` (ctor, `commit`, `render`) | 0x14021bd10, 0x14021bd80, 0x14021bf30, 0x14021c030, 0x14021c1f0, 0x14021c360, 0x14021c4e0, 0x14021c540 | the mirrors | `CarMirrorManager`, `VirtualMirrorRenderer` (phase 2) |
+| `StringBlitter3D` (ctor, `blitString` ×2, `blitStringV2`, `getStringWidth`, `initCoords`, `initTexture`, `setColor`, `setScaleConst`), `TextNode` (ctor, `render`) | 0x14020ff70 – 0x140211360, 0x14021ad10, 0x14021ae50 | 3D text | `CarLabel`, `DriverNameDisplayer` (phase 3) |
+| `Camera::moveForward`, `moveRight`, `moveUpWorld`, `rotateOnAxis`, `rotateRoll`, `renderCameraCustomPerspective`, `XMMatrixPerspectiveOffCenterRH` | 0x14020f0a0, 0x14020f0f0, 0x14020f130, 0x14020f9f0, 0x14020fb30, 0x14020f720, 0x14020ed30 | the free cameras, the stereo projection | `CinematicFreeCamera`, `CameraOnBoardFree` (phase 1), VR |
+| `CameraMouseControlBase` (ctor, `mouseLook`, `stepKeyboard`, `update`, getters) | 0x14020fc20, 0x14020fcc0, 0x14020fe00, 0x14020ff30, 0x14020fcb0 | mouse/keyboard camera control | the free cameras (phase 1) |
+| `RayPicker` (ctor, `onNode`, `pick`, two lambdas), `Collisions::rayMeshIntersect` | 0x14044c3b0, 0x14044c510, 0x14044c8c0, 0x14044cdd0 | picking a node under the mouse | `DebugVisualizer`, the editor tools (phase 5) |
+| `SceneGraphCloner` (ctor, `cloneGraph`, `cloneNode`, `getClonedNode`) | 0x1402179f0, 0x140217a40, 0x140217a80, 0x140217b30 | copying a node tree | its callers not established |
+| `MatrixStack` (ctor, `getCurrentMatrix`, `multMatrix`, `popMatrix`, `pushAndSetMatrix`, `reset`) | 0x14044cc00 – 0x14044cd90 | not read | its callers not established |
+| `ShapeRenderer::renderBox`, `GLRenderer::spline`, `vertex3fv` | 0x140219270, 0x1401ff940, 0x1401ffc00 | debug drawing | `DebugVisualizer` (phase 5) |
+| `Node::printTree` | 0x14020e270 | debug | — |
+| `Triangle::computeArea` | 0x14020bcb0 | not read | its callers not established |
+| `SignalGenerator::ksSawToothWave`, `ksSquareWave`; `SinSignalGenerator` | 0x14022d2a0, 0x14022d2d0, 0x1402188b0 | signal shapes | their callers not established (AnimatedLights?) |
+| `GameTime` ctor, `ResourceStore` ctor, `IndexBuffer` ctor, `ShaderResource` ctor, `MaterialFilter` ctor, `MaterialList` ctor, `Material`'s `MaterialResource` | 0x14044c1d0, 0x1401fff90, 0x140227750, 0x14022d320, 0x140219d30, 0x14022b5a0, 0x140209bd0 | trivial constructors | — (ours build the same fields; ctor not cited) |
+| `StackWalker` (16 functions), `Win32FaultHandler`, `InstallFaultHandler`, `CrashGuard` (read), `DebugTimer`, `DebugLog`'s UTF-8 codec | 0x14022e1b0 – 0x140230250, 0x14022d190, 0x14022d180, 0x140218800, 0x1402190f0 | crash dumps and timers (Windows) | not part of the port's behaviour | none |
+
 ## Readers met with a part not read
 
 | function | address | the part | stand-in |

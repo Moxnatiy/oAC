@@ -96,8 +96,9 @@ NEGATIVE = re.compile(r"not (ported|read|reversed|implemented|established|audite
 WORD = re.compile(r"\b_?d[A-Z][A-Za-z0-9_]*\b")  # ODE's C functions: dWorldStep, _dSolveL1, …
 
 
-# Generated checklists list every function: they are not notes.
-GENERATED = {"acs-functions.md", "acs-objects.md", "coverage.md"}
+# Generated checklists list every function: they are not notes. The register
+# of functions not ported (rule 18) names them precisely because they are not.
+GENERATED = {"acs-functions.md", "acs-objects.md", "coverage.md", "not-ported.md"}
 
 
 def citations(paths, suffixes):
@@ -105,7 +106,8 @@ def citations(paths, suffixes):
     for base in paths:
         files = [base] if base.is_file() else base.rglob("*")
         for f in files:
-            if f.is_file() and f.suffix in suffixes and f.name not in GENERATED:
+            if (f.is_file() and f.suffix in suffixes and f.name not in GENERATED
+                    and not f.name.endswith(("-functions.md", "-objects.md"))):
                 for line in f.read_text(errors="ignore").splitlines():
                     if NEGATIVE.search(line):
                         continue
