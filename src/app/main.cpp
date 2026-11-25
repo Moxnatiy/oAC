@@ -625,6 +625,7 @@ int main(int argc, char** argv) {
     }
     std::optional<app::SunAnimator> sunAnimator;
     app::WeatherManager weatherManager; // Sim::Sim's WEATHER_MANAGER game object
+    std::optional<app::TrackAvatar> trackAvatar; // Sim::loadTrack's
     app::Sim sim;                // sim.obj (sim.h: its main-thread channel so far)
     app::AsyncKeyState asyncKeys; // GetAsyncKeyState for the physics thread
     std::unique_ptr<app::PhysicsSession> physicsSession;
@@ -732,7 +733,13 @@ int main(int argc, char** argv) {
         // (TrackAvatar's data/lighting.ini), then the cars.
         if (!bench && raceIniData) {
             sunAnimator = app::initLighting(*raceIniData, *screen.graphics());
-            app::loadTrackLighting("content/tracks/" + track, *screen.graphics());
+            // Sim::loadTrack's TrackAvatar: its dynamic objects draw on the
+            // main thread's rand here (initDynamicObjects, after init3D and
+            // initPhysics — neither draws), before initOffline's wind and
+            // skin draws; the models load with the scene below.
+            trackAvatar.emplace(opt.root, track, layout);
+            trackAvatar->drawDynamicObjects(mainRng);
+            app::loadTrackLighting(trackAvatar->getDataFolder(), *screen.graphics());
         }
         // The physics of car 0 and the track (initOffline's physics side,
         // with the skin's draw in its place; in the original the track's
@@ -771,7 +778,11 @@ int main(int argc, char** argv) {
                 });
             }
         }
+        request.trackAvatar = trackAvatar ? &*trackAvatar : nullptr;
         session = app::loadSessionView(request);
+        // TrackAvatar's ctor ends with the best-lap spline's length.
+        if (trackAvatar && physicsSession)
+            trackAvatar->setTrackLength(physicsSession->engine().trackAI.bestLapSpline.spline.length());
         if (!session) return false;
         if (!session->carNode) {
             physicsAvatar.reset();
@@ -857,7 +868,7 @@ int main(int argc, char** argv) {
         // track node, laid on the track by Track::rayCast; the data folder
         // as loadTrackLighting takes it.
         if (physicsSession && screen.graphics())
-            idealLine = app::addIdealLine(opt.root, "content/tracks/" + track, *screen.graphics(),
+            idealLine = app::addIdealLine(opt.root, physics::trackDataFolder(track, layout), *screen.graphics(),
                                           physicsSession->trackSurfaces(), *session->trackNode);
         // DrivingAssistManager (0x1400fbd90): Documents' cfg/assists.ini
         // [ASSISTS] IDEAL_LINE ≠ 0 (getInt: a missing key is 0).
@@ -1077,6 +1088,9 @@ int main(int argc, char** argv) {
         // +0x150) — the in-race PauseMenu, not the ESCMenu shown after
         // loading; PauseMenu is not ported (hidden), so never paused here.
         if (sunAnimator) sunAnimator->update(*screen.graphics(), dt, false, skyBox.get());
+        // TrackAvatar::update (a game object; its place among the others is
+        // not read): the dynamic objects move.
+        if (trackAvatar && session) trackAvatar->update(dt);
         // Sim::update: the functions the physics thread queued for this one.
         sim.runMainThreadFunctions();
         // PhysicsAvatar::update: car 0's physicsState from the last step

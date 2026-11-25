@@ -13,6 +13,7 @@
 #include "gfx/debug_view.h"
 #include "model/kn5_flatten.h"
 #include "render/scene_kn5.h"
+#include "track_avatar.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -65,6 +66,9 @@ struct SessionRequest {
     const BenchmarkView* bench = nullptr;      // set: the replay's cars instead of `car`
     std::set<std::int32_t> dlcKeys;
     std::function<void(const std::string&)> splashMessage;
+    // The session's TrackAvatar (its models' rule, its dynamic objects);
+    // null: one is made here for the track and layout.
+    TrackAvatar* trackAvatar = nullptr;
 };
 
 // nullopt after printing the error (the original would stop at a critical error).

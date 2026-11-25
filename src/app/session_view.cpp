@@ -52,8 +52,6 @@ std::optional<model::Kn5File> loadKn5(const fs::path& root, const std::string& r
     return std::move(result.file);
 }
 
-bool isZero(const std::optional<core::vec3f>& v) { return !v || (v->x == 0 && v->y == 0 && v->z == 0); }
-
 } // namespace
 
 std::string carGuiName(const fs::path& root, const std::string& car, const std::set<std::int32_t>& dlcKeys) {
@@ -72,17 +70,13 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
 
     // TrackAvatar::TrackAvatar (0x1401c5513 / 0x1401c5596).
     message(r.layout.empty() ? "loading track " + r.track : "loading track " + r.track + " [" + r.layout + "]");
-    if (!r.layout.empty()) {
-        std::printf("ERROR: track layouts are not supported yet (which models ini a layout uses is not reversed)\n");
-        return std::nullopt;
-    }
-    // The track: every [MODEL_n] FILE of content/tracks/<track>/models.ini.
-    const std::string trackDir = "content/tracks/" + r.track + "/";
-    const auto models = config::Ini::load((r.root / trackDir / "models.ini").string());
-    if (!models) {
-        std::printf("ERROR: no models.ini in %s\n", trackDir.c_str());
-        return std::nullopt;
-    }
+    std::optional<TrackAvatar> ownTrack;
+    TrackAvatar* track = r.trackAvatar;
+    if (!track) track = &ownTrack.emplace(r.root, r.track, r.layout);
+    // The track's models (TrackAvatar::init3D's rule: models.ini, or
+    // models_<layout>.ini, or the lone <track>.kn5).
+    const auto models = track->modelDefs();
+    if (!models) return std::nullopt;
     // TrackAvatar::init3D (0x1401c8740): one KN5IO for every model; its
     // skin folders from system/cfg/track_skins.ini, [FOLDER_n] NAME for n =
     // 0.. while the section exists → content/tracks/<track>/skins/<NAME>
@@ -101,15 +95,16 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
             }
         }
     }
-    for (int n = 0; models->hasSection("MODEL_" + std::to_string(n)); ++n) {
-        const std::string section = "MODEL_" + std::to_string(n);
-        if (!isZero(models->getVector3(section, "POSITION")) || !isZero(models->getVector3(section, "ROTATION"))) {
-            std::printf("WARNING: %s has a POSITION/ROTATION; how it is applied is not reversed — ignored\n", section.c_str());
-        }
-        const std::string kn5 = trackDir + models->getString(section, "FILE");
+    for (const physics::TrackModelDef& def : *models) {
+        const std::string& kn5 = def.file;
         const auto file = loadKn5(r.root, kn5, r.dlcKeys, r.graphics == nullptr);
         if (!file) return std::nullopt;
-        if (trackModel) render::loadModel(*trackModel, *file, lastBytes, *r.graphics, kn5, trackFolders);
+        if (trackModel) {
+            render::loadModel(*trackModel, *file, lastBytes, *r.graphics, kn5, trackFolders);
+            // The model's last child takes POSITION / ROTATION (init3D reads
+            // the children's back() whether or not this load added one).
+            if (!trackModel->nodes.empty()) TrackAvatar::applyModelTransform(*trackModel->nodes.back(), def);
+        }
         // The debug view's flat geometry only when there is no scene.
         if (!trackModel) {
             model::FlattenOptions trackOptions;
@@ -125,6 +120,30 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
     // track's model: every node whose name starts with "AC_" (find(L"AC_")
     // == 0) is made inactive — the spawn points' boxes, the time lines.
     if (trackModel) deactivateAcNodes(*trackModel);
+    // TrackAvatar::initDynamicObjects after initPhysics: each drawn object's
+    // kn5 (KN5IO::load, GraphicsManager::compile) a child of the model.
+    if (trackModel) {
+        track->loadDynamicObjects(*trackModel, [&](const std::string& kn5) -> std::unique_ptr<render::Node> {
+            // A file that does not open (drift's models.ini names 11.kn5 and
+            // 12.kn5, absent from the install): KN5IO::load (0x1402151a0)
+            // reads its failed ifstream anyway — VERSION stays the initial 1,
+            // loadMaterialsBinary reads 0 textures and 0 materials,
+            // loadBinaryV1 makes one Node (type 0, empty name, no children)
+            // under the "KN5: <file>" root, and that child is returned: an
+            // empty node, moved by updateDynamicObjects, drawing nothing.
+            std::error_code ec;
+            if (!fs::is_regular_file(r.root / kn5, ec)) {
+                std::printf("LOADING MODEL %s\nVERSION=1\nLoading 0 textures\n", kn5.c_str());
+                return std::make_unique<render::Node>("");
+            }
+            const auto file = loadKn5(r.root, kn5, r.dlcKeys, false);
+            if (!file) return nullptr;
+            auto scene = render::buildKn5Scene(*file, lastBytes, *r.graphics, kn5);
+            return std::move(scene.root);
+        });
+    }
+    // The ctor's data/data.ini position and data/sections.ini.
+    track->readTrackData();
 
     // The cars. CarAvatar::initCommon's message per car, guid + 1 in load order.
     // With a replay: every model's LOD kn5s (CarLodManager::loadLod

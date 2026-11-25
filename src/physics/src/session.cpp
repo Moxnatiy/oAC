@@ -49,21 +49,58 @@ void initTrackAI(PhysicsEngine& engine, const fs::path& trackDir) {
     initStartingBounds(engine.trackAI, bounds ? &*bounds : nullptr);
 }
 
+std::string trackDataFolder(const std::string& track, const std::string& config) {
+    return config.empty() ? "content/tracks/" + track : "content/tracks/" + track + "/" + config;
+}
+
+std::string trackModelsIni(const std::string& track, const std::string& config) {
+    return config.empty() ? "content/tracks/" + track + "/models.ini" : "content/tracks/" + track + "/models_" + config + ".ini";
+}
+
+std::optional<std::vector<TrackModelDef>> trackModelDefs(const fs::path& root, const std::string& track,
+                                                         const std::string& config) {
+    std::vector<TrackModelDef> defs;
+    const std::string iniPath = trackModelsIni(track, config);
+    const auto models = config::Ini::load((root / iniPath).string());
+    if (!models) {
+        if (!config.empty()) {
+            std::printf("Kunos Simulazioni: CRITICAL ERROR\nERROR, models_[config].ini file is required and not found in:%s\n",
+                        iniPath.c_str());
+            return std::nullopt;
+        }
+        defs.push_back({"content/tracks/" + track + "/" + track + ".kn5", {}, {}});
+        return defs;
+    }
+    for (int n = 0; models->hasSection("MODEL_" + std::to_string(n)); ++n) {
+        const std::string s = "MODEL_" + std::to_string(n);
+        TrackModelDef d;
+        d.file = "content/tracks/" + track + "/" + models->getString(s, "FILE");
+        d.position = models->getVector3(s, "POSITION").value_or(core::vec3f{});
+        d.rotationDeg = models->getVector3(s, "ROTATION").value_or(core::vec3f{});
+        defs.push_back(std::move(d));
+    }
+    return defs;
+}
+
 std::unique_ptr<TrackPhysics> loadTrackPhysics(PhysicsCore& core, const fs::path& root, const std::string& track,
-                                               std::string* error) {
-    const fs::path trackDir = root / "content" / "tracks" / track;
+                                               std::string* error, const std::string& config) {
+    std::printf("Creating physics track: %s [%s]\n", track.c_str(), config.c_str());
+    const fs::path dataFolder = root / trackDataFolder(track, config);
     const auto systemSurfaces = config::Ini::load((root / "system" / "data" / "surfaces.ini").string());
-    const auto surfaces = config::Ini::load((trackDir / "data" / "surfaces.ini").string());
-    const auto models = config::Ini::load((trackDir / "models.ini").string());
+    const auto surfaces = config::Ini::load((dataFolder / "data" / "surfaces.ini").string());
+    const auto models = trackModelDefs(root, track, config);
     if (!systemSurfaces || !surfaces || !models) {
-        if (error) *error = "no system surfaces.ini, or no surfaces.ini / models.ini in " + trackDir.string();
+        if (error) *error = "no system surfaces.ini, or no surfaces.ini / models ini for " + dataFolder.string();
         return nullptr;
     }
     auto t = std::make_unique<TrackPhysics>(core, *systemSurfaces, *surfaces);
-    for (int n = 0; models->hasSection("MODEL_" + std::to_string(n)); ++n) {
-        auto file = loadKn5File(trackDir / models->getString("MODEL_" + std::to_string(n), "FILE"));
+    for (const TrackModelDef& d : *models) {
+        // TrackAvatar::initPhysics → processPhysicsNode over the model:
+        // the meshes' vertices as stored — the models.ini POSITION /
+        // ROTATION on the model's node are not seen by the physics.
+        auto file = loadKn5File(root / d.file);
         if (!file) {
-            if (error) *error = "cannot read a kn5 of " + trackDir.string();
+            if (error) *error = "cannot read " + d.file;
             return nullptr;
         }
         t->surfaces.addModel(*file);

@@ -44,6 +44,10 @@ public:
     // stof; a missing token leaves 0 (a missing key gives 0, 0, 0, 0). A
     // token with no number throws in the original; here nullopt.
     std::optional<std::array<float, 4>> getFloat4(const std::string& section, const std::string& key) const;
+    // getFloat2 (0x140235760) → getVector2 (0x140236300): {0, 0}, then the
+    // first two wcstok_s(L",") tokens, each stof (a token with no number
+    // throws in the original; here nullopt).
+    std::optional<std::array<float, 2>> getFloat2(const std::string& section, const std::string& key) const;
 
     std::vector<std::string> sections() const;
     const std::map<std::string, std::string>* section(const std::string& name) const;

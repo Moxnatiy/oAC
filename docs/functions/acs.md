@@ -824,6 +824,91 @@ SUN_HEADING_ANGLE); `DynamicTrackManager`; `TrackAudio`; `data/data.ini`
 :: NO POSITION DATA FOUND`); `data/sections.ini`; the `AC_POBJECT` track
 objects; `TRACK LENGTH: %f` from the best-lap spline.
 
+### `TrackAvatar` whole (read 2026-11-25; `src/app/track_avatar.{h,cpp}`)
+
+Layout (acs.pdb 0x308): `GameObject`; `idealLine` 0x58; `trackObjects` 0x60;
+`info` 0x78 (`TrackInfo`: `length`); `unixName` 0x80; `config` 0xa0 (the
+layout); `playerPitPosition` 0xc0; `trackLocation` 0xc8
+(`SunPosition::Location`: longitude, latitude (double), gmt (int),
+nordOffset (double)); `sim` 0xe8; `model` 0xf0; `physicsTrack` 0xf8
+(`Track`); `spawnPositions` 0x240; `surfacesManager` 0x250; `displayList`
+0x270; `igPhysicalizePrefix` 0x278; `spacePartitioner` 0x298;
+`lollipopCrews` 0x2a0; `physicsStats` 0x2b8 (`TrackPhysicsStats`: objects,
+tris, groups); `dynamicObjects` 0x2d0; `dynamicTrackManager` 0x2e8;
+`sectorDescriptions` 0x2f0 (`SectorDescription` 0x28: in, out, text).
+
+* **The layout's folders.** `Track::Track` (0x140277100) prints `Creating
+  physics track: %S [%S]` (unixName, config) and sets `dataFolder` =
+  `content/tracks/<track>` or, with a config, `content/tracks/<track>/<config>`
+  (`Track::getDataFolder` 0x1401bbb70 returns it; `TrackAvatar::getDataFolder`
+  0x1401c8060 forwards) — the data/ files, ai/ and the ideal line come from
+  there. The models ini is `content/tracks/<track>/models.ini`, or
+  `models_<config>.ini` (init3D and initDynamicObjects build it alike).
+  Measured: ours prints the line as the original's log does for magione
+  (`Creating physics track: magione []`).
+* **`init3D`** (0x1401c8740): `new Model("TRACK " + unixName)`; one KN5IO;
+  system/cfg/track_skins.ini `[FOLDER_n] NAME` while present →
+  `content/tracks/<track>/skins/<NAME>` (`ADDED TRACK SKIN OVERRIDE: %S`);
+  the models ini: **missing** with a config → `Kunos Simulazioni: CRITICAL
+  ERROR` / `ERROR, models_[config].ini file is required and not found in:`
+  and `ksGenerateCrash`; missing without one → `Model::load(content/tracks/
+  <track>/<track>.kn5)`; present → per `[MODEL_n]` while present:
+  `Model::load(content/tracks/<track>/<FILE>)`, `POSITION`, `ROTATION`
+  (getFloat3) · 0.017453f (0x3c8ef998); when any rotation component is
+  non-zero, the model's **last child** (`children.back()`, whether or not
+  this load added one) gets `matrix = XMMatrixMultiply(createFromEuler(rot,
+  0), matrix)` — the euler matrix in XMM0–3, the left operand (0x1401c95d8 /
+  0x1401c961f); then its M41..M43 = POSITION. Then `GraphicsManager::compile`
+  and `sim->trackNode->addChild(model)`. The physics (`processPhysicsNode`)
+  reads the meshes' vertices as stored: it does not see these transforms.
+* **`initDynamicObjects`** (0x1401c9840), after `initPhysics`: the models
+  ini's `[DYNAMIC_OBJECT_n]` while present (11 layouts of the install have
+  them: drift, spa, ks_barcelona, ks_black_cat_county, ks_nordschleife);
+  `PROBABILITY` (getInt); the main thread's `rand()`: `((float)rand ·
+  3.0518509e-05f) · 100.0f < (float)PROBABILITY` (COMISS/JNC) or the section
+  is skipped; `MULT` (getFloat2 → getVector2 0x140236300: two wcstok
+  tokens) → `count = (int)(((float)rand · k) · ((b + 1.0f) − a) + a)`
+  (CVTTSS2SI); per copy: `FILE` loaded with KN5IO; `POS_MODE == "RANDOM"`
+  → `RND_POS_CENTER`, `RND_POS_RANGE` (→ `pos_range`), three draws z, y, x,
+  each `((float)rand · k) · (r − (−r)) + (−r)`, plus the centre (z and y as
+  `rnd + c`, x as `c + rnd`); `VEL_MODE == "RANDOM"` → `RND_VEL_BASE`,
+  `RND_VEL_RANGE`, the same three draws; `org_pos = pos`; online
+  (`sim->client`) `pos += handshakeServerTimeS · vel` (not ported); compiled,
+  `model->addChild(node)`, pushed (`DynamicTrackObject` 0x38: node, pos,
+  pos_range, vel, org_pos). A mode other than RANDOM leaves 0. **A FILE that
+  does not exist** (drift names 11.kn5 and 12.kn5, absent from the install):
+  `KN5IO::load` (0x1402151a0) creates its `KN5: <file>` root, reads the
+  failed ifstream anyway — `VERSION=1` (the initial value), `Loading 0
+  textures`, 0 materials, `loadBinaryV1` makes one empty `Node` (type 0)
+  under the root, and that child is returned: the object exists, moves,
+  draws nothing.
+* **`update(dt)`** (0x1401cca10): online, each car's lollipop crew's
+  visibility from its ping (not ported); then **`updateDynamicObjects`**
+  (0x1401ccb30): `pos = dt · vel + pos` per component (MULSS, ADDSS), into
+  the node's M41..M43 — no bound, no reset.
+* The ctor's **data/data.ini** `[POSITION]` present → LATITUDE, LONGITUDE
+  (getFloat widened to double), GMT (getInt), NORD_OFFSET; else `WARNING:
+  TRACK :: NO POSITION DATA FOUND`. **data/sections.ini** `[SECTION_n]`
+  while present: IN, OUT (getFloat), TEXT. `getSectorDescription(npos)`
+  (0x1401c80c0): the first with `in < npos < out`, its text; else "".
+  Measured: magione prints the warning and `TRACK LENGTH: 2455.793701`, as
+  the original's log.
+* Small ones: `getConfig` (0x1401c8020), `getAISpline` (0x1401c8010: the
+  recorder's best-lap spline), `getSplineRecorder` (0x1401c82f0),
+  `getMaxSlotsAvailable(set)` (0x1401c8090: `spawnPositions[set].size()`),
+  `setDynamicGrooveVisibility` (0x1401cca00: the DynamicTrackManager's —
+  not ported), `ksRandVec3f(range)` (0x1401cc4e0: z, y, x as above).
+  `addPhysicsMesh` (0x1401c78e0) and `getSurfaceDescFromMeshName`
+  (0x1401c8300) are ksPhysicsAC.md's "The track's physics surfaces".
+* Not ported: `initPitCrew` (0x1401ca630, the pit crews — phase 2),
+  `TrackObject` (AC_POBJECT), `DynamicTrackManager`, `TrackAudio`,
+  `CameraFacing`, the dtor.
+
+The rand order: the dynamic objects draw inside `Sim::loadTrack`, before
+initOffline's `generateWind` and the cars' skin draws; ours draws them right
+after `initLighting` (`TrackAvatar::drawDynamicObjects`) and loads their
+kn5s with the scene.
+
 **`Sim::addCar`** (0x1401978a0): `new CarAvatar(sim, model, config, skin)`
 (0x12a8 bytes), appended to `cars`, spawn indices `PIT` and `START` = its
 index, `goToSpawnPosition("PIT")`, the game object added, `evNewCarLoaded`.

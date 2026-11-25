@@ -133,7 +133,12 @@ void TrackSurfaces::addNode(const model::Kn5Node& node) {
     if (node.nodeClass == model::Kn5NodeClass::eMesh) {
         const int sector = sectorID(node.name);
         if (sector != 0 && !node.vertices.empty()) {
-            // addPhysicsMesh: positions as stored, u16 indices.
+            // TrackAvatar::addPhysicsMesh (0x1401c78e0): positions as stored,
+            // u16 indices; the surface from TrackAvatar::
+            // getSurfaceDescFromMeshName (0x1401c8300: the upper-cased name
+            // through SurfacesManager::getSurface, the sector id read with
+            // wcstol and its ERANGE check); collisionCategory 2 → subspace
+            // + 10000; then Track::addSurface.
             auto m = std::make_unique<Mesh>();
             m->vertices.reserve(node.vertices.size() * 3);
             for (const auto& v : node.vertices) {

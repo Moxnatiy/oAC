@@ -1932,7 +1932,7 @@
 | 0x14019a450 | 8 | `RaceManager::isOfficialSpecialEvent` | x | x | src/app/race_manager.h |
 | 0x14019a460 | 5 | `Console::isVisible` |  |  |  |
 | 0x14019a470 | 70 | `PostProcessEffectsUpdater::loadDefaultConfiguration` |  |  |  |
-| 0x14019a4c0 | 637 | `Sim::loadTrack` | x | x | src/app/main.cpp |
+| 0x14019a4c0 | 637 | `Sim::loadTrack` | x | x | src/app/main.cpp, src/app/track_avatar.h |
 | 0x14019a740 | 455 | `Sim::nextCar` |  |  |  |
 | 0x14019a910 | 38 | `DebugVisualizer::nextLayer` |  |  |  |
 | 0x14019a940 | 14045 | `Sim::onKeyDown` | x | x | src/app/main.cpp |
@@ -2368,7 +2368,7 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x1401c5250 | 5425 | `TrackAvatar::TrackAvatar` | x | x | src/app/ideal_line.h, src/app/main.cpp, src/app/session_view.cpp, src/app/sun_animator.h, src/physics/include/physics/track_surfaces.h |
+| 0x1401c5250 | 5425 | `TrackAvatar::TrackAvatar` | x | x | src/app/ideal_line.h, src/app/main.cpp, src/app/session_view.cpp, src/app/sun_animator.h, src/app/track_avatar.cpp, src/physics/include/physics/track_surfaces.h |
 | 0x1401c6790 | 41 | `std::_W::_WU?$char_traits::V?$basic_string::?$map::~?$map` |  |  |  |
 | 0x1401c67c0 | 1 | `std::_W::_WU?$char_traits::$$CBV?$basic_string::?$pair::~?$pair` |  |  |  |
 | 0x1401c67c0 | 1 | `AnimationSet::~AnimationSet` |  |  |  |
@@ -2429,31 +2429,31 @@
 | 0x1401c78b0 | 8 | `V<lambda_557af95416f06fca98246ca875d656e9>::U?$_Callable_obj::?$_Func_impl::_Target_type` |  |  |  |
 | 0x1401c78c0 | 8 | `V<lambda_b0d691df524d07635e00548237b7384a>::U?$_Callable_obj::?$_Func_impl::_Target_type` |  |  |  |
 | 0x1401c78d0 | 8 | `V<lambda_d587a60404dbfe1ae9eeea379c53f038>::U?$_Callable_obj::?$_Func_impl::_Target_type` |  |  |  |
-| 0x1401c78e0 | 542 | `TrackAvatar::addPhysicsMesh` |  |  |  |
+| 0x1401c78e0 | 542 | `TrackAvatar::addPhysicsMesh` | x | x | src/physics/src/track_surfaces.cpp |
 | 0x1401c7b00 | 250 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::erase` |  |  |  |
 | 0x1401c7c00 | 1036 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::erase` |  |  |  |
-| 0x1401c8010 | 12 | `TrackAvatar::getAISpline` |  |  |  |
-| 0x1401c8020 | 61 | `TrackAvatar::getConfig` |  |  |  |
-| 0x1401c8060 | 38 | `TrackAvatar::getDataFolder` | x | x | src/app/sun_animator.h |
-| 0x1401c8090 | 34 | `TrackAvatar::getMaxSlotsAvailable` |  |  |  |
-| 0x1401c80c0 | 311 | `TrackAvatar::getSectorDescription` |  |  |  |
+| 0x1401c8010 | 12 | `TrackAvatar::getAISpline` | x |  |  |
+| 0x1401c8020 | 61 | `TrackAvatar::getConfig` | x | x | src/app/track_avatar.h |
+| 0x1401c8060 | 38 | `TrackAvatar::getDataFolder` | x | x | src/app/sun_animator.h, src/app/track_avatar.h |
+| 0x1401c8090 | 34 | `TrackAvatar::getMaxSlotsAvailable` | x | x | src/app/track_avatar.h |
+| 0x1401c80c0 | 311 | `TrackAvatar::getSectorDescription` | x | x | src/app/track_avatar.cpp, src/app/track_avatar.h |
 | 0x1401c8200 | 238 | `TrackAvatar::getSpawnPosition` | x | x | src/app/pit_stop.h, src/physics/include/physics/track_surfaces.h |
-| 0x1401c82f0 | 8 | `TrackAvatar::getSplineRecorder` |  |  |  |
-| 0x1401c8300 | 1087 | `TrackAvatar::getSurfaceDescFromMeshName` |  |  |  |
-| 0x1401c8740 | 4345 | `TrackAvatar::init3D` | x | x | src/app/session_view.cpp, src/app/session_view.h, src/render/include/render/scene_kn5.h |
-| 0x1401c9840 | 3063 | `TrackAvatar::initDynamicObjects` |  |  |  |
-| 0x1401ca440 | 494 | `TrackAvatar::initPhysics` | x | x | src/app/session_view.cpp, src/physics/include/physics/engine.h, src/physics/include/physics/track_ai.h |
+| 0x1401c82f0 | 8 | `TrackAvatar::getSplineRecorder` | x |  |  |
+| 0x1401c8300 | 1087 | `TrackAvatar::getSurfaceDescFromMeshName` | x | x | src/physics/src/track_surfaces.cpp |
+| 0x1401c8740 | 4345 | `TrackAvatar::init3D` | x | x | src/app/session_view.cpp, src/app/session_view.h, src/app/track_avatar.cpp, src/app/track_avatar.h, src/physics/include/physics/session.h, src/render/include/render/scene_kn5.h |
+| 0x1401c9840 | 3063 | `TrackAvatar::initDynamicObjects` | x | x | src/app/session_view.cpp, src/app/track_avatar.cpp, src/app/track_avatar.h, src/physics/include/physics/session.h |
+| 0x1401ca440 | 494 | `TrackAvatar::initPhysics` | x | x | src/app/session_view.cpp, src/physics/include/physics/engine.h, src/physics/include/physics/track_ai.h, src/physics/src/session.cpp |
 | 0x1401ca630 | 4741 | `TrackAvatar::initPitCrew` |  |  |  |
 | 0x1401cb8c0 | 966 | `TrackAvatar::initRespawnPositionSet` | x | x | src/physics/include/physics/session.h, src/physics/include/physics/track_surfaces.h |
 | 0x1401cbc90 | 2122 | `TrackAvatar::initTimeLines` | x | x | src/app/physics_session.cpp, src/physics/include/physics/engine.h, src/physics/include/physics/time_line.h, src/physics/include/physics/track_surfaces.h |
-| 0x1401cc4e0 | 243 | `ksRandVec3f` |  |  |  |
+| 0x1401cc4e0 | 243 | `ksRandVec3f` | x | x | src/app/track_avatar.h |
 | 0x1401cc5e0 | 376 | `TrackAvatar::processPhysicsNode` | x | x | src/app/session_view.cpp |
 | 0x1401cc760 | 144 | `PEAVTrackObject::?$vector::push_back` |  |  |  |
 | 0x1401cc7f0 | 225 | `UDynamicTrackObject::?$vector::push_back` |  |  |  |
 | 0x1401cc8e0 | 288 | `TrackAvatar::USectorDescription::?$vector::push_back` |  |  |  |
-| 0x1401cca00 | 12 | `TrackAvatar::setDynamicGrooveVisibility` |  |  |  |
-| 0x1401cca10 | 275 | `TrackAvatar::update` |  |  |  |
-| 0x1401ccb30 | 149 | `TrackAvatar::updateDynamicObjects` |  |  |  |
+| 0x1401cca00 | 12 | `TrackAvatar::setDynamicGrooveVisibility` | x |  |  |
+| 0x1401cca10 | 275 | `TrackAvatar::update` | x | x | src/app/main.cpp |
+| 0x1401ccb30 | 149 | `TrackAvatar::updateDynamicObjects` | x | x | src/app/track_avatar.cpp, src/app/track_avatar.h |
 
 ## ReplayInterface.obj — 137 functions, 29680 bytes
 
@@ -2692,7 +2692,7 @@
 | 0x1401b9a90 | 102 | `VTurbo::?$vector::_Tidy` |  |  |  |
 | 0x1401b9b00 | 4209 | `TimeAttack::createAndSaveOverlays` |  |  |  |
 | 0x1401bab80 | 4070 | `evaluateTimeFromTrackSpline` |  |  |  |
-| 0x1401bbb70 | 61 | `Track::getDataFolder` |  |  |  |
+| 0x1401bbb70 | 61 | `Track::getDataFolder` | x | x | src/app/track_avatar.h, src/physics/include/physics/session.h |
 | 0x1401bbbb0 | 112 | `mat44f::isIdentity` |  |  |  |
 | 0x1401bbc20 | 1690 | `TimeAttack::loadOverlaysAndSectors` |  |  |  |
 | 0x1401bc2c0 | 209 | `UOverlay::?$vector::push_back` |  |  |  |
@@ -5247,7 +5247,7 @@
 | 0x1401af110 | 93 | `std::_W::_WU?$char_traits::$$CBV?$basic_string::U?$pair::?$_Tree_buy::_Buynode0` |  |  |  |
 | 0x1401af170 | 317 | `std::_W::_WU?$char_traits::V?$basic_string::U?$pair::?$vector::_Reallocate` |  |  |  |
 | 0x1401af2b0 | 132 | `std::_W::_WU?$char_traits::V?$basic_string::U?$pair::?$vector::_Tidy` |  |  |  |
-| 0x1401af340 | 1927 | `SurfacesManager::getSurface` | x | x | src/physics/include/physics/track_surfaces.h |
+| 0x1401af340 | 1927 | `SurfacesManager::getSurface` | x | x | src/physics/include/physics/track_surfaces.h, src/physics/src/track_surfaces.cpp |
 | 0x1401afad0 | 2638 | `SurfacesManager::loadSurfaceDefinitions` | x | x | src/physics/include/physics/track_surfaces.h |
 
 ## RaceControlVoting.obj — 23 functions, 6594 bytes

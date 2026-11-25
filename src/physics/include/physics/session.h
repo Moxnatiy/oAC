@@ -39,8 +39,29 @@ struct TrackPhysics {
     // TrackAvatar::initRespawnPositionSet (track_surfaces.h).
     std::vector<core::mat44f> spawnSet(const std::string& name) const;
 };
+// The track's folders, relative to the install, for a layout `config`
+// (race.ini [RACE] CONFIG_TRACK; empty: none):
+// * Track::Track (0x140277100) → dataFolder (Track::getDataFolder
+//   0x1401bbb70): content/tracks/<track>, or content/tracks/<track>/<config>;
+// * TrackAvatar::init3D (0x1401c8740) and initDynamicObjects (0x1401c9840):
+//   content/tracks/<track>/models.ini, or …/models_<config>.ini.
+std::string trackDataFolder(const std::string& track, const std::string& config);
+std::string trackModelsIni(const std::string& track, const std::string& config);
+// The kn5 files TrackAvatar::init3D loads, relative to the install: every
+// [MODEL_n] FILE of the models ini while the section exists; without the
+// ini and without a config, content/tracks/<track>/<track>.kn5; without it
+// and with a config, nothing (the original's "ERROR, models_[config].ini
+// file is required" critical error). With each its POSITION and ROTATION.
+struct TrackModelDef {
+    std::string file;
+    core::vec3f position{}, rotationDeg{};
+};
+std::optional<std::vector<TrackModelDef>> trackModelDefs(const std::filesystem::path& root, const std::string& track,
+                                                         const std::string& config);
+// Track::Track's "Creating physics track: %S [%S]", the surfaces of the
+// data folder, the models' physics meshes.
 std::unique_ptr<TrackPhysics> loadTrackPhysics(PhysicsCore& core, const std::filesystem::path& root, const std::string& track,
-                                               std::string* error);
+                                               std::string* error, const std::string& config = {});
 
 // Track::initAISpline (0x1402782a0) as far as the physics reads it:
 // AISplineRecorder::load's best-lap spline (`<trackDir>/ai/fast_lane.ai`,
