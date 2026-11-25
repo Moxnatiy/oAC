@@ -12,6 +12,8 @@
 // touches — the physics session, the --drive inputs, the CarAvatar (its
 // compound channel), chFunctions.
 
+#include "app_options.h"
+#include "benchmark.h"
 #include "camera_car_manager.h"
 #include "camera_drivable_manager.h"
 #include "camera_fade.h"
@@ -38,9 +40,22 @@
 #include "telemetry/recorded_driver.h"
 #include "telemetry/shm_log.h"
 #include "track_avatar.h"
+#include "esc_menu.h"
+#include "gfx/debug_view.h"
+#include "gfx/device.h"
+#include "gfx/screen2d.h"
+#include "race_control_state.h"
+#include "splash_screen.h"
+#include "ui/gui.h"
+#include "video_settings.h"
+#include "virtual_keys.h"
 #include "weather_manager.h"
 
 #include <array>
+#include <cstdint>
+#include <filesystem>
+#include <set>
+#include <string>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -49,8 +64,56 @@
 
 namespace oac::app {
 
+// What Sim::Sim reaches outside the Sim: the Game's window, screen and GUI,
+// the splash screen, wWinMain's settings (race.ini, video, the DLC keys),
+// the main thread's rand, and our instruments (options, the debug view).
+struct SimContext {
+    const Options& opt;
+    const std::string& track;
+    const std::string& layout;
+    const std::string& car;
+    const std::string& skin;
+    const std::filesystem::path& documents;
+    const std::optional<BenchmarkView>& bench;
+    const std::optional<config::Ini>& raceIniData;
+    const std::set<std::int32_t>& dlcKeys;
+    const std::vector<Session>& raceSessions;
+    const VideoSettings& video;
+    bool fixedSetup;
+    float overTimeMult;
+    float escMenuFadeMS;
+    float disableShowMode;
+    bool haveKeyScript;
+    gfx::Device& device;
+    gfx::Screen2D& screen;
+    ui::GUI& gui;
+    ui::TextureStore& guiTextures;
+    SplashScreen& splash;
+    std::function<void(float)> presentSplash;
+    core::CrtRandom& mainRng;
+    AsyncKeyState& asyncKeys;
+    double& gameNow;
+    RaceControlState& raceControl;
+    bool& isClosing;
+    EscMenu*& escMenu;
+    // Ours: the debug view (the benchmark's) and its free camera.
+    gfx::DebugView& view;
+    core::vec3f& eye;
+    core::vec3f& lo;
+    core::vec3f& hi;
+    float& yaw;
+    int& recordedFrames;
+    double& initDoneMs;
+    std::string& error;
+};
+
 class Sim {
 public:
+    // Sim::Sim (0x140192070) with RaceManager::initOffline's share, built
+    // after the splash's first frame (SplashScreen::postRender 0x1401a0e50);
+    // false after printing the error.
+    bool load(SimContext& c);
+
     // Sim::executeOnMainThread (0x140199240): into chFunctions, from any
     // thread (the physics thread's PhysicsAvatar lambdas).
     void executeOnMainThread(std::function<void()> f) { chFunctions.push(std::move(f)); }
