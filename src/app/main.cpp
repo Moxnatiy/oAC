@@ -54,6 +54,8 @@
 #include "virtual_keys.h"
 #include "key_script.h"
 #include "camera_on_board.h"
+#include "camera_drivable_manager.h"
+#include "model_boundaries.h"
 #include "splash_screen.h"
 #include "sun_animator.h"
 #include "esc_menu.h"
@@ -652,6 +654,10 @@ int main(int argc, char** argv) {
     // ACCameraManager's cameraOnBoard (eCockpit) for car 0, and the scene
     // camera it writes.
     std::optional<app::CameraOnBoard> onBoardCamera;
+    std::optional<app::CameraDrivableManager> drivableCamera; // eDrivable
+    render::Camera drivableCam;           // the scene camera eDrivable writes
+    app::DrivableCameraOut drivableOut;   // and its fov, planes, splits
+    app::CameraMode lastDrivingMode = app::CameraMode::Cockpit; // ACCameraManager::lastDrivingMode
     render::Camera onBoardCam;
     bool f1WasDown = false;
     core::mat44f sceneCameraMatrix; // the scene camera's matrix of the last frame drawn
@@ -796,8 +802,20 @@ int main(int argc, char** argv) {
             const auto managerIni = config::Ini::load((documents / "cfg" / "camera_manager.ini").string());
             const auto carIniData = physicsSession->carDataIni("car.ini");
             const auto viewIni = config::Ini::load((documents / "cfg" / "cars" / car / "view.ini").string());
+            // CarAvatar::modelBoundaries (initPhysics: computeAAModelBoundaries
+            // over collider.kn5's root).
+            app::ModelBoundariesCoordinates bounds;
+            if (const auto col = physics::loadKn5File(opt.root / "content" / "cars" / car / "collider.kn5"))
+                bounds = app::computeModelBoundaries(*col);
             onBoardCamera.emplace(onboardIni ? &*onboardIni : nullptr, managerIni ? &*managerIni : nullptr,
-                                  carIniData ? &*carIniData : nullptr, viewIni ? &*viewIni : nullptr);
+                                  carIniData ? &*carIniData : nullptr, viewIni ? &*viewIni : nullptr, bounds);
+            // ACCameraManager's ctor: CameraDrivableManager (0x1400c4a80).
+            const auto drivableIni = config::Ini::load((opt.root / "system" / "cfg" / "camera_drivable.ini").string());
+            const auto chaseIni = config::Ini::load((opt.root / "system" / "cfg" / "chase_cam.ini").string());
+            const auto dashIni = physicsSession->carDataIni("dash_cam.ini");
+            drivableCamera.emplace(drivableIni ? &*drivableIni : nullptr, managerIni ? &*managerIni : nullptr,
+                                   onboardIni ? &*onboardIni : nullptr, carIniData ? &*carIniData : nullptr,
+                                   dashIni ? &*dashIni : nullptr, chaseIni ? &*chaseIni : nullptr, bounds);
             graphicSteerLockDegrees = physicsSession->car().steerLock();
             if (const auto gp = config::Ini::load((documents / "cfg" / "gameplay.ini").string())) {
                 const float maxDeg = gp->getFloat("STEER_ANIMATION", "MAX_DEGREES").value_or(0.0f);
@@ -953,13 +971,24 @@ int main(int argc, char** argv) {
             // scene camera's nearPlane 0.05f (0x3d4ccccd). Only eCar is
             // ported: another mode is reported and eCar stands in for it.
             calls.loadPreviousSessionUserCamera = [&] {
-                int mode = 0;
-                if (const auto cm = config::Ini::load((documents / "cfg" / "camera_manager.ini").string()))
+                int mode = 0, drivableMode = 0; // the ctor's {eCockpit, eChase}
+                if (const auto cm = config::Ini::load((documents / "cfg" / "camera_manager.ini").string())) {
                     mode = cm->getInt("LAST_CAMERA", "MODE").value_or(0);
-                // eCockpit (CameraOnBoard) and eCar are ported; another mode
-                // is reported and eCar stands in for it.
+                    drivableMode = cm->getInt("LAST_CAMERA", "DRIVABLE_MODE").value_or(0);
+                }
+                // CameraDrivableManager::setCurrentCamera(lastDrivableCameraMode),
+                // then the mode with setMode's per-mode work. eCockpit,
+                // eDrivable and eCar are ported; another mode is reported
+                // and eCar stands in for it.
+                if (drivableCamera) drivableCamera->setCurrentCamera(drivableMode);
                 if (mode == static_cast<int>(app::CameraMode::Cockpit) && onBoardCamera) {
                     cameraMode = app::CameraMode::Cockpit;
+                    lastDrivingMode = app::CameraMode::Cockpit;
+                    return;
+                }
+                if (mode == static_cast<int>(app::CameraMode::Drivable) && drivableCamera) {
+                    cameraMode = app::CameraMode::Drivable;
+                    lastDrivingMode = app::CameraMode::Drivable;
                     return;
                 }
                 if (mode != static_cast<int>(app::CameraMode::Car))
@@ -1033,14 +1062,16 @@ int main(int argc, char** argv) {
             session->carNode->matrix = physicsSession->bodyMatrix();
             // CarAvatar::update (0x1400db830) after bodyTransform: unless
             // lockVirtualSteer with the camera on board (eCockpit, or
-            // eDrivable's eDash — neither ported, so never here),
+            // eDrivable's eDash),
             // steerTransformHR = XMMatrixMultiply(createFromAxisAngle((0,0,1),
             // getGraphicSteerDeg() · 0.017453f (0x3c8ef998)), orgSteerMatrix).
             // getGraphicSteerDeg (0x1400d34b0): (physicsState.steer /
             // physics.steerLock) · graphicSteerLockDegrees.
             // ACCameraManager::isCameraOnBoard (0x1400336f0): the focused car
-            // in eCockpit, or eDrivable's eDash (not ported).
-            const bool onBoard = cameraMode == app::CameraMode::Cockpit;
+            // in eCockpit, or eDrivable's eDash.
+            const bool onBoard = cameraMode == app::CameraMode::Cockpit ||
+                                 (cameraMode == app::CameraMode::Drivable && drivableCamera &&
+                                  drivableCamera->currentMode == app::DrivableCamera::Dash);
             const physics::Car& pc = physicsSession->car();
             const float graphicSteerDeg = (pc.physicsStateSteer() / pc.steerLock()) * graphicSteerLockDegrees;
             if (session->steerTransform) {
@@ -1067,7 +1098,9 @@ int main(int argc, char** argv) {
                 if (cameraMode == app::CameraMode::Start) {
                     d->setVisible(false);
                 } else {
-                    const bool dash = false; // eDrivable's eDash: not ported
+                    // eDrivable's eDash on the focused car (car 0).
+                    const bool dash = cameraMode == app::CameraMode::Drivable && drivableCamera &&
+                                      drivableCamera->currentMode == app::DrivableCamera::Dash;
                     d->setVisible(!dash);
                     if (session->steerTransform) session->steerTransform->isActive = !dash;
                     if (hideArmsInCockpit) d->setVisible(!onBoard);
@@ -1136,16 +1169,45 @@ int main(int argc, char** argv) {
         // ACCameraManager::update (0x1400345e0): only the mode's object is
         // active. eCar: CameraCarManager::update on the CarAvatar's
         // bodyTransform matrix.
-        // Sim::onKeyDown case 0x70 (VK_F1): setMode(eCockpit) at once. From
-        // eCockpit it goes to eDrivable (the chase cameras — not ported: the
-        // mode stays).
+        // Sim::onKeyDown case 0x70 (VK_F1): setMode(eCockpit) at once
+        // (ACCameraManager::setMode 0x1400340d0): from eCockpit → eDrivable;
+        // from eDrivable → CameraDrivableManager::nextMode, back to eCockpit
+        // when it wraps past eDash; from anything else → lastDrivingMode.
+        // Then eCockpit / eDrivable become lastDrivingMode.
         {
             const bool f1 = keyScript ? keyScript->isDown(0x70) : (interactive && device->isKeyDown(SDL_SCANCODE_F1));
-            if (f1 && !f1WasDown && onBoardCamera) {
-                if (cameraMode == app::CameraMode::Cockpit) std::printf("WARNING: eDrivable (the chase cameras) is not ported\n");
-                cameraMode = app::CameraMode::Cockpit;
+            if (f1 && !f1WasDown && onBoardCamera && drivableCamera) {
+                if (cameraMode == app::CameraMode::Cockpit) cameraMode = app::CameraMode::Drivable;
+                else if (cameraMode == app::CameraMode::Drivable)
+                    cameraMode = drivableCamera->nextMode() ? app::CameraMode::Cockpit : app::CameraMode::Drivable;
+                else cameraMode = lastDrivingMode;
+                if (cameraMode == app::CameraMode::Cockpit || cameraMode == app::CameraMode::Drivable) lastDrivingMode = cameraMode;
             }
             f1WasDown = f1;
+        }
+        // The glances: the controls provider's getAction
+        // (physicsState.actionsState's bits 0, 1, 9).
+        bool lookingLeft = false, lookingRight = false, lookingBack = false;
+        if (physicsSession)
+            if (physics::KeyboardCarControl* k = physicsSession->keyboard()) {
+                lookingLeft = k->getAction(physics::DriverActions::LookingLeft);
+                lookingRight = k->getAction(physics::DriverActions::LookingRight);
+                lookingBack = k->getAction(physics::DriverActions::LookingBack);
+            }
+        // eDrivable: CameraDrivableManager::update on car 0.
+        if (cameraMode == app::CameraMode::Drivable && physicsSession && drivableCamera && onBoardCamera) {
+            app::DrivableCar dc;
+            physics::Car& c = physicsSession->car();
+            dc.world = physicsSession->worldMatrix();
+            dc.bodyMatrix = session->carNode->matrix;
+            dc.rearSuspension[0] = c.physicsStateSuspensionMatrix(2);
+            dc.rearSuspension[1] = c.physicsStateSuspensionMatrix(3);
+            dc.accG = c.accG();
+            dc.speed = c.getSpeed();
+            dc.lookingLeft = lookingLeft;
+            dc.lookingRight = lookingRight;
+            dc.lookingBack = lookingBack;
+            drivableOut = drivableCamera->update(dt, dc, drivableCam, onBoardCamera->onBoardFov, onBoardCamera->farPlane);
         }
         // eCockpit: CameraOnBoard::update on car 0 (the glances from the
         // controls provider's getAction — physicsState.actionsState's bits).
@@ -1155,11 +1217,9 @@ int main(int argc, char** argv) {
             oc.driverEyesPosition = physicsSession->driverEyesPosition();
             oc.accG = physicsSession->car().accG();
             oc.speed = physicsSession->car().getSpeed();
-            if (physics::KeyboardCarControl* k = physicsSession->keyboard()) {
-                oc.lookingLeft = k->getAction(physics::DriverActions::LookingLeft);
-                oc.lookingRight = k->getAction(physics::DriverActions::LookingRight);
-                oc.lookingBack = k->getAction(physics::DriverActions::LookingBack);
-            }
+            oc.lookingLeft = lookingLeft;
+            oc.lookingRight = lookingRight;
+            oc.lookingBack = lookingBack;
             onBoardCamera->update(dt, oc, onBoardCam, mainRng);
         }
         if (cameraMode == app::CameraMode::Car && physicsSession)
@@ -1343,9 +1403,19 @@ int main(int argc, char** argv) {
                 cam.matrix = gfx::inverseRigid(gfx::createLookAt(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
                 float splits[4] = {0, 0, 0, 0};
                 const bool cockpitCam = cameraMode == app::CameraMode::Cockpit && onBoardCamera && !opt.freeCamera && !fixedCamera;
-                const bool carCam = !cockpitCam && cameraMode == app::CameraMode::Car && carCameraOut && !opt.freeCamera && !fixedCamera;
-                const bool startCam = (startCameraOut && !opt.freeCamera && !carCam && !cockpitCam) || fixedCamera;
-                if (cockpitCam) {
+                const bool drivableCamOn =
+                    cameraMode == app::CameraMode::Drivable && drivableCamera && !opt.freeCamera && !fixedCamera;
+                const bool carCam = !cockpitCam && !drivableCamOn && cameraMode == app::CameraMode::Car && carCameraOut &&
+                                    !opt.freeCamera && !fixedCamera;
+                const bool startCam = (startCameraOut && !opt.freeCamera && !carCam && !cockpitCam && !drivableCamOn) || fixedCamera;
+                if (drivableCamOn) {
+                    // eDrivable: CameraDrivableManager::update's camera and splits.
+                    cam.matrix = drivableCam.matrix;
+                    cam.fov = drivableOut.fov;
+                    cam.nearPlane = drivableOut.nearPlane;
+                    cam.farPlane = drivableOut.farPlane;
+                    for (int i = 0; i < 4; ++i) splits[i] = drivableOut.splits[i];
+                } else if (cockpitCam) {
                     // eCockpit: CameraOnBoard::update's camera,
                     // setShadowMapsSplits(1.3, 80, 250, 500).
                     cam.matrix = onBoardCam.matrix;
@@ -1378,7 +1448,7 @@ int main(int argc, char** argv) {
                     for (int i = 0; i < 4; ++i) splits[i] = startCameraOut->splits[i];
                 }
                 const core::vec3f camPos{cam.matrix.M41, cam.matrix.M42, cam.matrix.M43};
-                const bool modeSplits = startCam || carCam || cockpitCam;
+                const bool modeSplits = startCam || carCam || cockpitCam || drivableCamOn;
                 // CarLodManager::updateLodVisibility against the scene
                 // camera of this frame (its caller — an Event<float> handler
                 // the ctor registers — and its place in the frame are not read).

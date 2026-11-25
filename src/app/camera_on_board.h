@@ -6,6 +6,7 @@
 // shake, turned by the glance keys and car.ini's pitch.
 
 #include "config/ini.h"
+#include "model_boundaries.h"
 #include "core/math.h"
 #include "core/random.h"
 #include "render/camera.h"
@@ -61,7 +62,7 @@ public:
     // and cfg/camera_manager.ini, the car's data/car.ini, Documents'
     // cfg/cars/<car>/view.ini (null: not opened).
     CameraOnBoard(const config::Ini* cameraOnboardIni, const config::Ini* cameraManagerIni, const config::Ini* carIni,
-                  const config::Ini* viewIni);
+                  const config::Ini* viewIni, const ModelBoundariesCoordinates& bounds);
     // update (0x1400c9ea0) into `camera` (its matrix, fov, far, near).
     void update(float dt, const OnBoardCar& car, render::Camera& camera, core::CrtRandom& rng);
 
@@ -81,9 +82,13 @@ public:
     core::vec3f shakeScale;             // 0xf8
     SignalGenerator3D shakeGenerator;   // 0x108
     bool isWorldAligned = true;         // 0x160
+    core::vec3f lookBackPoint;          // lookBackPoints[car] (0xb0)
 
 private:
     void lookLeftRight(float dt, const OnBoardCar& car, render::Camera& camera);
+    // lookBack (0x1400c9a60): the camera at lookBackPoint through
+    // bodyMatrix, rotateHeading(3.14154005f (0x40490efe — not π's bits)).
+    void lookBack(const OnBoardCar& car, render::Camera& camera);
 };
 
 } // namespace oac::app

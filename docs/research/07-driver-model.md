@@ -184,8 +184,29 @@ on magione):
   neck is `(((roll·pitch)·yaw)·headAnim)·rest`; the angle uses `1/maxG` then
   products; the head meshes are visible **off** board.
 
-Not ported: the driver's skin textures (`loadDriverSkin`, the SKINNED TEXTURE
-overrides — the suit and helmet keep the kn5's own; the `_B` model has none),
-the shift animations, the older driver system (no `.knh`), the pro view,
-`lookBack` (needs `modelBoundaries`), TrackIR, VR, the chase cameras
-(eDrivable).
+**2026-11-25.** Also done:
+
+* **The driver's skin** (`driverSkinFolders`): the section is driver3d.ini
+  `[MODEL] NAME`; car 0: Documents' `cfg/driverskin.ini` when it has that
+  section, else the car skin's `skin.ini`, keys SUIT, GLOVES, HELMET through
+  `loadDriverSkin` (0x1400fb260: `content/texture/driver_<KEY><value>` and,
+  from its last `\`, the `_nm` folder, each added when it exists); neither →
+  the car skin's folder. log.txt's `SKINNED TEXTURE … FOUND, OVERRIDING` and
+  the textureless overrides come out in the original's order (ours prints `/`
+  for `\`).
+* **The shift animations**: `shift.ksanim` (H shifter, target
+  `DRIVER:RIG_Clave_R`/`_L`) or the paddle pair `shift_up`/`shift_dw` with the
+  `DRIVER:FINGERS_*` nodes inserted under the hands; the timings (1000 / ms,
+  non-finite → 2 / 1 with the original's swapped messages); `AnimationBlender`
+  (`addTargetNode` 0x14021b060, `blendAnimations` 0x14021b0f0: lerp of the
+  two players' bakedMatrix where both sets are active); `update`'s gear-change
+  test; `animateHShifter` (0x1400fa8b0, with the pre-load: rpm above
+  PRELOAD_RPM and gas above 0.2 — in neutral under 5 km/h half the rpm and
+  0.01) and `animatePaddles` (0x1400fac40). Seen: the right hand going to the
+  lever on the first gear.
+* **The chase, bonnet, bumper and dash cameras** and **the look-back** —
+  ksACCamera.md.
+
+Not ported: the older driver system (no `.knh`), the pro view, TrackIR, VR,
+the `hideHead` console command. None of these frames is compared with the
+original's yet.

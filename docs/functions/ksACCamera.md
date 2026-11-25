@@ -187,4 +187,108 @@ Ours: eCockpit after Drive (the bottle's LAST_CAMERA MODE=0) and on F1; the
 glances from the keyboard provider's getAction. Not ported: lookBack
 (modelBoundaries), TrackIR, VR, the pause's stillCamera, the exposure, the
 audio listener. A frame of ours from the eyes is not compared with the
-original's yet.
+original's yet. (2026-11-25: lookBack ported — the point from
+modelBoundaries below; the rotation is `0x40490efe` = 3.14154005, the
+binary's own "π", not 0x40490fdb.)
+
+## `CameraDrivableManager` — the chase, bonnet, bumper and dash cameras (read 2026-11-25)
+
+Files: `ghidra_projects/decomp/drivable.c`, `drivable_ctor.txt`,
+`chase.asm`, `look.asm` (not in git). Ported:
+`src/app/camera_drivable_manager.h`.
+
+Layout (acs.pdb 0x130): currentMode 0x58 (`DrivableCamera`: eChase 0,
+eChase2 1, eBonnet 2, eBumper 3, eDash 4), chaseCamData[2] 0x5c
+(`ChaseCamData` 0xc: distance, height, pitchRAD), sim 0x78, camera 0x80,
+drivableCameraPositions 0x88 (`DrivableCameraDef` 0x38: bumperCameraPos 0,
+bumperCameraPitch 0xc, bonnetCameraPos 0x10, bonnetCameraPitch 0x1c,
+chaseCameraPitch 0x20, dashCameraPos 0x24, rotationOffset 0x30,
+bumperExternalSound 0x34, bonnetExternalSound 0x35), cameraMatrix 0xa0,
+currentOffset 0xe0, lookBackPoints 0xf0, isWorldAligned 0x108,
+rotationChase 0x10c, rotationDegrees 0x110, rotationSpeed 0x114,
+rotationAnimation 0x118, accGXMul 0x11c, accGZMul 0x120, chaseCamFilter
+0x124, chaseIndex 0x128.
+
+**ctor** (0x1400c4a80): chase {4.5, 1.9, 0} twice; isWorldAligned false;
+accGXMul 0.4, accGZMul −0.2, chaseCamFilter 3, rotationDegrees 60,
+rotationSpeed 1; cameraMatrix identity with (0, 1.9, −4.5); eChase.
+`system/cfg/camera_drivable.ini` [ROTATION] MAX_DEGREES, SPEED; Documents'
+`cfg/camera_manager.ini` [SHAKE] GFORCEX, GFORCEZ multiply the accG
+factors; Documents' `cfg/camera_onboard.ini` [MODE] IS_WORLD_ALIGNED and
+[ROTATION] SPEED (replacing camera_drivable's). Per car (the def zeroed
+first): `data/car.ini` [GRAPHICS] BUMPER_CAMERA_POS, BONNET_CAMERA_POS,
+BUMPER_CAMERA_PITCH and BONNET_CAMERA_PITCH · 0.017453,
+DRIVABLE_LOOKBACK_OFFSET (hasKey); `data/dash_cam.ini` [DASH_CAM] POS, EXP
+(hasKey) → CarAvatar::dashBoardExposure; camera_manager.ini [AUDIO]
+BONNET_EXTERNAL, BUMPER_EXTERNAL (hasKey); the look-back point as
+CameraOnBoard's; then `initChaseCamFromINI` (0x1400c61c0):
+`system/cfg/chase_cam.ini` [CHASE_0], [CHASE_1] DISTANCE, PITCH (no
+conversion), HEIGHT. chaseCameraPitch and rotationOffset stay 0.
+
+`nextMode` (0x1400c6790): +1, past eDash → eChase and true.
+`setCurrentCamera(i)` (0x1400c6960): only i < 5.
+
+**update(dt)** (0x1400c6a30): nearPlane 0.1, farPlane 15000; eChase /
+eChase2 set chaseIndex 0 / 1 → updateChase; eBonnet, eBumper, eDash their
+own; exposure eDash: dashBoardExposure (0 → onBoardExposure), else
+outBoardExposure; Sim::hdrLevels; `updateLook(dt)`.
+
+**updateChase** (0x1400c7120): cameraMatrix = identity with (0, height
+(−height when worldMatrix.M22 ≤ 0), −distance); k = clamp((speed · 3.6) ·
+0.1, 0, 1); splits (10, 50, 150, 500); target offset (x + clamp(accG.x ·
+accGXMul, ±0.5) · k, y, z + clamp(accG.z · accGZMul, ±0.5) · k);
+currentOffset jumps when `(dy² + dx²) + dz² ≥ 2` or below 2 km/h, else
+lerps by clamp(dt · chaseCamFilter, 0, 1); eye = the offset through the
+body's rotation from the rear axle's middle ((suspensionMatrix[2] + [3])
+translation · 0.5), target = that middle + (−row 3) · −4.0;
+`createTarget(eye, target)`; fov 60; `rotatePitch(pitchRAD)`. The glances
+(actionsState): neither back nor both sides → rotationChase moves by ±dt ·
+rotationSpeed while |r| < rotationDegrees · 0.017453; released, it returns
+by dt · rotationSpeed and snaps to 0 within 2 · that · 0.017453 (or on a
+sign change); r 0 and no glance → done here; else (or looking back with r
+= π and z − 2) the camera's local point (0, height, z) and the heading
+vector (−row 3 · −4) rotated about y by r, both through the body, and
+`createTarget` again (no pitch).
+
+**updateBonnet** (0x1400c6ba0): splits (2, 30, 150, 500), fov 60,
+setFromHeadingUp((−world row 3) · −1, world row 2) — the physics world
+matrix, not normalised; `rotatePitch(bonnetPitch)`; the bonnet point
+through the world matrix; nearPlane 0.05. **updateBumper** (0x1400c6df0):
+splits (10, 50, 150, 500), fov 60, near 0.05; heading and up from
+**bodyMatrix**, normalised; `rotatePitch(bumperPitch)`; the bumper point
+through the physics world matrix. **updateDash** (0x1400c7b50): splits
+(1.3, 80, 250, 500), farPlane and fov CameraOnBoard's, near 0.05,
+"DASH_CAMERA", lens flare off; heading and up from the world matrix; the
+dash point through **bodyMatrix**.
+
+**updateLook** (0x1400c7de0): only eBonnet, eBumper, eDash: look back (bit
+9, or bits 0 and 1) → `lookBack` (0x1400c6660: the point through
+bodyMatrix, rotateHeading(0x40490efe)); else CameraOnBoard::lookLeftRight's
+animation with rotationDegrees / rotationSpeed, `rotateHeading(rotationOffset
++ rotationAnimation)`.
+
+**setMode(eCockpit)** (F1): from eCockpit → eDrivable; from eDrivable →
+`nextMode`, true → eCockpit; otherwise lastDrivingMode. With the bottle's
+`DRIVABLE_MODE=4` the first F1 after Drive shows the dash, the second
+wraps to the cockpit with eChase, the third the chase camera.
+
+## `modelBoundaries` (read 2026-11-25)
+
+`CarAvatar::modelBoundaries` (+0xf88, `ModelBoundariesCoordinates` 0x18:
+front, rear, left, right, top, bottom) is written once, in
+`CarAvatar::initPhysics` (0x1400d8525), from
+`ModelBoundaries::computeAAModelBoundaries` (0x140218d60) on the
+"MESH_COLLIDER" node holding collider.kn5's whole root. The recursion
+(0x140218dd0): every `Mesh`'s vertices (stride 0x2c) through its parent's
+matrixWS (+0x48); a bound is taken when it is still 0 or the vertex is
+beyond it — front max z, rear min z, left min x, right max x, top max y,
+bottom min y. Ported: `src/app/model_boundaries.h` (the parent's matrixWS
+as the kn5's matrices multiplied down — identity in lotus_elise_sc's
+collider). The look-back points of both camera managers:
+`((right + left) · 0.5 + off.x, off.y + top, off.z + rear)`, `off` the
+car.ini offset.
+
+Ours: F1 cycles cockpit → eDrivable (from DRIVABLE_MODE) as above; the
+chase camera behind the car, the cockpit's look-back (W in the bottle's
+controls.ini). Not compared with the original's frames yet; the
+exposures and the audio flags are read, not used.

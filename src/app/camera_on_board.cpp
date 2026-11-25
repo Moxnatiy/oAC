@@ -39,7 +39,7 @@ core::vec3f SignalGenerator3D::getValue() {
 }
 
 CameraOnBoard::CameraOnBoard(const config::Ini* onboard, const config::Ini* manager, const config::Ini* car,
-                             const config::Ini* view) {
+                             const config::Ini* view, const ModelBoundariesCoordinates& mb) {
     // The ctor's immediates: gForceMix (−0.002, −0.002, −0.0025)
     // (0xbb03126f, 0xbb03126f, 0xbb23d70a), shakeScale (0.001, 0.0002,
     // 0.00015) (0x3a83126f, 0x3951b717, 0x391d4952), gForceLagMix 0.8,
@@ -78,11 +78,17 @@ CameraOnBoard::CameraOnBoard(const config::Ini* onboard, const config::Ini* mana
     // (the look-back point — with modelBoundaries, not ported); Documents'
     // cfg/cars/<car>/view.ini [CAMERA] ON_BOARD_PITCH_ANGLE, when the file
     // exists, replaces the pitch as it is (no conversion).
+    core::vec3f off{};
     if (car) {
         customPitch = car->getFloat("GRAPHICS", "ON_BOARD_PITCH_ANGLE").value_or(0.0f) * 0.0174530004f;
         shakeMul = car->getFloat("GRAPHICS", "SHAKE_MUL").value_or(0.0f);
         if (shakeMul == 0.0f) shakeMul = 1.0f;
+        if (car->hasKey("GRAPHICS", "ON_BOARD_LOOKBACK_OFFSET"))
+            off = car->getVector3("GRAPHICS", "ON_BOARD_LOOKBACK_OFFSET").value_or(core::vec3f{});
     }
+    // The look-back point: ((right + left) · 0.5f + off.x, off.y + top,
+    // off.z + rear) of CarAvatar::modelBoundaries.
+    lookBackPoint = {(mb.right + mb.left) * 0.5f + off.x, off.y + mb.top, off.z + mb.rear};
     if (view) customPitch = view->getFloat("CAMERA", "ON_BOARD_PITCH_ANGLE").value_or(0.0f);
 }
 
@@ -151,10 +157,19 @@ void CameraOnBoard::update(float dt, const OnBoardCar& car, render::Camera& came
     camera.matrix.M42 = (shakeMul * gForceMixCurrentOffset.y + s.x * b.M12 + s.y * b.M22 + s.z * b.M32) * m + ey;
     camera.matrix.M43 = (shakeMul * gForceMixCurrentOffset.z + s.x * b.M13 + s.y * b.M23 + s.z * b.M33) * m + ez;
     // TrackIR: not ported. Glancing back (bit 9, or left and right
-    // together): lookBack — its point needs modelBoundaries (not ported),
-    // so the camera stays; otherwise lookLeftRight.
+    // together): lookBack; otherwise lookLeftRight.
     if (!car.lookingBack && (!car.lookingLeft || !car.lookingRight)) lookLeftRight(dt, car, camera);
+    else lookBack(car, camera);
     // (AudioEngine::setListener: not ported.)
+}
+
+void CameraOnBoard::lookBack(const OnBoardCar& car, render::Camera& camera) {
+    const core::mat44f& b = car.bodyMatrix;
+    const core::vec3f& p = lookBackPoint;
+    camera.matrix.M41 = p.y * b.M21 + p.x * b.M11 + p.z * b.M31 + b.M41;
+    camera.matrix.M42 = p.y * b.M22 + p.x * b.M12 + p.z * b.M32 + b.M42;
+    camera.matrix.M43 = p.y * b.M23 + p.x * b.M13 + p.z * b.M33 + b.M43;
+    camera.rotateHeading(3.14154005f); // 0x40490efe, the binary's "π" (not 0x40490fdb)
 }
 
 void CameraOnBoard::lookLeftRight(float dt, const OnBoardCar& car, render::Camera& camera) {
