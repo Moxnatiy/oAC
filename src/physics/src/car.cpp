@@ -19,6 +19,8 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     requestedFuel_ = static_cast<float>(fuel_);
     steerLock_ = files.car->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
     steerRatio_ = files.car->getFloat("CONTROLS", "STEER_RATIO").value_or(0.0f);
+    // Car::initCarData (car_initdata.c): [INFO] SCREEN_NAME into screenName.
+    screenName = files.car->getString("INFO", "SCREEN_NAME");
     // Car::initCarData: [CONTROLS] FFMULT · 0.001f (0x3a83126f) into ffMult.
     ffMult = files.car->getFloat("CONTROLS", "FFMULT").value_or(0.0f) * 0.00100000005f;
     // Car::steerLinearRatio (+0x17c): [CONTROLS] LINEAR_STEER_ROD_RATIO, 0

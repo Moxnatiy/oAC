@@ -204,6 +204,15 @@ public:
     // feedback that reads both is not ported.
     float userFFGain = 1.0f;
     float ffMult = 0.003f;
+    // Car::screenName (+0x3620): car.ini [INFO] SCREEN_NAME (Car::initCarData).
+    std::string screenName;
+    // Fields Car::Car sets whose writers (the pit stop request, the AI, the
+    // penalty manager) are not ported; CarAvatar's getters read them:
+    bool isRequestingPitStop = false;          // +0x3c74
+    int aiLapsToComplete = -1;                 // +0x3c78
+    double penaltyTimeAccumulator = 0.0;       // +0x3d28
+    double penaltyTime = 0.0;                  // +0x3d30
+    bool disableMinSpeedPenaltyClear = false;  // +0x3e2c
     // Car::tyreCompounds: tyres[0]'s compound names (Car::Car).
     std::vector<std::string> tyreCompounds;
     // Car::evOnTyreCompoundChanged {tyre, compound}: fired by Tyre::setCompound

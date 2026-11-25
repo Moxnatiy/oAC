@@ -71,6 +71,9 @@ public:
     // rotation and to body->localToWorld(basePosition); the joints are kept.
     void attach() { attach(core_); }
     const core::vec3f& getBasePosition() const { return basePosition_; } // 0x1402c4690
+    // getPackerRange (ISuspension +0x68; 0x14029cf60, shared with
+    // SuspensionML: MOVSS XMM0,[RCX + 0x2c]).
+    float getPackerRange() const { return packerRange_; }
     const SDWSuspensionData& dataRelToWheel() const { return dataRelToWheel_; }
     int index() const { return index_; }
     float baseCFM() const { return baseCFM_; }

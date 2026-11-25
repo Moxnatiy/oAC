@@ -1178,10 +1178,24 @@ each suspension avatar's sus (vtable +0x10, `getSusTransform` 0x1401b3820)
 and wheel (+8, `getWheelTransform` 0x1401b3830) transforms),
 `getGraphicsOffset` / `setGraphicsOffset` / `setGraphicsPitchRotation`. The
 body matrix moved from PhysicsSession into `CarAvatar::bodyMatrix`.
+`getScreenName` (0x1400d36a0: `Car::screenName` — car.ini `[INFO]
+SCREEN_NAME` in initCarData — else `"REMOTE_CAR"`), `getPackerRange(i)`
+(0x1400d3540: ISuspension +0x68, `Suspension::getPackerRange` 0x14029cf60
+`MOVSS XMM0,[RCX+0x2c]`), `getAILapsToComplete` (0x1400d3090: −1 from
+Car::Car), `isRequestingPitStop` (0x1400d8d70), `hasPenalty` (0x1400d3b70:
+`penaltyTime > 0 ? penaltyTimeAccumulator : 0`), `isMinSpeedPenaltyClear
+Disabled` (0x1400d8d40) — the Car fields with Car::Car's values; their
+writers (pit stop request, AI, PenaltyManager) are not ported.
+`checkACD` (0x1400d2400, the first call of CarAvatar's ctor): when data/
+has files and data.acd exists, each through `FolderEncrypter::check`
+(0x14023ba90): `Checking encryption on data file: %S file:%S agains:%S`;
+not in the archive → `FILE DOES NOT EXISTS IN DATA`; equal → `ok`; else
+`CHECK FAILED. Size real: %d  encrypted:%d`, and at the first differing
+character i `DIFFERENCE AT:%d`, `REAL:\n%S`, `ENCR:\n%S` from `i − 10 < 1 ?
+0 : i − 10` (the window's end clamp not read). No car of the install has
+both, so the original prints nothing.
 Not ported: `getKmPerLiter` (FuelLapEvaluator), `getEdlOutLevel` /
-`isEdlEnabled` (EDL), `getPackerRange` (suspension vtable +0x68),
-`getScreenName` (Car::screenName), `getTyreCompoundIndex`
-(currentTyreCompoundIndex).
+`isEdlEnabled` (EDL).
 
 **The tyre compounds** (read 2026-11-25). `Tyre::setCompound(i)`
 (0x1402834e0), after copying the def: `currentCompoundIndex = i`,

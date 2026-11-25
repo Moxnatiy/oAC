@@ -245,6 +245,16 @@ public:
     void setSlipStreamEffects(float receive, float speedFactor) {
         if (physics) physics->setSlipStreamEffects(receive, speedFactor);
     }
+    // getScreenName (0x1400d36a0): the physics car's screenName, else
+    // "REMOTE_CAR".
+    std::string getScreenName() const { return physics ? physics->screenName : std::string("REMOTE_CAR"); }
+    float getPackerRange(int i) const { return physics ? physics->suspension(i).getPackerRange() : 0.0f; } // 0x1400d3540
+    int getAILapsToComplete() const { return physics ? physics->aiLapsToComplete : -1; }  // 0x1400d3090
+    bool isRequestingPitStop() const { return physics && physics->isRequestingPitStop; } // 0x1400d8d70
+    // hasPenalty (0x1400d3b70): 0 without a physics car; penaltyTime > 0 →
+    // penaltyTimeAccumulator, else 0.
+    double hasPenalty() const { return physics && 0.0 < physics->penaltyTime ? physics->penaltyTimeAccumulator : 0.0; }
+    bool isMinSpeedPenaltyClearDisabled() const { return physics && physics->disableMinSpeedPenaltyClear; } // 0x1400d8d40
     bool getAutoBlip() const { return physics && physics->autoBlip().isActive; }    // 0x1400d30d0
     bool getAutoShifter() const { return physics && physics->autoShift().isActive; } // 0x1400d30f0
     physics::ICarControlsProvider* getControlsProvider() const {                     // 0x1400d3160

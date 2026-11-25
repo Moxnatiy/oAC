@@ -1426,7 +1426,7 @@
 | 0x1400d2210 | 233 | `H::?$Event::addHandler` |  |  |  |
 | 0x1400d2300 | 79 | `CarAvatar::armFirstLap` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d2350 | 172 | `assignColliderMaterials` |  |  |  |
-| 0x1400d2400 | 679 | `CarAvatar::checkACD` |  |  |  |
+| 0x1400d2400 | 679 | `CarAvatar::checkACD` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d26b0 | 260 | `BackfireParams::checkBackfire` |  |  |  |
 | 0x1400d27c0 | 135 | `std::_W::_WU?$char_traits::V?$basic_string::?$vector::clear` |  |  |  |
 | 0x1400d2850 | 394 | `CarAvatar::cycleAbsMode` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/include/physics/abs.h |
@@ -1439,7 +1439,7 @@
 | 0x1400d2f20 | 9 | `Drivetrain::forceAutoCutoffTime` | x | x |  |
 | 0x1400d2f30 | 287 | `CarAvatar::forcePosition` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/physics/include/physics/car.h, src/physics/include/physics/session.h, src/physics/src/session.cpp |
 | 0x1400d3050 | 56 | `CarAvatar::getABSMode` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
-| 0x1400d3090 | 23 | `CarAvatar::getAILapsToComplete` |  |  |  |
+| 0x1400d3090 | 23 | `CarAvatar::getAILapsToComplete` | x | x | src/app/car_avatar.h |
 | 0x1400d30b0 | 25 | `CarAvatar::getActiveDriverModel` | x | x | src/app/car_avatar.h |
 | 0x1400d30d0 | 21 | `CarAvatar::getAutoBlip` | x | x | src/app/car_avatar.h |
 | 0x1400d30f0 | 21 | `CarAvatar::getAutoShifter` | x | x | src/app/car_avatar.h |
@@ -1457,11 +1457,11 @@
 | 0x1400d34e0 | 25 | `CarAvatar::getGraphicsOffset` | x | x | src/app/car_avatar.h |
 | 0x1400d3500 | 7 | `CarAvatar::getGuid` | x | x | src/app/driver_model.h |
 | 0x1400d3510 | 48 | `CarAvatar::getKmPerLiter` |  |  |  |
-| 0x1400d3540 | 37 | `CarAvatar::getPackerRange` |  |  |  |
+| 0x1400d3540 | 37 | `CarAvatar::getPackerRange` | x | x | src/app/car_avatar.h |
 | 0x1400d3570 | 133 | `CarAvatar::getPitstopTime` |  |  |  |
 | 0x1400d3600 | 45 | `CarAvatar::getRestrictor` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d3630 | 110 | `CarAvatar::getRoadDirection` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
-| 0x1400d36a0 | 100 | `CarAvatar::getScreenName` |  |  |  |
+| 0x1400d36a0 | 100 | `CarAvatar::getScreenName` | x | x | src/app/car_avatar.h |
 | 0x1400d3710 | 20 | `CarAvatar::getSetupManager` | x | x | src/app/car_avatar.h |
 | 0x1400d3730 | 115 | `CarAvatar::getSpawnPositionIndex` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/race_timing_services.h |
 | 0x1400d37b0 | 25 | `CarAvatar::getStabilityControl` | x | x | src/app/car_avatar.h |
@@ -1474,7 +1474,7 @@
 | 0x1400d3a90 | 9 | `CarAvatar::getUserFFGain` | x | x | src/app/car_avatar.h |
 | 0x1400d3aa0 | 63 | `CarAvatar::getWingAngle` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d3ae0 | 134 | `CarAvatar::goToSpawnPosition` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/race_cars.h |
-| 0x1400d3b70 | 20 | `CarAvatar::hasPenalty` |  |  |  |
+| 0x1400d3b70 | 20 | `CarAvatar::hasPenalty` | x | x | src/app/car_avatar.h |
 | 0x1400d3b90 | 3110 | `CarAvatar::init3D` | x | x | src/app/session_view.cpp |
 | 0x1400d47c0 | 3871 | `CarAvatar::initCameraCar` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/main.cpp |
 | 0x1400d56e0 | 2729 | `CarAvatar::initCommon` | x | x | src/app/benchmark.cpp, src/app/car_avatar.h, src/app/session_view.cpp, src/app/session_view.h, src/core/include/core/transform.h, src/physics/src/session.cpp |
@@ -1493,9 +1493,9 @@
 | 0x1400d8bd0 | 94 | `CarAvatar::isInPit` | x | x | src/app/camera_mode_start.h, src/app/physics_race_cars.h, src/app/race_cars.h, src/app/race_timing_services.h |
 | 0x1400d8c30 | 8 | `CarAvatar::isInPitlane` | x | x | src/app/car_brake_lights.h, src/app/pit_stop.h |
 | 0x1400d8c40 | 248 | `CarAvatar::isInSpawnPosition` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
-| 0x1400d8d40 | 19 | `CarAvatar::isMinSpeedPenaltyClearDisabled` |  |  |  |
+| 0x1400d8d40 | 19 | `CarAvatar::isMinSpeedPenaltyClearDisabled` | x | x | src/app/car_avatar.h |
 | 0x1400d8d60 | 5 | `Kers::isPresent` |  |  |  |
-| 0x1400d8d70 | 21 | `CarAvatar::isRequestingPitStop` |  |  |  |
+| 0x1400d8d70 | 21 | `CarAvatar::isRequestingPitStop` | x | x | src/app/car_avatar.h |
 | 0x1400d8d90 | 21 | `CarAvatar::isTcAvailable` | x | x | src/app/car_avatar.h |
 | 0x1400d8db0 | 40 | `CarAvatar::isTcEnabled` | x | x | src/app/car_avatar.h |
 | 0x1400d8de0 | 21 | `CarAvatar::isTcInAction` | x | x | src/app/car_avatar.h |
