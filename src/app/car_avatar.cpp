@@ -7,6 +7,10 @@
 #include "pit_stop.h"
 #include "suspension_avatar.h"
 
+#include "core/file.h"
+#include "vfs/car_data.h"
+
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -27,6 +31,49 @@ void CarAvatar::initPhysicsInfo(physics::Car& car) {
     physicsInfo.minHeightM = car.setupManager().minimumHeight_m;
     physicsInfo.powerClassIndex = car.powerClassIndex();
     physicsInfo.tyreCompounds = car.tyreCompounds; // Car::tyreCompounds
+}
+
+void CarAvatar::checkACD(const std::filesystem::path& root, const std::string& unixName,
+                         const std::set<std::int32_t>& dlcKeys) {
+    namespace fs = std::filesystem;
+    const fs::path carDir = root / "content" / "cars" / unixName;
+    const fs::path acd = carDir / "data.acd";
+    std::vector<std::string> files;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(carDir / "data", ec))
+        if (e.is_regular_file(ec)) files.push_back(e.path().filename().string());
+    if (files.empty() || !fs::is_regular_file(acd, ec)) return;
+    std::sort(files.begin(), files.end());
+    // CarData::open reads data.acd when it exists (it does here).
+    const vfs::CarData archive = vfs::CarData::open(carDir, dlcKeys);
+    const std::string acdName = "content\\cars\\" + unixName + "\\data.acd";
+    for (const std::string& name : files) {
+        const std::string full = "content/cars/" + unixName + "/data/" + name;
+        std::printf("Checking encryption on data file: %s file:%s agains:%s\n", acdName.c_str(), name.c_str(), full.c_str());
+        std::string real;
+        if (const auto bytes = core::readFile(root / full)) real.assign(bytes->begin(), bytes->end());
+        const auto enc = archive.read(name);
+        if (!enc) {
+            std::printf("FILE DOES NOT EXISTS IN DATA\n");
+            continue;
+        }
+        const std::string encrypted(enc->begin(), enc->end());
+        if (real == encrypted) {
+            std::printf("ok\n");
+            continue;
+        }
+        std::printf("CHECK FAILED. Size real: %d  encrypted:%d\n", static_cast<int>(real.size()), static_cast<int>(encrypted.size()));
+        for (std::size_t i = 0; i < real.size(); ++i) {
+            if (i < encrypted.size() && real[i] == encrypted[i]) continue;
+            std::printf("DIFFERENCE AT:%d\n", static_cast<int>(i));
+            const int ii = static_cast<int>(i);
+            const std::size_t from = ii - 10 < 1 ? 0u : static_cast<std::size_t>(ii - 10);
+            const std::size_t count = static_cast<std::size_t>(ii + 10) - from;
+            std::printf("REAL:\n%s\n", real.substr(from, count).c_str());
+            std::printf("ENCR:\n%s\n", from < encrypted.size() ? encrypted.substr(from, count).c_str() : "");
+            break;
+        }
+    }
 }
 
 void CarAvatar::attachTyreCompoundChannel() {

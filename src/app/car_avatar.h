@@ -15,7 +15,9 @@
 
 #include <filesystem>
 #include <map>
+#include <cstdint>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -201,6 +203,20 @@ public:
     // splits, pops each: currentTyreCompoundIndex[tyre] = compound, then
     // evOnTyreCompoundChanged({tyre, compound, physicsInfo.tyreCompounds
     // [compound]}) (no handler ported).
+    // checkACD (0x1400d2400), in CarAvatar's ctor: when content/cars/<car>/
+    // data/ has files and data.acd exists, each file (Path::getFiles of
+    // data\*.*; ours sorted by name) through FolderEncrypter::check
+    // (0x14023ba90): "Checking encryption on data file: %S file:%S
+    // agains:%S"; not in the archive → "FILE DOES NOT EXISTS IN DATA"; equal
+    // texts → "ok"; else "CHECK FAILED. Size real: %d  encrypted:%d" and, at
+    // the first differing character i, "DIFFERENCE AT:%d", "REAL:\n%S" and
+    // "ENCR:\n%S" — each text from max(i − 10, 0) (i − 10 < 1 → 0) to i + 10
+    // (the second clamp of the window is not read: here the text's end).
+    // The texts compared byte for byte (the original's are UTF-8 decoded:
+    // the same for ASCII). No car of the install has both, so it prints
+    // nothing there.
+    static void checkACD(const std::filesystem::path& root, const std::string& unixName,
+                         const std::set<std::int32_t>& dlcKeys);
     void attachTyreCompoundChannel();
     void updateTyreCompoundChannel();
     int getTyreCompoundIndex(int tyre) const { return currentTyreCompoundIndex[tyre]; } // 0x1400d3a80

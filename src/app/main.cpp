@@ -756,7 +756,11 @@ int main(int argc, char** argv) {
             if (keyScript || (opt.driveCapture.empty() && opt.screenshot.empty()))
                 keyDown = [&asyncKeys](int vk) { return asyncKeys.isDown(vk); };
             physicsSession = app::PhysicsSession::create(opt.root, track, car, *raceIniData, documents / "cfg", mainRng,
-                                                         [&] { request.skin = app::chooseSkin(opt.root, car, skin, skinCounters, mainRng); },
+                                                         [&] {
+                                                             request.skin = app::chooseSkin(opt.root, car, skin, skinCounters, mainRng);
+                                                             // Sim::addCar → CarAvatar's ctor: checkACD first.
+                                                             app::CarAvatar::checkACD(opt.root, car, dlcKeys);
+                                                         },
                                                          std::move(keyDown));
             if (!physicsSession) return false;
             // Sim::Sim's PhysicsAvatar (built before the RaceManager in the
