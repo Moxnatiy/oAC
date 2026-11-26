@@ -6,7 +6,7 @@
 
 #include "car_mirror_manager.h"
 #include "check.h"
-#include "core/trigger.h"
+#include "kscommon/trigger.h"
 
 #include <memory>
 
@@ -14,7 +14,7 @@ using namespace oac;
 
 int main() {
     // ignoreSubsequentTrue: true on the press only; a release re-arms it.
-    core::Trigger t;
+    ks::Trigger t;
     CHECK(!t.ignoreSubsequentTrue(false));
     CHECK(t.ignoreSubsequentTrue(true));
     CHECK(!t.ignoreSubsequentTrue(true));
@@ -24,7 +24,7 @@ int main() {
 
     // keepSteady: the first true starts the accumulator; it then runs until
     // it reaches the limit, whatever v is.
-    core::Trigger k;
+    ks::Trigger k;
     k.accumulatorLimit = 0.25f;
     CHECK(!k.keepSteady(0.1f, false));
     CHECK(k.keepSteady(0.1f, true));  // accumulator 0.1

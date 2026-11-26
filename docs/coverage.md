@@ -78,16 +78,17 @@ that are already written and wait only for code.
 
 ## Generated tables
 
-Regenerated 2026-11-23 with the command above (`--top 60`). Per-library class tables come from `--classes <library>`: the summary above quotes `KunosSim`, `acs`, `ksCameraYebis` and `ksACCamera`.
+
+Regenerated 2026-11-26 with the command above (`--top 60`). Per-library class tables come from `--classes <library>`: the summary above quotes `KunosSim`, `acs`, `ksCameraYebis` and `ksACCamera`.
 
 ## The engine's own code
 
 | library | functions | code | read | read, by size | ported | ported, by size |
 |---|---|---|---|---|---|---|
-| ksPhysicsAC | 1087 | 390 KB | 293 (27.0 %) | 52.3 % | 249 (22.9 %) | 46.6 % |
+| ksPhysicsAC | 1087 | 390 KB | 323 (29.7 %) | 53.5 % | 273 (25.1 %) | 47.5 % |
 | ksTyreModel | 7 | 2 KB | 4 (57.1 %) | 88.0 % | 4 (57.1 %) | 88.0 % |
-| ksPhysicsCoreODE | 114 | 11 KB | 45 (39.5 %) | 63.8 % | 38 (33.3 %) | 60.0 % |
-| KunosSim | 729 | 184 KB | 261 (35.8 %) | 53.5 % | 237 (32.5 %) | 50.8 % |
+| ksPhysicsCoreODE | 114 | 11 KB | 46 (40.4 %) | 64.4 % | 40 (35.1 %) | 60.6 % |
+| KunosSim | 729 | 184 KB | 275 (37.7 %) | 54.9 % | 253 (34.7 %) | 52.4 % |
 | kgl | 431 | 44 KB | 74 (17.2 %) | 39.3 % | 43 (10.0 %) | 27.0 % |
 | ksCameraYebis | 962 | 50 KB | 21 (2.2 %) | 49.7 % | 4 (0.4 %) | 2.3 % |
 | ksACCamera | 8 | 5 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
@@ -97,14 +98,14 @@ Regenerated 2026-11-23 with the command above (`--top 60`). Per-library class ta
 | ksGUI | 450 | 84 KB | 30 (6.7 %) | 13.3 % | 26 (5.8 %) | 9.5 % |
 | ksPython | 8 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | ksAudioFMOD | 107 | 23 KB | 5 (4.7 %) | 5.2 % | 2 (1.9 %) | 1.9 % |
-| ksDI | 26 | 4 KB | 1 (3.8 %) | 1.9 % | 0 (0.0 %) | 0.0 % |
+| ksDI | 26 | 4 KB | 2 (7.7 %) | 2.7 % | 0 (0.0 %) | 0.0 % |
 | ksThreads | 23 | 2 KB | 1 (4.3 %) | 4.5 % | 0 (0.0 %) | 0.0 % |
 | ksParticleSystem | 27 | 13 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| kml | 77 | 26 KB | 26 (33.8 %) | 41.3 % | 24 (31.2 %) | 37.2 % |
-| ksCommon | 186 | 48 KB | 45 (24.2 %) | 49.7 % | 29 (15.6 %) | 37.2 % |
+| kml | 77 | 26 KB | 27 (35.1 %) | 42.4 % | 25 (32.5 %) | 38.4 % |
+| ksCommon | 186 | 48 KB | 139 (74.7 %) | 91.3 % | 139 (74.7 %) | 91.3 % |
 | ksSecurity | 6 | 2 KB | 5 (83.3 %) | 99.2 % | 1 (16.7 %) | 38.6 % |
-| acs | 5724 | 1478 KB | 374 (6.5 %) | 23.8 % | 286 (5.0 %) | 19.6 % |
-| **all Kunos code** | 11304 | 2780 KB | 1192 (10.5 %) | 28.0 % | 948 (8.4 %) | 22.6 % |
+| acs | 5724 | 1478 KB | 516 (9.0 %) | 28.3 % | 427 (7.5 %) | 25.0 % |
+| **all Kunos code** | 11304 | 2780 KB | 1475 (13.0 %) | 31.4 % | 1242 (11.0 %) | 26.7 % |
 
 ## Library code (identified, not reversed — rule 15)
 
@@ -127,40 +128,40 @@ Regenerated 2026-11-23 with the command above (`--top 60`). Per-library class ta
 
 | class | functions | code | read | read, by size | ported | ported, by size |
 |---|---|---|---|---|---|---|
-| Car | 72 | 37 KB | 43 (59.7 %) | 79.1 % | 36 (50.0 %) | 72.9 % |
-| AIDriver | 43 | 33 KB | 5 (11.6 %) | 45.7 % | 5 (11.6 %) | 45.7 % |
+| Car | 72 | 37 KB | 52 (72.2 %) | 81.8 % | 42 (58.3 %) | 73.7 % |
+| AIDriver | 43 | 33 KB | 6 (14.0 %) | 48.8 % | 5 (11.6 %) | 45.7 % |
 | Tyre | 31 | 30 KB | 24 (77.4 %) | 74.6 % | 23 (74.2 %) | 74.1 % |
-| Drivetrain | 30 | 19 KB | 18 (60.0 %) | 72.2 % | 16 (53.3 %) | 71.3 % |
+| Drivetrain | 30 | 19 KB | 19 (63.3 %) | 72.2 % | 17 (56.7 %) | 71.4 % |
 | AISpline | 34 | 18 KB | 5 (14.7 %) | 24.4 % | 4 (11.8 %) | 24.2 % |
 | SetupManager | 7 | 15 KB | 3 (42.9 %) | 92.4 % | 3 (42.9 %) | 92.4 % |
 | Telemetry | 5 | 13 KB | 1 (20.0 %) | 7.0 % | 0 (0.0 %) | 0.0 % |
-| SuspensionStrut | 27 | 12 KB | 5 (18.5 %) | 10.4 % | 3 (11.1 %) | 2.0 % |
-| Engine | 26 | 12 KB | 10 (38.5 %) | 87.0 % | 10 (38.5 %) | 87.0 % |
-| Suspension | 26 | 11 KB | 10 (38.5 %) | 78.4 % | 9 (34.6 %) | 78.4 % |
-| RaceEngineer | 39 | 11 KB | 10 (25.6 %) | 11.3 % | 9 (23.1 %) | 11.2 % |
+| SuspensionStrut | 27 | 12 KB | 7 (25.9 %) | 10.7 % | 5 (18.5 %) | 2.3 % |
+| Engine | 26 | 12 KB | 12 (46.2 %) | 88.1 % | 11 (42.3 %) | 87.1 % |
+| Suspension | 26 | 11 KB | 12 (46.2 %) | 78.4 % | 10 (38.5 %) | 78.4 % |
+| RaceEngineer | 39 | 11 KB | 11 (28.2 %) | 17.6 % | 10 (25.6 %) | 17.5 % |
 | AISplineRecorder | 19 | 9 KB | 3 (15.8 %) | 13.3 % | 3 (15.8 %) | 13.3 % |
-| PhysicsEngine | 21 | 8 KB | 10 (47.6 %) | 65.7 % | 10 (47.6 %) | 65.7 % |
+| PhysicsEngine | 21 | 8 KB | 13 (61.9 %) | 71.3 % | 13 (61.9 %) | 71.3 % |
 | SuspensionAxle | 24 | 7 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | ERS | 8 | 7 KB | 3 (37.5 %) | 85.6 % | 1 (12.5 %) | 0.4 % |
 | SuspensionML | 27 | 6 KB | 1 (3.7 %) | 4.2 % | 0 (0.0 %) | 0.0 % |
-| Wing | 10 | 6 KB | 6 (60.0 %) | 98.3 % | 6 (60.0 %) | 98.3 % |
+| Wing | 10 | 6 KB | 7 (70.0 %) | 98.8 % | 7 (70.0 %) | 98.8 % |
 | DynamicController | 8 | 6 KB | 1 (12.5 %) | 5.3 % | 0 (0.0 %) | 0.0 % |
-| AeroMap | 9 | 5 KB | 5 (55.6 %) | 95.1 % | 5 (55.6 %) | 95.1 % |
-| BrakeSystem | 13 | 5 KB | 8 (61.5 %) | 83.7 % | 7 (53.8 %) | 76.7 % |
+| AeroMap | 9 | 5 KB | 6 (66.7 %) | 98.7 % | 6 (66.7 %) | 98.7 % |
+| BrakeSystem | 13 | 5 KB | 9 (69.2 %) | 85.4 % | 8 (61.5 %) | 78.5 % |
 | TyreThermalModel | 15 | 5 KB | 13 (86.7 %) | 98.5 % | 13 (86.7 %) | 98.5 % |
-| Track | 14 | 5 KB | 10 (71.4 %) | 85.1 % | 8 (57.1 %) | 67.2 % |
+| Track | 14 | 5 KB | 10 (71.4 %) | 85.1 % | 9 (64.3 %) | 84.7 % |
 | Autoclutch | 9 | 4 KB | 5 (55.6 %) | 91.2 % | 5 (55.6 %) | 91.2 % |
 | TyreTester | 18 | 3 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | AIDriverDrag | 10 | 3 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | HeaveSpring | 5 | 3 KB | 1 (20.0 %) | 55.1 % | 0 (0.0 %) | 0.0 % |
 | Kers | 6 | 3 KB | 3 (50.0 %) | 93.0 % | 1 (16.7 %) | 0.4 % |
-| ABS | 6 | 3 KB | 3 (50.0 %) | 89.9 % | 3 (50.0 %) | 89.9 % |
+| ABS | 6 | 3 KB | 5 (83.3 %) | 99.7 % | 5 (83.3 %) | 99.7 % |
 | DynamicWingController | 6 | 3 KB | 6 (100.0 %) | 100.0 % | 6 (100.0 %) | 100.0 % |
 | (free functions) | 10 | 2 KB | 4 (40.0 %) | 7.4 % | 4 (40.0 %) | 7.4 % |
 | DRS | 2 | 2 KB | 1 (50.0 %) | 10.5 % | 0 (0.0 %) | 0.0 % |
 | TimeTransponder | 15 | 2 KB | 14 (93.3 %) | 93.8 % | 14 (93.3 %) | 93.8 % |
 | AutoShifter | 3 | 2 KB | 3 (100.0 %) | 100.0 % | 3 (100.0 %) | 100.0 % |
-| TractionControl | 5 | 2 KB | 2 (40.0 %) | 88.0 % | 2 (40.0 %) | 88.0 % |
+| TractionControl | 5 | 2 KB | 4 (80.0 %) | 99.7 % | 4 (80.0 %) | 99.7 % |
 | EDL | 2 | 2 KB | 2 (100.0 %) | 100.0 % | 1 (50.0 %) | 83.8 % |
 | CarColliderManager | 6 | 1 KB | 4 (66.7 %) | 87.1 % | 3 (50.0 %) | 78.0 % |
 | DriftModeComponent | 4 | 1 KB | 1 (25.0 %) | 44.7 % | 0 (0.0 %) | 0.0 % |
@@ -169,7 +170,7 @@ Regenerated 2026-11-23 with the command above (`--top 60`). Per-library class ta
 | SplineLocator | 7 | 1 KB | 7 (100.0 %) | 100.0 % | 7 (100.0 %) | 100.0 % |
 | SlipStream | 4 | 1 KB | 2 (50.0 %) | 84.8 % | 0 (0.0 %) | 0.0 % |
 | UDynamicControllerStage::?$vector | 9 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| DRSManager | 5 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
+| DRSManager | 5 | 1 KB | 1 (20.0 %) | 6.4 % | 1 (20.0 %) | 6.4 % |
 | UDynamicWingController::?$vector | 8 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree | 12 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | PenaltyManager | 8 | 0 KB | 3 (37.5 %) | 28.3 % | 2 (25.0 %) | 6.6 % |

@@ -589,6 +589,8 @@ Blob runCollideBoxOp(Blob& in) {
 
 } // namespace
 
+#include "kscommon_run.h"
+
 // A crash inside acs.exe's code (a field a case left 0, a pointer not
 // patched) is reported with the address as acs.exe's VA and the access's
 // target, then the process exits — no debugger dialog to hang on.
@@ -606,8 +608,10 @@ LONG WINAPI reportCrash(EXCEPTION_POINTERS* e) {
 
 int main(int argc, char** argv) {
     SetUnhandledExceptionFilter(reportCrash);
-    if (argc != 4) {
-        std::fprintf(stderr, "usage: ode_oracle.exe <acs.exe> <case> <result> | <acs.exe> --batch <list of case/result pairs>\n");
+    const bool ksCommon = argc == 5 && std::strcmp(argv[2], "--kscommon") == 0;
+    if (argc != 4 && !ksCommon) {
+        std::fprintf(stderr, "usage: ode_oracle.exe <acs.exe> <case> <result> | <acs.exe> --batch <list of case/result pairs>"
+                             " | <acs.exe> --kscommon <cases> <results>\n");
         return 2;
     }
     HMODULE m = LoadLibraryExW(widen(argv[1]).c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
@@ -630,6 +634,18 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("imports filled: MSVCR120.dll %d, KERNEL32.dll %d\n", crt, kernel);
+    // --kscommon <cases> <results>: ksCommon's functions (kscommon_run.h),
+    // which use the C++ runtime too — MSVCP120.dll's imports filled the
+    // same way (a runtime DLL like MSVCR120, not a game DLL).
+    if (ksCommon) {
+        const int cpp = resolveImports("MSVCP120.dll");
+        if (cpp <= 0) {
+            std::fprintf(stderr, "could not fill the MSVCP120 imports\n");
+            return 1;
+        }
+        std::printf("imports filled: MSVCP120.dll %d\n", cpp);
+        return ksrun::run(argv[3], argv[4]);
+    }
     // --batch <list>: one "<case> <result>" pair per line, all in this
     // process (no Wine start per case).
     if (std::strcmp(argv[2], "--batch") == 0) {

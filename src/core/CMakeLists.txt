@@ -2,7 +2,8 @@ add_library(oac_core INTERFACE)
 target_include_directories(oac_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # core/crt.h: the C runtime's math — third_party/musl, and msvcrt_math.cpp
 # for the functions where msvcr120 differs from musl.
-add_library(oac_crt STATIC src/msvcrt_math.cpp)
+add_library(oac_crt STATIC src/msvcrt_math.cpp src/crt_wcstod.cpp)
+target_include_directories(oac_crt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(oac_crt PRIVATE oac_flags oac_fp oac_musl)
 # core/sse_approx.h: RCPPS and RSQRTPS as the bottle computes them.
 add_library(oac_sse STATIC src/sse_approx.cpp)

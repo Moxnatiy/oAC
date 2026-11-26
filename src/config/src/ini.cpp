@@ -1,6 +1,7 @@
 #include "config/ini.h"
 
-#include <cerrno>
+#include "core/crt_wcstod.h"
+
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -18,18 +19,19 @@ void trim2(std::string& s) {
     }
 }
 
-// std::stod's acceptance: wcstod must consume at least one character (leading
-// whitespace is skipped by wcstod itself); ERANGE is "out of range".
+// std::stof's acceptance as acs.exe inlines it: msvcr120's wcstod
+// (core/crt_wcstod.h — no inf/nan/hex, ERANGE as the bottle sets it) must
+// consume at least one character; ERANGE is "out of range".
 std::optional<double> stod(const std::string& s, bool& outOfRange) {
     outOfRange = false;
     const char* begin = s.c_str();
-    char* end = nullptr;
-    errno = 0;
-    const double v = std::strtod(begin, &end);
+    const char* end = nullptr;
+    bool erange = false;
+    const double v = core::crt::wcstod(begin, &end, erange);
     if (end == begin) {
         return std::nullopt;
     }
-    if (errno == ERANGE) {
+    if (erange) {
         outOfRange = true;
         return std::nullopt;
     }
@@ -119,14 +121,15 @@ std::string Ini::getString(const std::string& section, const std::string& key) c
 std::optional<int> Ini::getInt(const std::string& section, const std::string& key) const {
     const auto value = getString(section, key);
     const char* begin = value.c_str();
-    char* end = nullptr;
-    errno = 0;
-    const long v = std::strtol(begin, &end, 10);
+    const char* end = nullptr;
+    bool erange = false;
+    // msvcr120's wcstol(…, 10) with a 32-bit long (core/crt_wcstod.h).
+    const long v = core::crt::wcstol32(begin, &end, erange);
     if (end == begin) {
         report("invalid stoi argument: [" + section + "] " + key + " = " + value);
         return std::nullopt;
     }
-    if (errno == ERANGE || v < INT32_MIN || v > INT32_MAX) {
+    if (erange) {
         report("stoi argument out of range: [" + section + "] " + key + " = " + value);
         return std::nullopt;
     }
@@ -151,16 +154,20 @@ std::optional<core::vec3f> Ini::getVector3(const std::string& section, const std
         report("ERROR: STRING_LONGER_THAN_1256 [" + section + "] " + key);
         return std::nullopt;
     }
-    // wcstok_s(…, L","): empty tokens are skipped.
+    // Tokens 1 and 2 by wcstok_s(…, L","), token 3 by L"\n\r" — the rest of
+    // the value, commas included ("1,2,3,4" gives 3: stof stops at the
+    // comma). Measured against acs.exe's getVector3 (0x140236540,
+    // tools/kscommon_cmp `inif3`); ks::INIReader has the whole rule.
     std::vector<std::string> parts;
     std::size_t i = 0;
-    while (i < value.size()) {
-        const auto comma = value.find(',', i);
-        const auto stop = comma == std::string::npos ? value.size() : comma;
-        if (stop > i) {
-            parts.emplace_back(value.substr(i, stop - i));
-        }
-        i = stop + 1;
+    for (int n = 0; n < 3; ++n) {
+        const char* delims = n < 2 ? "," : "\n\r";
+        const auto start = value.find_first_not_of(delims, i);
+        if (start == std::string::npos) break;
+        auto stop = value.find_first_of(delims, start);
+        if (stop == std::string::npos) stop = value.size();
+        parts.emplace_back(value.substr(start, stop - start));
+        i = stop == value.size() ? stop : stop + 1;
     }
     if (parts.size() != 3) {
         report("NOT_3_ELEMENTS: [" + section + "] " + key);
@@ -182,22 +189,24 @@ std::optional<core::vec3f> Ini::getVector3(const std::string& section, const std
 std::optional<std::array<float, 4>> Ini::getFloat4(const std::string& section, const std::string& key) const {
     const auto value = getString(section, key);
     std::array<float, 4> out{0.0f, 0.0f, 0.0f, 0.0f};
-    // wcstok_s(…, L","): empty tokens are skipped; at most four are read.
+    // Tokens 1–3 by wcstok_s(…, L","), token 4 by L"\n" — the rest of the
+    // value (getVector4 0x140236ad0, measured by tools/kscommon_cmp
+    // `inif4`: "1,2,3,,4" makes the original's stof throw on ",4").
     std::size_t i = 0;
-    int n = 0;
-    while (i < value.size() && n < 4) {
-        const auto comma = value.find(',', i);
-        const auto stop = comma == std::string::npos ? value.size() : comma;
-        if (stop > i) {
-            bool outOfRange = false;
-            const auto d = stod(value.substr(i, stop - i), outOfRange);
-            if (!d || outOfRange) {
-                report("invalid stof argument: [" + section + "] " + key + " = " + value);
-                return std::nullopt;
-            }
-            out[static_cast<std::size_t>(n++)] = static_cast<float>(*d);
+    for (int n = 0; n < 4; ++n) {
+        const char* delims = n < 3 ? "," : "\n";
+        const auto start = value.find_first_not_of(delims, i);
+        if (start == std::string::npos) break;
+        auto stop = value.find_first_of(delims, start);
+        if (stop == std::string::npos) stop = value.size();
+        bool outOfRange = false;
+        const auto d = stod(value.substr(start, stop - start), outOfRange);
+        if (!d || outOfRange) {
+            report("invalid stof argument: [" + section + "] " + key + " = " + value);
+            return std::nullopt;
         }
-        i = stop + 1;
+        out[static_cast<std::size_t>(n)] = static_cast<float>(*d);
+        i = stop == value.size() ? stop : stop + 1;
     }
     return out;
 }

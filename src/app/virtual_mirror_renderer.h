@@ -6,7 +6,7 @@
 // mirrors".
 
 #include "config/ini.h"
-#include "core/trigger.h"
+#include "kscommon/trigger.h"
 #include "render/resource_store.h"
 #include "render/scene.h"
 
@@ -35,7 +35,7 @@ public:
     void renderVirtualMirror(render::GraphicsManager& graphics, bool virtualMirrorOn, const render::Texture& mirrorTexture);
 
     render::Node* nodeVirtualMirror = nullptr; // 0x58 (owned by the root node)
-    core::Trigger keyboardTrigger;             // 0x68
+    ks::Trigger keyboardTrigger;             // 0x68
     int tripleScreenPassesCount = 0;           // 0x74: the ctor's 0; not used yet
 };
 

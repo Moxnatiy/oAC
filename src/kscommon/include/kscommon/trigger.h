@@ -1,9 +1,10 @@
 #pragma once
 
-// Trigger (ksCommon, acs.pdb 0xc): a key's edge and a repeat timer
-// (docs/functions/ksCommon.md "Trigger").
+// Trigger (ksCommon, Trigger.obj; acs.pdb 0xc): a key's edge and a repeat
+// timer (docs/functions/ksCommon.md "Trigger"). Trigger() (0x14023b390):
+// accumulator, accumulatorLimit 0, state, lastState false.
 
-namespace oac::core {
+namespace oac::ks {
 
 struct Trigger {
     bool state = false;           // 0x0
@@ -40,4 +41,4 @@ struct Trigger {
     }
 };
 
-} // namespace oac::core
+} // namespace oac::ks

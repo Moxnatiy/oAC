@@ -37,12 +37,14 @@ public:
     // a diagnostic, and the caller decides.
     std::optional<int> getInt(const std::string& section, const std::string& key) const;
     std::optional<float> getFloat(const std::string& section, const std::string& key) const;
-    // getVector3 (0x140236540): exactly three comma-separated stof values.
+    // getVector3 (0x140236540): tokens 1 and 2 by ',', token 3 the rest of
+    // the value (L"\n\r"), each stof; fewer → NOT_3_ELEMENTS.
     std::optional<core::vec3f> getVector3(const std::string& section, const std::string& key) const;
     // getFloat4 (0x140235860) → getVector4 (0x140236ad0): the value copied
-    // into 256 wchar_t (wcscpy_s), up to four wcstok_s(L",") tokens, each
-    // stof; a missing token leaves 0 (a missing key gives 0, 0, 0, 0). A
-    // token with no number throws in the original; here nullopt.
+    // into 256 wchar_t (wcscpy_s), tokens 1–3 by wcstok_s(L","), token 4 the
+    // rest (L"\n"), each stof; a missing token leaves 0 (a missing key gives
+    // 0, 0, 0, 0). A token with no number throws in the original; here
+    // nullopt. (The engine's older reader: ks::INIReader is the whole port.)
     std::optional<std::array<float, 4>> getFloat4(const std::string& section, const std::string& key) const;
     // getFloat2 (0x140235760) → getVector2 (0x140236300): {0, 0}, then the
     // first two wcstok_s(L",") tokens, each stof (a token with no number
