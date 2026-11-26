@@ -220,6 +220,11 @@ struct State {
     SDL_GPUTexture* blackCube = nullptr;
     SDL_GPUTexture* blackDepth = nullptr;
     SDL_GPUSampler* pointSampler = nullptr;
+    // A comparison sampler whose test never passes: with blackDepth it
+    // stands in for a SampleCmp on a null view, which D3D11 answers with 0
+    // whatever the reference (a depth-0 texel under the slot's own LESS
+    // test would pass for a negative reference).
+    SDL_GPUSampler* neverCompareSampler = nullptr;
     std::set<std::string> warned;
 };
 
@@ -542,8 +547,12 @@ void bindSamplers(const msl::Translation& t, bool vertex) {
         SDL_GPUTextureSamplerBinding x{};
         SDL_GPUTexture* tex = !vertex && p.texture < g.textures.size() ? g.textures[p.texture] : nullptr;
         const KGLSampler* smp = !vertex && p.sampler >= 0 && static_cast<std::size_t>(p.sampler) < g.samplers.size() ? g.samplers[static_cast<std::size_t>(p.sampler)] : nullptr;
-        x.texture = tex != nullptr ? tex : (p.dimension == 6 ? g.blackCube : (smp != nullptr && smp->comparison ? g.blackDepth : g.blackTexture));
-        x.sampler = smp != nullptr ? smp->sampler : g.pointSampler;
+        // A null view (nothing set at the slot) reads as 0 in D3D11, every
+        // sample instruction included: black stand-ins, and for a
+        // comparison the never-passing sampler.
+        const bool compare = smp != nullptr && smp->comparison;
+        x.texture = tex != nullptr ? tex : (p.dimension == 6 ? g.blackCube : (compare ? g.blackDepth : g.blackTexture));
+        x.sampler = tex == nullptr && compare ? g.neverCompareSampler : (smp != nullptr ? smp->sampler : g.pointSampler);
         b.push_back(x);
     }
     if (vertex) SDL_BindGPUVertexSamplers(g.pass, 0, b.data(), static_cast<Uint32>(b.size()));
@@ -588,7 +597,11 @@ bool kglInit(SDL_GPUDevice* device, SDL_GPUTextureFormat screenFormat, int aaSam
     si.mag_filter = SDL_GPU_FILTER_NEAREST;
     si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
     g.pointSampler = SDL_CreateGPUSampler(device, &si);
-    if (g.blackTexture == nullptr || g.blackCube == nullptr || g.blackDepth == nullptr || g.pointSampler == nullptr) {
+    si.enable_compare = true;
+    si.compare_op = SDL_GPU_COMPAREOP_NEVER;
+    g.neverCompareSampler = SDL_CreateGPUSampler(device, &si);
+    if (g.blackTexture == nullptr || g.blackCube == nullptr || g.blackDepth == nullptr || g.pointSampler == nullptr ||
+        g.neverCompareSampler == nullptr) {
         if (error) *error = std::string("kgl resources: ") + SDL_GetError();
         return false;
     }
@@ -614,6 +627,7 @@ void kglShutdown() {
         if (t != nullptr) SDL_ReleaseGPUTexture(g.device, t);
     }
     if (g.pointSampler != nullptr) SDL_ReleaseGPUSampler(g.device, g.pointSampler);
+    if (g.neverCompareSampler != nullptr) SDL_ReleaseGPUSampler(g.device, g.neverCompareSampler);
     g = State{};
 }
 

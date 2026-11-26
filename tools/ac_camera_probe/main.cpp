@@ -166,7 +166,21 @@ int watch(double seconds) {
     }
     for (std::uintptr_t c : cams) std::printf("%lu ms: CameraForward at %llx\n", GetTickCount() - t0, static_cast<unsigned long long>(c));
     std::vector<std::vector<float>> last(cams.size());
+    // Beside it, GraphicsManager::lightingSettings (Camera +0x1c8 graphics →
+    // +0x74, LightingSettings 0xb4 bytes: 45 floats in acs.pdb's order) —
+    // the lighting the static cube map is drawn with is the value held
+    // before the first frame's update.
+    std::vector<float> lastLighting;
     while (GetTickCount() - t0 < seconds * 1000.0) {
+        if (const std::uintptr_t graphics = rd<std::uint64_t>(cams[0] + 0x1c8)) {
+            std::vector<float> l(45);
+            if (read(graphics + 0x74, l.data(), 45 * 4) && l != lastLighting) {
+                lastLighting = l;
+                std::printf("%lu ms: lightingSettings", GetTickCount() - t0);
+                for (float v : l) std::printf(" %.9g", static_cast<double>(v));
+                std::printf("\n");
+            }
+        }
         for (std::size_t i = 0; i < cams.size(); ++i) {
             std::vector<float> m(16);
             if (!read(cams[i] + 0xc, m.data(), 64)) continue;

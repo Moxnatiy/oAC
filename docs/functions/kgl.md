@@ -110,6 +110,18 @@ CREATING  TEXTURE`).
 view)`, or null. `kglSetTextureRT(slot, rt)` (0x140018ec0): the render
 target's shader view. **Only the pixel stage gets textures and samplers.**
 
+**A null view** (nothing set at a slot, or `kglSetTexture(slot, null)`):
+D3D11 returns 0 for every read of it — `Sample`, `SampleLevel`,
+`SampleCmp` alike. Metal has no null view, so the port binds stand-ins:
+a black 2D texture, a black cube, and for a slot read with a comparison
+sampler a depth-0 texture **with a comparison sampler that never passes**
+(not the slot's own): under the shaders' LESS test a depth-0 texel passes
+for a negative reference, which a shadow lookup with zero shadow matrices
+and a positive bias is (`ksMultilayer_ps`: `v4.z − max(1 − |n·l|, 0.1) ·
+cb3[12].x`). Found on the static cube map (acs.md, "The cube map"): drawn
+before any frame bound the shadow maps, its ground is in full shadow in
+the original.
+
 ### Textures as D3DX makes them (measured 2026-11-22)
 
 `tools/d3dx_probe` (`d3dx_probe.exe <kn5> <log>`, in the bottle, where

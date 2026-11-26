@@ -290,6 +290,11 @@ the binary or a measurement:
   (`SkyBox::renderClouds`, not ported) — and a lighter ground under the
   car: the car's fake shadows (body_shadow.png, tyre_*_shadow.png) are not
   ported.
+* (2026-11-26) The cube's ground was too bright in ours: the original draws
+  the static cube before any frame bound the shadow maps, and the null
+  shadow view reads 0 (full shadow) — kgl read it as lit. Fixed (kgl.md
+  "A null view", acs.md "The static cube's state"): on camshot7 the
+  reflections of the ground went from mean |d| 7.13 to 0.94.
 
 ## Open
 

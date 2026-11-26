@@ -1845,6 +1845,37 @@ handlers are not added (the groove is not ported); the per-frame call
 gets the whole scene for `blurredNode` (with 0 faces a frame it is not
 read).
 
+**The static cube's state, measured** (2026-11-26, `captures/lightwatch`:
+`tools/ac_camera_probe/watch.sh`, which now logs
+`GraphicsManager::lightingSettings` — Camera +0x1c8 graphics, +0x74 —
+beside the camera from the game's start):
+
+* The draw itself is visible: the only time before the first frame that
+  ambient, horizon, sky and lightColor go ×1.5 and back is SkyBox::render's
+  cube-camera branch (graphics.ini `[DX11] SKYBOX_REFLECTION_GAIN` = 1.5)
+  — at 13851 ms, 34 ms before the first frame's sun update, after the
+  weather (11186 ms). Ours, at onPostLoad, holds the same 45 floats but
+  lightColor — ours keeps the ctor's (1, 0.97, 0.92), the original has
+  (0.599, 0.581, 0.551) from before the camera exists (who writes it is
+  not read) — and gameTime (25.86 against 0). Neither reaches a shader:
+  `updateLightingSetttings` does not upload lightColor, gameTime is only
+  the clouds'.
+* **The shadows**: Camera::render binds no shadow maps, and before the
+  first frame nothing has set the pixel slots 6–8 nor the shadow matrices
+  (zero). `ksMultilayer` (the model's ground) then takes cascade 0 (the
+  shadow coordinates are 0, inside ±1) and reads a null view: 0, full
+  shadow — the ground in the cube is lit by the ambient only. Ours read
+  the null view as a depth-0 texel under the slot's LESS comparison,
+  which passes for the negative reference (0 − bias): lit, ~2.9× brighter
+  (kgl.md, "A null view"). Fixed in kgl: the mirror seen from outside
+  (below, "The mirrors") went from (71, 70, 40) to (24, 26, 17), the
+  original's (24, 26, 17). The start camera's frame (`captures/camshot7`,
+  `--race-ini` with its skin 0_racing_green, step 3401): the 6.7 % of
+  pixels the fix changes (the paint's reflections of the ground) went from
+  mean |d| 7.13 to 0.94 against the original's shot, the signed mean from
+  (+8.1, +7.5, +4.0) to (−0.1, −0.3, −0.1); the whole frame 9.46 → 8.96.
+  The benchmark frame pixel-identical.
+
 ## The weather — `WeatherManager`, `Sim::applyCustomWeather` (read 2026-11-23, `ghidra_projects/decomp/weather.c`, `sim_weather.c`, `initoffline.c`)
 
 * `RaceManager::initOffline`, after `RaceTimingServices`: when race.ini
@@ -2588,11 +2619,14 @@ Ported: `app/mirror_texture_renderer.*`, `app/car_mirror_manager.*`
   `lerp(texture·emissive + specular, cubemap, f)`, `f = min(pow(1 − n·v,
   fresnelEXP) + fresnelC, fresnelMaxLevel)`; outMaterial leaves fresnelEXP
   and fresnelC at 0 → `f` = 1: **the mirror seen from outside shows the
-  cube map, not the mirror texture**. The original's is near black
-  (≈ (25, 25, 20)), ours olive (≈ (70, 65, 40)): the cube map's content in
-  that direction differs (with `[CUBEMAP] FACES_PER_FRAME=0` the static
-  cube map, drawn from the identity camera — acs.md "The cube map"). Not a
-  mirror difference; not measured further here.
+  cube map, not the mirror texture** (with `[CUBEMAP] FACES_PER_FRAME=0`
+  the static cube map's ground). First the original's was dark olive,
+  median (24, 26, 17), ours (71, 70, 40): the cube's ground lit in ours,
+  in shadow in the original (the null shadow view — "The cube map",
+  "The static cube's state"). With kgl's null view fixed (2026-11-26; the
+  original's skin, orange_metallic, in `--race-ini`): median (24, 26, 17)
+  equal; region [750,365]–[890,415] mean |d| 0.61, 0.32 % of pixels > 8
+  (was 26.3, 67 %); the scene through the windscreen 0.57.
 * The benchmark frame (no mirrors: `!bench`) pixel-identical to HEAD's,
   its log the same; the start camera frame (fixed skin, camshot7's camera)
   differs from HEAD's only on the door mirror (outMaterial now), 0.15 % of
