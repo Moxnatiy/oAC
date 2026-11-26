@@ -469,10 +469,12 @@ acs.md), `kglSaveScreenCapture`, `kglGetVideoModesList`.
   `kglRenderTargetClear(rt, rgba, depth)` (0x140018d90: ClearRenderTargetView
   when it has a colour view, ClearDepthStencilView (DEPTH) when it has a
   depth view); `kglClearDepth(d)` (0x140018fb0) the active depth view;
-  `kglResolveRenderTarget(dst, src, f)` (0x140019650):
-  ResolveSubresource(dst texture, 0, src texture, 0, {0x1c, 10, ?, 0x36,
-  0x29}[f]) — format 2 leaves the stack slot unset (not established what it
-  holds).
+  `kglResolveRenderTarget(src, dst, f)` (0x140019650):
+  ResolveSubresource(pDst = the **second** argument's texture (RDX ←
+  [R10], R10 = the second), 0, pSrc = the **first**'s (R9 ← [RCX]), 0,
+  {0x1c, 10, ?, 0x36, 0x29}[f]) — format 2 leaves the stack slot unset
+  (not established what it holds). Corrected 2026-11-26 (mirrors.asm's
+  caller passes the MS target first): earlier notes had (dst, src).
 
 ### Cube maps (read 2026-11-23, `ghidra_projects/decomp/cubemap.c`)
 

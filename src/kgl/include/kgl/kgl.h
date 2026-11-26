@@ -135,9 +135,10 @@ void kglSetRenderTarget(KGLRenderTarget* rt);
 void kglSetRenderTargets(KGLRenderTarget* rt, KGLRenderTarget* depth);
 // kglRenderTargetClear (0x140018d90): the target's colour and depth views.
 void kglRenderTargetClear(KGLRenderTarget* rt, const float* rgba, float depth);
-// kglResolveRenderTarget(dst, src, format) (0x140019650): a multisampled
-// target into a single-sampled one.
-void kglResolveRenderTarget(KGLRenderTarget* dst, KGLRenderTarget* src, unsigned format);
+// kglResolveRenderTarget(src, dst, format) (0x140019650): the multisampled
+// `src` into the single-sampled `dst` — ResolveSubresource's destination is
+// the second argument (docs/functions/kgl.md).
+void kglResolveRenderTarget(KGLRenderTarget* src, KGLRenderTarget* dst, unsigned format);
 // kglSetTextureRT (0x140018ec0): the target's shader view at a pixel slot.
 void kglSetTextureRT(unsigned slot, KGLRenderTarget* rt);
 // kglCreateTextureFromRT (0x140018a90): a texture over the target's view,

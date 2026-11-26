@@ -271,6 +271,11 @@ public:
     // physics->steerLock, replaced by Documents' cfg/gameplay.ini
     // [STEER_ANIMATION] MAX_DEGREES when that is non-zero and smaller.
     void initGraphicSteerLock(const config::Ini* gameplayIni);
+    // CarAvatar::initCommon's mirror position: car.ini [GRAPHICS]
+    // MIRROR_POSITION (getFloat3), then DRIVEREYES into driverEyesPosition,
+    // then mirrorPosition.y, .z = driverEyesPosition.y, .z — only
+    // MIRROR_POSITION's x stays (acs.md "The mirrors").
+    void initMirrorPosition(const config::Ini& carIni);
     // getGraphicSteerDeg (0x1400d34b0): (physicsState.steer /
     // physics->steerLock) · graphicSteerLockDegrees.
     float getGraphicSteerDeg() const;
@@ -292,6 +297,8 @@ public:
     int guid = 0;                             // 0x1158: the car's index (car 0: the player)
     float userFFGain = 1.0f;                  // CarAvatar::userFFGain
     core::vec3f graphicsOffset{};             // CarAvatar::graphicsOffset
+    core::vec3f mirrorPosition{};             // 0x120: initMirrorPosition (the ctor's and initCommon's 0 first)
+    core::vec3f driverEyesPosition{};         // CarAvatar::driverEyesPosition: car.ini [GRAPHICS] DRIVEREYES
     float graphicsPitchRotation = 0.0f;       // CarAvatar::graphicsPitchRotation (radians)
     SuspensionAvatar* suspensionAvatar = nullptr; // CarAvatar::suspensionAvatar
     core::mat44f pitPosition;                 // CarAvatar::pitPosition

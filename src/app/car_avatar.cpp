@@ -443,6 +443,13 @@ void CarAvatar::readGraphicsOffset(const config::Ini& carIni) {
     graphicsPitchRotation = carIni.getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f;
 }
 
+void CarAvatar::initMirrorPosition(const config::Ini& carIni) {
+    mirrorPosition = carIni.getVector3("GRAPHICS", "MIRROR_POSITION").value_or(core::vec3f{});
+    driverEyesPosition = carIni.getVector3("GRAPHICS", "DRIVEREYES").value_or(core::vec3f{});
+    mirrorPosition.y = driverEyesPosition.y;
+    mirrorPosition.z = driverEyesPosition.z;
+}
+
 core::mat44f CarAvatar::bodyMatrix() const {
     return core::makeBodyMatrix(physicsState.worldMatrix, graphicsOffset, graphicsPitchRotation);
 }

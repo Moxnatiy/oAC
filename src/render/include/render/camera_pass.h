@@ -65,4 +65,17 @@ void renderPass(GraphicsManager& graphics, PassCamera& camera, Node& root,
 // transparent pass.
 void renderSimple(GraphicsManager& graphics, PassCamera& camera, Node& root);
 
+// CameraMirror::renderOpaque(root, dt) (0x14021bd80): a CameraMeshFilter(
+// Opaque, (int)maxLayer), a MaterialFilter, a context; renderCamera;
+// clearBuffers; with a sky: world identity, pvs begin(Classic, none, none),
+// SkyBox::render, pvs end, then clearRenderTargetDepth(clearDepth) — no
+// depth mode set around the sky; pvs begin(Classic, none, none),
+// root->render, pvs end. No depth, cull or render target of its own.
+void renderMirrorOpaque(GraphicsManager& graphics, PassCamera& camera, Node& root);
+// CameraMirror::renderTransparent(root, dt) (0x14021bf30): a
+// CameraMeshFilter(Transparent, (int)maxLayer), a new MaterialFilter; depth
+// no-write; pvs begin(Classic, none, none), root->render, pvs end; depth
+// normal. No renderCamera (renderOpaque's camera buffer stays).
+void renderMirrorTransparent(GraphicsManager& graphics, PassCamera& camera, Node& root);
+
 } // namespace oac::render

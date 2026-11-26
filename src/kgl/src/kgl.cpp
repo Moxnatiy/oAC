@@ -895,7 +895,7 @@ void kglRenderTargetClear(KGLRenderTarget* rt, const float* rgba, float depth) {
     else clearTarget(rt, nullptr, rgba, nullptr);
 }
 
-void kglResolveRenderTarget(KGLRenderTarget* dst, KGLRenderTarget* src, unsigned /*format*/) {
+void kglResolveRenderTarget(KGLRenderTarget* src, KGLRenderTarget* dst, unsigned /*format*/) {
     // ResolveSubresource(dst, src) with the format kglResolveRenderTarget
     // picks (0x1c, 10, 0x29, 0x36): SDL_GPU resolves at a pass's end, so an
     // empty pass on the source stores into the destination.

@@ -5,7 +5,10 @@
 # writes the camera of that frame; the shot, the camera file and log.txt go
 # to <out dir>; the game is closed.
 #
-#   tools/ac_camera_probe/run.sh <out dir> [seconds after load, default 4]
+#   tools/ac_camera_probe/run.sh <out dir> [seconds after load, default 4] [vk…]
+#
+# Each vk (e.g. 0x70, F1: the cockpit camera) is posted to the game with
+# ac_key.exe one second after TIME TO INIT, in order, a second apart.
 #
 # Then: openasetto --camera <out dir>/camera.txt --screenshot ours.bmp, and
 # tools/frame_diff.py against the shot.
@@ -40,6 +43,10 @@ until [[ "$docs/logs/log.txt" -nt $marker ]] && grep -q "TIME TO INIT" "$docs/lo
   (( EPOCHREALTIME - start > 120 )) && { print "no TIME TO INIT in 120 s" >&2; break; }
 done
 loaded=$EPOCHREALTIME
+for vk in "${@:3}"; do
+  sleep 1
+  $C/wine --bottle assettocorsa build/windows/ac_key.exe "$vk" > /dev/null 2>&1
+done
 while (( EPOCHREALTIME - loaded < delay )); do sleep 0.1; done
 # The probe writes through the bottle's view of the Mac's file system (Z:).
 $C/wine --bottle assettocorsa build/windows/ac_camera_probe.exe "Z:${out//\//\\}\\camera.txt" 2>&1

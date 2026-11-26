@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
     kglSetShader(gl);
     kglSetVertexBuffer(vb);
     kglDraw(6, 0);
-    kglResolveRenderTarget(resolved, msaa, 0);
+    kglResolveRenderTarget(msaa, resolved, 0);
     kglSetRenderTargets(kglGetScreenRenderTarget(), kglGetScreenDepthTarget());
     kglSetViewport(0, 0, static_cast<float>(W), static_cast<float>(H));
     kglClearColor(clear);

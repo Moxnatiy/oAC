@@ -315,6 +315,8 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
         s.trackNode = trackNode.get();
         s.carFakeShadowsNode = shadows.get();
         s.carsNode = cars.get();
+        s.beforeCarsNode = beforeCars.get();
+        s.particlesNode = particles.get();
         trackNode->addChild(std::move(trackModel));
         if (carRootOwned) cars->addChild(std::move(carRootOwned));
         blurred->addChild(std::move(trackNode));

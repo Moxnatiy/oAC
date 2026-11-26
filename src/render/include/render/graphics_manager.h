@@ -26,6 +26,7 @@ namespace oac::render {
 class GLRenderer;
 class PvsProcessor;
 class CubeMap;
+class RenderTarget;
 
 // acs.pdb's enums.
 enum CullMode { eCullFront = 0, eCullBack = 1, eCullNone = 2, eCullBiased = 3, eCullWireFrame = 4, eCullFrontNoMS = 5 };
@@ -189,6 +190,12 @@ public:
     // setScreenRenderTargets() (0x140204880): the screen and its depth (no
     // depth when aaSamples ≠ 1 with HDR), the viewport over the video size.
     void setScreenRenderTargets();
+    // setRenderTarget(rt) (0x140204760): null → the screen's colour and
+    // depth, the viewport over the video size; a colour without a depth →
+    // kglSetRenderTarget(colour); else kglSetRenderTargets(colour or null,
+    // depth), the viewport over the target's width and height — neither
+    // viewport while suspendViewportUpdateOnSetRenderTarget (+0x130).
+    void setRenderTarget(const RenderTarget* rt);
     // clearRenderTarget(rgba) (0x140202640), clearRenderTargetDepth(d)
     // (0x140202650).
     void clearRenderTarget(const float* rgba) { kgl::kglClearColor(rgba); }
@@ -259,7 +266,7 @@ public:
     LightingSettings lightingSettings;                  // 0x74
     core::vec3f customSunDirection;                     // 0x388
     RendererFlags renderFlags;                          // 0x128
-    bool suspendViewportUpdateOnSetRenderTarget = false; // 0x130: not used yet
+    bool suspendViewportUpdateOnSetRenderTarget = false; // 0x130: read by setRenderTarget; who sets it is not read
     std::unique_ptr<PvsProcessor> pvsProcessor;         // 0x140: new PvsProcessor (0x9f030) in the ctor
     CubeMap* currentCubeMap = nullptr;                  // 0x148: set by CubeMapRenderer::render
     std::unique_ptr<ResourceStore> resourceStore;       // 0x180

@@ -59,7 +59,7 @@
 | 0x140204630 | 19 | `GraphicsManager::setDepthTextureRT` |  |  |  |
 | 0x140204650 | 9 | `GraphicsManager::setIB` | x | x | src/render/src/scene.cpp |
 | 0x140204660 | 256 | `GraphicsManager::setProjectionMatrix` | x | x | src/render/include/render/graphics_manager.h, src/render/src/graphics_manager.cpp |
-| 0x140204760 | 148 | `GraphicsManager::setRenderTarget` | x |  |  |
+| 0x140204760 | 148 | `GraphicsManager::setRenderTarget` | x | x | src/render/include/render/graphics_manager.h, src/render/src/graphics_manager.cpp |
 | 0x140204800 | 113 | `GraphicsManager::setSamplerState` | x | x | src/render/include/render/graphics_manager.h, src/render/src/graphics_manager.cpp |
 | 0x140204880 | 88 | `GraphicsManager::setScreenRenderTargets` | x | x | src/render/include/render/graphics_manager.h, src/render/src/graphics_manager.cpp |
 | 0x1402048e0 | 275 | `GraphicsManager::setScreenSpaceMode` | x | x | src/gfx/src/screen2d.cpp, src/render/include/render/graphics_manager.h, src/render/src/graphics_manager.cpp |
@@ -411,7 +411,7 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x14020ea40 | 521 | `Camera::Camera` |  |  |  |
+| 0x14020ea40 | 521 | `Camera::Camera` | x | x | src/app/mirror_texture_renderer.cpp, src/app/mirror_texture_renderer.h, src/render/include/render/render_target.h |
 | 0x14020ec50 | 85 | `Camera::~Camera` |  |  |  |
 | 0x14020ed30 | 300 | `DirectX::XMMatrixPerspectiveOffCenterRH` |  |  |  |
 | 0x14020ee60 | 98 | `Camera::clearBuffers` | x | x | src/render/include/render/camera_pass.h |
@@ -844,9 +844,9 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x14021bd10 | 44 | `CameraMirror::CameraMirror` |  |  |  |
-| 0x14021bd80 | 422 | `CameraMirror::renderOpaque` |  |  |  |
-| 0x14021bf30 | 244 | `CameraMirror::renderTransparent` |  |  |  |
+| 0x14021bd10 | 44 | `CameraMirror::CameraMirror` | x |  |  |
+| 0x14021bd80 | 422 | `CameraMirror::renderOpaque` | x | x | src/render/include/render/camera_pass.h, src/render/src/camera_pass.cpp |
+| 0x14021bf30 | 244 | `CameraMirror::renderTransparent` | x | x | src/render/include/render/camera_pass.h, src/render/src/camera_pass.cpp |
 
 ## MaterialFilterSM.obj — 3 functions, 614 bytes
 
@@ -892,9 +892,9 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x14021c030 | 276 | `RenderTarget::RenderTarget` | x |  |  |
-| 0x14021c150 | 58 | `RenderTarget::~RenderTarget` |  |  |  |
-| 0x14021c1f0 | 109 | `RenderTarget::clear` |  |  |  |
+| 0x14021c030 | 276 | `RenderTarget::RenderTarget` | x | x | src/render/include/render/render_target.h, src/render/src/render_target.cpp |
+| 0x14021c150 | 58 | `RenderTarget::~RenderTarget` | x | x | src/render/src/render_target.cpp |
+| 0x14021c1f0 | 109 | `RenderTarget::clear` | x | x | src/render/include/render/render_target.h, src/render/src/render_target.cpp |
 
 ## CBuffer.obj — 11 functions, 441 bytes
 
@@ -946,10 +946,10 @@
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
 | 0x1401fddc0 | 125 | `Texture::Texture` | x |  |  |
-| 0x1401fde40 | 51 | `Texture::Texture` | x |  |  |
+| 0x1401fde40 | 51 | `Texture::Texture` | x | x | src/app/mirror_texture_renderer.cpp |
 | 0x1401fde80 | 56 | `Texture::Texture` | x |  |  |
 | 0x1401fdec0 | 79 | `Texture::Texture` | x |  |  |
-| 0x1401fdf10 | 35 | `Texture::release` |  |  |  |
+| 0x1401fdf10 | 35 | `Texture::release` | x | x | src/app/mirror_texture_renderer.cpp, src/app/mirror_texture_renderer.h |
 
 ## ShaderVariable.obj — 3 functions, 336 bytes
 
@@ -970,7 +970,7 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x14021abf0 | 283 | `WorldMatrixTraverser::traverse` | x | x | src/render/include/render/scene.h, src/render/src/scene.cpp |
+| 0x14021abf0 | 283 | `WorldMatrixTraverser::traverse` | x | x | src/app/sim.cpp, src/render/include/render/scene.h, src/render/src/scene.cpp |
 
 ## MaterialList.obj — 3 functions, 276 bytes
 

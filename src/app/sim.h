@@ -23,6 +23,9 @@
 #include "car_avatar.h"
 #include "car_brake_lights.h"
 #include "car_fake_shadow.h"
+#include "car_mirror_manager.h"
+#include "mirror_texture_renderer.h"
+#include "virtual_mirror_renderer.h"
 #include "concurrent_queue.h"
 #include "physics_avatar.h"
 #include "physics_race_cars.h"
@@ -218,6 +221,14 @@ public:
     std::unique_ptr<SceneCubeMap> sceneCube;
     std::optional<render::Kn5Scene> staticCubemapModel;
     std::optional<render::LightingSettings> postLoadLighting; // the lighting at Sim::onPostLoad
+    // The mirrors (acs.md "The mirrors"): Sim::mirrorTextureRenderer
+    // (+0x180), Sim::virtualMirrorRenderer (+0x280), car 0's
+    // CarMirrorManager (CarAvatar::initMirrorMaterials).
+    std::unique_ptr<MirrorTextureRenderer> mirrorTextureRenderer;
+    std::unique_ptr<VirtualMirrorRenderer> virtualMirrorRenderer;
+    std::optional<CarMirrorManager> carMirrorManager;
+    // The main thread's GetAsyncKeyState (VirtualMirrorRenderer::update's F11).
+    AsyncKeyState* asyncKeys = nullptr;
 };
 
 } // namespace oac::app

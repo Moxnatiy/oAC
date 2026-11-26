@@ -203,6 +203,8 @@ void Screen2D::end(const Frame& frame, bool clear) {
         gm.clearRenderTarget(black);
     }
     gm.setScreenSpaceMode();
+    // evOnPreGUI (Game::onIdle 0x140242730): its handlers before the GUI.
+    if (preGui_) preGui_(gm);
     // GUI::render (0x140254c10): resetRenderStates, depth off, alpha blend.
     // The splash (SplashScreen::renderHUD 0x1401a0f90) and the start lights
     // set the same depth and blend modes.

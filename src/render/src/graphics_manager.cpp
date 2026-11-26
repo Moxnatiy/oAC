@@ -2,6 +2,7 @@
 
 #include "render/gl_renderer.h"
 #include "render/pvs_processor.h"
+#include "render/render_target.h"
 
 #include "config/ini.h"
 #include "core/crt.h"
@@ -309,6 +310,17 @@ void GraphicsManager::setScreenRenderTargets() {
     if (videoSettings.aaSamples != 1 && videoSettings.ppHDREnabled) depth = nullptr;
     kgl::kglSetRenderTargets(color, depth);
     setViewport(0, 0, videoSettings.width, videoSettings.height);
+}
+
+void GraphicsManager::setRenderTarget(const RenderTarget* rt) {
+    if (rt == nullptr) {
+        kgl::kglSetRenderTargets(kgl::kglGetScreenRenderTarget(), kgl::kglGetScreenDepthTarget());
+        if (!suspendViewportUpdateOnSetRenderTarget) setViewport(0, 0, videoSettings.width, videoSettings.height);
+        return;
+    }
+    if (rt->kidColor != nullptr && rt->kidDepth == nullptr) kgl::kglSetRenderTarget(rt->kidColor);
+    else kgl::kglSetRenderTargets(rt->kidColor, rt->kidDepth);
+    if (!suspendViewportUpdateOnSetRenderTarget) setViewport(0, 0, rt->width, rt->height);
 }
 
 CBuffer* GraphicsManager::getCBuffer(const std::string& name) {

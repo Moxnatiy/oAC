@@ -79,6 +79,21 @@ bool Sim::load(SimContext& c) {
     // Sim::Sim (0x140194529..): the SkyBox — its clouds draw on the main
     // thread's rand — before the scene graph and the RaceManager.
     if (!bench && screen.graphics()) skyBox = std::make_unique<render::SkyBox>(*screen.graphics(), raceIniData ? &*raceIniData : nullptr, mainRng);
+    this->asyncKeys = &asyncKeys;
+    // Sim::Sim (0x140192c7e), after the SkyBox, initSceneGraph and the
+    // WarningReporter: with Documents' cfg/video.ini ready and [MIRROR]
+    // SIZE ≠ 0, the MirrorTextureRenderer (its camera takes the scene
+    // camera's SkyBox).
+    if (!bench && screen.graphics()) {
+        const auto videoIni = config::Ini::load((documents / "cfg" / "video.ini").string());
+        if (videoIni && videoIni->getInt("MIRROR", "SIZE").value_or(0) != 0) {
+            const auto acIni = config::Ini::load((opt.root / "system" / "cfg" / "assetto_corsa.ini").string());
+            std::function<void(const render::RenderContext&)> sky;
+            if (skyBox) sky = [this](const render::RenderContext& ctx) { skyBox->render(ctx); };
+            mirrorTextureRenderer = std::make_unique<MirrorTextureRenderer>(*screen.graphics(), &*videoIni,
+                                                                            acIni ? &*acIni : nullptr, std::move(sky));
+        }
+    }
     // RaceManager::initOffline: initLighting first, then Sim::loadTrack
     // (TrackAvatar's data/lighting.ini), then the cars.
     if (!bench && raceIniData) {
@@ -217,6 +232,14 @@ bool Sim::load(SimContext& c) {
         carAvatar.initGraphicSteerLock(gameplayIni ? &*gameplayIni : nullptr);
         const auto videoIni = config::Ini::load((documents / "cfg" / "video.ini").string());
         carAvatar.readVideoIni(videoIni ? &*videoIni : nullptr);
+        if (carIniData) carAvatar.initMirrorPosition(*carIniData);
+        // CarAvatar::init3D → initMirrorMaterials (0x1400d75f0): with the
+        // Sim's MirrorTextureRenderer, a CarMirrorManager on data/mirrors.ini.
+        if (mirrorTextureRenderer && session->carNode) {
+            const auto mirrorsIni = physicsSession->carDataIni("mirrors.ini");
+            carMirrorManager.emplace(mirrorsIni ? &*mirrorsIni : nullptr, *session->carNode, *screen.graphics(),
+                                     mirrorTextureRenderer->texture);
+        }
     }
     if (const auto li = config::Ini::load((opt.root / "system" / "cfg" / "lighting.ini").string())) {
         hdrMinExposure = li->getFloat("HDR", "MIN_EXPOSURE").value_or(0.0f);
@@ -411,6 +434,19 @@ bool Sim::load(SimContext& c) {
     escMenu = new app::EscMenu(&gui, menuIn);
     gui.addControl(escMenu);
     escMenu->setVisible(!bench && disableShowMode == 0.0f);
+    // Sim::Sim (0x1401951db): with a MirrorTextureRenderer, the
+    // VirtualMirrorRenderer (no VR, no server's useMousePitstop here) and
+    // its evOnPreGUI handler.
+    if (mirrorTextureRenderer && session->scene) {
+        const auto gameplayIni = config::Ini::load((documents / "cfg" / "gameplay.ini").string());
+        virtualMirrorRenderer = std::make_unique<VirtualMirrorRenderer>(*session->scene, gameplayIni ? &*gameplayIni : nullptr,
+                                                                        false, false);
+        screen.setPreGui([this](render::GraphicsManager& g) {
+            // ACCameraManager::isVirtualMirrorOn (0x140033760): eCockpit or eDrivable.
+            const bool on = cameraMode == CameraMode::Cockpit || cameraMode == CameraMode::Drivable;
+            virtualMirrorRenderer->onPreGui(g, on, mirrorTextureRenderer->texture);
+        });
+    }
     // Sim::Sim's end (the call at 0x140195213): PhysicsAvatar::
     // startPhysics — the physics thread runs from here.
     if (physicsAvatar) physicsAvatar->startPhysics();
@@ -464,7 +500,14 @@ void Sim::updateGameObjects(const SimFrame& f) {
         carAvatar.update(cf);
         // SuspensionAvatar::update (a game object of the CarAvatar).
         if (suspensionAvatar) suspensionAvatar->update(carAvatar.physicsState);
+        // CarMirrorManager::update (a game object of the CarAvatar, added
+        // in init3D; its place among the CarAvatar's game objects is not
+        // read): the mirror meshes' material by isCameraOnBoard.
+        if (carMirrorManager) carMirrorManager->update(cf.onBoard);
     }
+    // VirtualMirrorRenderer::update (a game object of the Sim; its place
+    // among the others is not read): F11 (GetAsyncKeyState(0x7a)).
+    if (virtualMirrorRenderer) virtualMirrorRenderer->update(asyncKeys && asyncKeys->isDown(0x7a), false, false);
 }
 
 void Sim::updateAfterInput(const SimFrame& f) {
@@ -706,9 +749,20 @@ void Sim::renderScene(gfx::Screen2D& screen, float aspect, bool freeCamera, cons
     if (session->carLods && session->carNode)
         carAvatar.isDriverHR = session->carLods->updateLodVisibility({cam.matrix.M41, cam.matrix.M42, cam.matrix.M43}, cam.fov,
                                                                      session->carNode->matrix, cameraMode == CameraMode::Track);
+    // Sim::renderScene (0x14019e570): the mirror texture when
+    // isCameraOnBoard(the focused car), or before its first render, or with
+    // the virtual mirror's node active and isVirtualMirrorOn (eCockpit or
+    // eDrivable). The 3D GUI node's switch around it is not ported.
+    const bool dash = cameraMode == CameraMode::Drivable && drivableCamera && drivableCamera->currentMode == DrivableCamera::Dash;
+    const bool onBoardNow = cameraMode == CameraMode::Cockpit || dash;
+    const bool virtualMirrorOn = cameraMode == CameraMode::Cockpit || cameraMode == CameraMode::Drivable;
+    const bool renderMirror =
+        mirrorTextureRenderer && (onBoardNow || !mirrorTextureRenderer->hasBeenRendered ||
+                                  (virtualMirrorRenderer && virtualMirrorRenderer->nodeVirtualMirror->isActive && virtualMirrorOn));
     // The pass runs when the screen draws the frame (after this returns):
     // it reaches the Sim through `this` only.
-    screen.setScene([this, cam, aspect, modeSplits, splits, camPos](render::GraphicsManager& gm) {
+    screen.setScene([this, cam, aspect, modeSplits, splits, camPos, renderMirror](render::GraphicsManager& gm) {
+        // WorldMatrixTraverser::traverse(rootNode), then the mirror.
         render::traverseWorldMatrices(*session->scene);
         render::PassCamera pass;
         pass.matrix = cam.matrix;
@@ -743,6 +797,18 @@ void Sim::renderScene(gfx::Screen2D& screen, float aspect, bool freeCamera, cons
             gm.lightingSettings = frameLighting;
             gm.updateLightingSetttings();
             staticCubemapModel.reset();
+        }
+        // MirrorTextureRenderer::render before the scene camera's render
+        // (ours: after the static cube map's one draw, which the original
+        // makes before any frame).
+        if (renderMirror) {
+            MirrorRenderScene ms;
+            ms.rootNode = session->scene.get();
+            ms.particlesNode = session->particlesNode;
+            ms.beforeCarsNode = session->beforeCarsNode;
+            ms.idealLine = idealLine;
+            ms.car = physicsSession ? &carAvatar : nullptr;
+            mirrorTextureRenderer->render(0.0f, ms);
         }
         shadowMaps->shadowMapPass(pass, cam.matrix, cam.nearPlane, *session->scene);
         // CameraForward::render (0x14021fc40): after the shadow

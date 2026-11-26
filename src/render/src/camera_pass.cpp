@@ -53,6 +53,42 @@ void renderPass(GraphicsManager& g, PassCamera& c, Node& root, const std::vector
     g.setDepthMode(eDepthNormal);
 }
 
+void renderMirrorOpaque(GraphicsManager& g, PassCamera& c, Node& root) {
+    c.lod.frustum = &c.frustum;
+    CameraMeshFilter opaque(&c.lod, Opaque, static_cast<int>(c.maxLayer)); // CVTTSS2SI at 0x14021bda0
+    MaterialFilter materials;
+    const RenderContext ctx{&g, &materials, &opaque, &c};
+    const ViewCameraParams vc{c.lod.position, c.nearPlane, c.farPlane, c.lod.fov};
+    renderCamera(g, c.proj, c.view, c.isMirror, c.frustum, &vc);
+    clearBuffers(g, c);
+    PvsProcessor& pvs = *g.pvsProcessor;
+    if (c.skyBox) {
+        // The sky without a depth mode of its own; the depth cleared to the
+        // camera's clearDepth (+0x90) after it (0x14021bea3).
+        g.setWorldMatrix(core::mat44f{});
+        pvs.begin(&ctx, &c.lod, &opaque, PvsRenderMode::Classic, nullptr, nullptr);
+        c.skyBox(ctx);
+        pvs.end();
+        g.clearRenderTargetDepth(c.clearDepth);
+    }
+    pvs.begin(&ctx, &c.lod, &opaque, PvsRenderMode::Classic, nullptr, nullptr);
+    root.render(ctx);
+    pvs.end();
+}
+
+void renderMirrorTransparent(GraphicsManager& g, PassCamera& c, Node& root) {
+    c.lod.frustum = &c.frustum;
+    CameraMeshFilter transparent(&c.lod, Transparent, static_cast<int>(c.maxLayer)); // CVTTSS2SI at 0x14021bf50
+    MaterialFilter materials;
+    const RenderContext ctx{&g, &materials, &transparent, &c};
+    g.setDepthMode(eDepthNoWrite);
+    PvsProcessor& pvs = *g.pvsProcessor;
+    pvs.begin(&ctx, &c.lod, &transparent, PvsRenderMode::Classic, nullptr, nullptr);
+    root.render(ctx);
+    pvs.end();
+    g.setDepthMode(eDepthNormal);
+}
+
 void renderSimple(GraphicsManager& g, PassCamera& c, Node& root) {
     c.lod.frustum = &c.frustum;
     CameraMeshFilter opaque(&c.lod, Opaque, static_cast<int>(c.maxLayer));

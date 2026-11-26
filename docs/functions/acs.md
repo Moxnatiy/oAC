@@ -2345,3 +2345,263 @@ Measured: ours prints the original's orgSteerMatrix lines exactly
 (`captures/lap_case10/log.txt`). Not ported: the pro view
 (`proview_nodes.ini` — the original writes it into the install, rule 5),
 the constrained objects, the console's lodDebug HUD.
+
+## The mirrors — `MirrorTextureRenderer`, `CarMirrorManager`, `VirtualMirrorRenderer` (read 2026-11-26)
+
+Decompilation `ghidra_projects/decomp/mirrors.c`, disassembly `mirrors.asm`
+(the camera fields Ghidra leaves as `_padding_`), `kglresolve.asm`
+(`Camera::Camera`, `isCameraOnBoard`, `isVirtualMirrorOn`); the Sim's side
+in `sim_ctor.c`, `sim_render.c`; the CarAvatar's in `caravatar_init.c`.
+
+### Who makes what
+
+* `Sim::Sim` (0x140192070, after the SkyBox, initSceneGraph and the
+  WarningReporter, 0x140192c7e): with `cfg/video.ini` (Documents) ready
+  and `[MIRROR] SIZE` ≠ 0 → `mirrorTextureRenderer` (Sim +0x180) =
+  `new MirrorTextureRenderer(this)`. Later (0x1401951db), when it exists:
+  `virtualMirrorRenderer` (Sim +0x280) = `addGameObject(new
+  VirtualMirrorRenderer(this))`; with `isVrConnected`, its node set
+  inactive. `isVirtualMirrorForced` (+0x1e2) starts the game at once
+  (`startGame`), as autoDrive does.
+* `CarAvatar::init3D` (0x1400d3b90, at 0x1400d45c0) →
+  `initMirrorMaterials` (0x1400d75f0): when the Sim has a
+  mirrorTextureRenderer, `addGameObject(new CarMirrorManager(this,
+  &mirrorTextureRenderer->texture))` (0x78 bytes).
+* `CarAvatar::mirrorPosition` (+0x120): `initCommon` reads car.ini
+  `[GRAPHICS] MIRROR_POSITION` (getFloat3) into it, then `DRIVEREYES` into
+  `driverEyesPosition`, then **`mirrorPosition.y, .z = driverEyesPosition.y,
+  .z`** — only MIRROR_POSITION's x survives (lotus_elise_sc: (0.0,
+  0.875721, −0.217415)). The ctor and `initCommon` zero it first. The
+  console has `mirrorpos.x/y/z` on car 0's.
+
+### `MirrorTextureRenderer` (acs.pdb 0x68)
+
+| offset | field | type |
+|---|---|---|
+| 0x0 | `texture` | `Texture` (0x28: kid, fileName) |
+| 0x28 | `renderSmoke` | bool |
+| 0x29 | `hasBeenRendered` | bool |
+| 0x30 | `sim` | Sim* |
+| 0x38 | `rendering` | bool |
+| 0x39 | `highQuality` | bool |
+| 0x40 | `camera` | CameraMirror* |
+| 0x48 | `ghostCar` | GhostCar* — never set in these functions (purpose not established) |
+| 0x50 | `renderTargetMS` | RenderTarget* |
+| 0x58 | `renderTargetNormal` | RenderTarget* |
+| 0x60 | `nullShadowRenderTarget` | RenderTarget* |
+
+**Ctor** (0x140113c40): every field zero / false / null, `sim`.
+`cfg/video.ini` (Documents): `highQuality = [MIRROR] HQ > 0`; `size =
+[MIRROR] SIZE` (int); `height = size / 4` as a signed division (CDQ, AND 3,
+SAR 2 at 0x140113e3b). With `highQuality`: `renderTargetMS =
+RenderTarget(graphics, eR16G16B16A16_MS, size, height, colour, depth, 1)`.
+Always: `renderTargetNormal = RenderTarget(graphics, eR16G16B16A16, size,
+height, true, true, 1)`; `nullShadowRenderTarget = RenderTarget(graphics,
+eR32F, 1, 1, false, true, 1)` (depth only). `texture` = `Texture(
+renderTargetNormal)` (0x1401fde40: `kglCreateTextureFromRT(kidColor)`).
+`camera = new CameraMirror("MIRROR_CAMERA", graphics)`; `camera->
+renderTarget` (+0x190) = `renderTargetMS` (null without HQ); `camera->skyBox`
+(+0x98) = the scene camera's (`Sim::getSceneCamera` +0x98); `camera->maxLayer`
+(+0x1ac) = 0 (int 0 → 0.0f). `system/cfg/assetto_corsa.ini` (verbose):
+with `[MIRRORS]`: `fov` (+0x8) = `FOV`, `farPlane` (+0x74) = `FAR_PLANE`
+(getFloat); without: 10 (0x41200000), 400 (0x43c80000). Then `aspectRatio`
+(+0x1a8) = `(float)size / (float)height` (CVTDQ2PS both, DIVSS at
+0x14011423f); with `highQuality`, `farPlane` = 800 (0x44480000).
+`cfg/video.ini` again: when ready, `renderSmoke = [EFFECTS]
+RENDER_SMOKE_IN_MIRROR > 0`. The camera's other fields are `Camera::Camera`'s
+(KunosSim.md "Camera::Camera"): nearPlane 0.1, clear mode ColorAndDepth,
+clear colour (0, 0, 0, 1), clearDepth 1.
+
+The bottle's values (2026-11-26): video.ini `[MIRROR] SIZE=512`, `HQ=0`,
+`[EFFECTS] RENDER_SMOKE_IN_MIRROR=1`; assetto_corsa.ini `[MIRRORS] FOV=10`,
+`FAR_PLANE=400` → a 512 × 128 R16G16B16A16_FLOAT target, aspect 4, fov
+10°, far 400, no MS target.
+
+**Dtor** (0x1401143a0): `Texture::release`, the MS and normal targets and
+the camera deleted (vtable +0); `nullShadowRenderTarget` is not deleted.
+
+**`render(dt)`** (0x140114410), its profiler counter
+`MirrorTextureRenderer::render`:
+
+1. `rendering = true`; the ideal line's `isActive` (`sim->track` +0x150 →
+   `idealLine` +0x58 → Node +0xd8) kept and set false;
+2. `nullShadowRenderTarget->clear()` (colour (0,0,0,1)… — it has only a
+   depth: depth 1); `setShadowMapTexture(i, nullShadowRenderTarget)` for
+   i = 0, 1, 2, 3; `setShadowMapMatrix(i, identity)` for i = 0, 1, 2 (not
+   3);
+3. with `renderTargetMS`: `kglSetSamplerPS(samplerStates.samplerAniso
+   (GM +0x3d0), 0)`, target = MS; else `kglSetSamplerPS(samplerLinearSimple
+   (GM +0x3f8), 0)`, target = normal; `setRenderTarget(target)`;
+   `setViewport(0, 0, normal->width, normal->height)`;
+4. the focused car (`getCar(getFocusedCarIndex())`): `camera->matrix`
+   (+0xc) = its `bodyTransform->matrix` (Node +0x8, four MOVUPS);
+   `car->setVisible(false)`; then `camera->matrix =
+   XMMatrixMultiply(T, camera->matrix)` with `T` the identity whose fourth
+   row is `(mirrorPosition.x, .y, .z, 1.0)` (rows 0x1404ae810/820/830, the
+   1.0 from 0x1414196f0) — row vectors: the camera sits at mirrorPosition
+   in the body's frame, with the body's axes, so it looks along the body's
+   −z (backwards: the camera looks down its row 3's negative);
+5. `camera->renderOpaque(sim->rootNode, dt)`;
+6. without `highQuality`: when `renderSmoke`,
+   `camera->renderTransparent(sim->particlesNode, dt)`; with it:
+   `particlesNode->isActive` kept, set to `renderSmoke`,
+   `renderTransparent(sim->rootNode)`, restored;
+7. `camera->renderTransparent(sim->beforeCarsNode, dt)`;
+8. `car->setVisible(true)`; with the MS target:
+   `kglResolveRenderTarget(MS->kidColor, normal->kidColor, 1)` (src, dst:
+   kgl.md); `kglSetSamplerPS(samplerAniso, 0)`;
+9. `rendering = false`; the ideal line's `isActive` restored;
+   `hasBeenRendered = true`.
+
+No render target is set back: the caller's next pass sets its own.
+
+**Who calls it**: `Sim::renderScene` (0x14019e570) after
+`WorldMatrixTraverser::traverse(rootNode)` and before the scene camera's
+render (vtable +0x38): with a mirrorTextureRenderer, when
+`isCameraOnBoard(focused car)` — or the mirror has never been rendered —
+or the virtual mirror's node is active and `isVirtualMirrorOn()`; the 3D
+GUI node (`node3DGUI` +0x2b8, when it exists) inactive around the call.
+So outside the cockpit the mirror texture keeps the last frame drawn.
+
+### `ACCameraManager::isCameraOnBoard(car)` (0x1400336f0), `isVirtualMirrorOn` (0x140033760)
+
+`isCameraOnBoard`: `car->getGuid()` equals `sim->getFocusedCarIndex()`
+and (`mode` (+0x120) = eCockpit (0), or `mode` = eDrivable (2) with
+`cameraDrivable` (+0xc0)`->currentMode` (+0x58) = eDash (4)).
+`isVirtualMirrorOn`: `(mode & ~2) == 0` — eCockpit or eDrivable.
+
+### `CarMirrorManager` (acs.pdb 0x78: GameObject 0x58, `car` 0x58, `objects` 0x60)
+
+`MirrorObject` (0x28): `mesh` 0x0 (Mesh*), `inMaterial` 0x8,
+`outMaterial` 0x18 (shared_ptr<Material>).
+
+**Ctor** (0x1400e5f20): GameObject "MIRROR_MANAGER"; `car`;
+`CarAvatar::openINI("content/cars/<unixName>/data/mirrors.ini")` (data.acd
+first, as every car file). When ready, for i = 0, 1, … while the section
+`MIRROR_<i>` exists: `name = [MIRROR_i] NAME`;
+`Node::getNodeChild<Mesh>(car->bodyTransform, name, true)` (recursive);
+when the mesh exists **and has a material** (Mesh +0x138):
+
+* `inMaterial = new Material("MIRROR_IN", graphics)`: `setShader(
+  "ksPerPixel")`, `setTexture("txDiffuse", texture)`, `ksDiffuse` 0,
+  `ksAmbient` 0, `ksEmissive` (1, 1, 1), `ksSpecular` 0, `ksSpecularEXP`
+  1.0 (0x3f800000);
+* `outMaterial = new Material("MIRROR_IN", graphics)` (the same name):
+  `setShader("ksPerPixelReflection")`, `setTexture("txDiffuse",
+  texture)`, `ksDiffuse` 0, `ksAmbient` 0, `ksEmissive` (1, 1, 1),
+  `ksSpecular` 0, `ksSpecularEXP` 255.0 (0x437f0000), `fresnelMaxLevel`
+  1.0;
+* `{mesh, inMaterial, outMaterial}` pushed into `objects`.
+
+The mesh's own material is not kept: `update` replaces it in the first
+frame. A missing mesh, or one without a material, is skipped silently.
+lotus_elise_sc: `MIRROR_0` CHASSIS_mesh_SUB4, `MIRROR_1` L_DOOR_mesh_SUB1,
+`MIRROR_2` R_DOOR_mesh_SUB1.
+
+**`update(dt)`** (0x1400e6fc0): `onBoard = isCameraOnBoard(car)`; each
+object's `mesh->material` (+0x138) = `onBoard ? inMaterial : outMaterial`
+(a shared_ptr copy).
+
+### `VirtualMirrorRenderer` (acs.pdb 0x78)
+
+| offset | field | type |
+|---|---|---|
+| 0x0 | GameObject | 0x58 |
+| 0x58 | `nodeVirtualMirror` | Node* |
+| 0x60 | `sim` | Sim* |
+| 0x68 | `keyboardTrigger` | Trigger (0xc) |
+| 0x74 | `tripleScreenPassesCount` | int (0 from the ctor; not used in these functions) |
+
+**Ctor** (0x1401d1ab0): GameObject "VIRTUAL_MIRROR_RENDERER"; `sim`;
+`nodeVirtualMirror = new Node("VIRTUAL_MIRROR")` added to `sim->rootNode`
+(vtable +8, addChild) — an empty node, only its `isActive` is used; a
+handler on the Game's `evOnPreGUI` (Game +0x1c8) calling
+`renderVirtualMirror(dt)` (lambda b0a8ece4, `_Do_call` 0x1401d1e70). With
+`sim->useMousePitstop` and not `isVrConnected`: the node active, done.
+Else: inactive; `cfg/gameplay.ini` (Documents): when ready and
+`[VIRTUAL_MIRROR]` exists, `isActive = [VIRTUAL_MIRROR] ACTIVE ≠ 0`.
+
+**`update`** (0x1401d2190): `keyboardTrigger.ignoreSubsequentTrue(
+GetAsyncKeyState(0x7a) ≠ 0)` (VK_F11) and not `isVrConnected`: with
+`useMousePitstop` the node forced active and the system message
+("VIRTUAL MIRROR", "Virtual Mirror is forced ON by the Server"); else
+toggled, the message ("VIRTUAL MIRROR", "ON" / "OFF"), both through
+`acTranslate`.
+
+**`shutdown`** (0x1401d20d0): when not (useMousePitstop and not VR):
+`WritePrivateProfileStringW("VIRTUAL_MIRROR", "ACTIVE", isActive ? "1" :
+"0", <Documents>/Assetto Corsa/cfg/gameplay.ini)`.
+
+**The handler** (lambda b0a8ece4, `_Do_call` 0x1401d1e70, `vmlambda.c`):
+`renderVirtualMirror(dt)` only when `nodeVirtualMirror->isActive` — F11's
+switch.
+
+**`renderVirtualMirror(dt)`** (0x1401d1ea0): only when
+`isVirtualMirrorOn()`. `setDepthMode(eDepthOff)`,
+`setScreenSpaceMode()`; with `W`, `H` the video mode (`videoSettings.width`,
+`.height`, CVTDQ2PS):
+
+    h = (H * 0.00092592591f) * 128.0f          // 0x3a72b9d6 = 1/1080; 0x1404dfabc
+    w = (h * 0.0078125f) * 512.0f              // 0x1404dfab8, 0x1404c0b1c
+    x = (W - w) * 0.5f                         // 0x1414196ec
+
+`setBlendMode(eOpaque)`, `setCullMode(eCullNone)`, `clearTextureSlot(0)`,
+`setTexture(0, mirrorTextureRenderer->texture)`; the colour 1.0, or 0.3
+(0x1404ada54) when `videoSettings.ppHDREnabled` (GM +0x48);
+`gl->begin(eQuads, null)`: (u, v) (1, 0) at (x, 85), (1, 1) at (x, 85 + h),
+(0, 1) at (x + w, 85 + h), (0, 0) at (x + w, 85) (85: 0x1404b3728; `x + w`
+is one ADDSS of the two); `end`; `clearTextureSlot(0)`. The u runs 1 → 0:
+the image is flipped left to right.
+
+### Not ported with this pass
+
+`VirtualMirrorRenderer::shutdown`'s write into Documents' gameplay.ini
+(the bottle's Documents is the original's: ours does not write the
+original's settings); the F11 system message (SystemMessage, phase 3);
+`useMousePitstop` (the server's) and VR (both false here); the 3D GUI
+node's switch around the mirror's render (`node3DGUI`, not ported). The
+HQ path (MS target, resolve) is ported but not measured: the bottle runs
+HQ=0. All in not-ported.md.
+
+Ported: `app/mirror_texture_renderer.*`, `app/car_mirror_manager.*`
+(with `getNodeChild<Mesh>`), `app/virtual_mirror_renderer.*`,
+`CarAvatar::initMirrorPosition`, the Sim's share in `app/sim.cpp`.
+
+### Measured (2026-11-26)
+
+* **log.txt**: ours prints the original's `Creating render target 512
+  128`, `[MIRRORS] FOV: 10.000000`, `[MIRRORS] FAR_PLANE: 400.000000` right
+  after the first `Update Clouds Generation` (`captures/lap_case10/log.txt`
+  lines 389–391) — one colour target (HQ=0; the null-shadow target has no
+  colour, so no line).
+* **The cockpit** (`captures/mirror_orig`: `tools/ac_camera_probe/run.sh
+  <dir> 6 0x70`, F1 one second after TIME TO INIT, the shot at step 4315;
+  ours `--key-script` (F1) `--camera` `--clouds` `--shot-at-step 4315`):
+  the rear-view mirror (CHASSIS_mesh_SUB4, inMaterial) region
+  [1090,165]–[1390,240]: mean |d| 2.08/255, median 0, signed mean per
+  channel within ±0.5, 3.7 % of pixels > 8 — all on edges (the fence posts,
+  the trees' outline, the far bridge); the main view's road 0.96, 0.3 %.
+* **Outside** (`captures/mirror_orig_f6`: F1, then F6 ×3 — car camera 2,
+  behind the seat — shot at step 4913; ours with the same keys): the
+  rear-view mirror carries outMaterial. `ksPerPixelReflection_ps` (dxbc_msl
+  `--dump`): with `cb5[0].z` (isAdditive) 0 the colour is
+  `lerp(texture·emissive + specular, cubemap, f)`, `f = min(pow(1 − n·v,
+  fresnelEXP) + fresnelC, fresnelMaxLevel)`; outMaterial leaves fresnelEXP
+  and fresnelC at 0 → `f` = 1: **the mirror seen from outside shows the
+  cube map, not the mirror texture**. The original's is near black
+  (≈ (25, 25, 20)), ours olive (≈ (70, 65, 40)): the cube map's content in
+  that direction differs (with `[CUBEMAP] FACES_PER_FRAME=0` the static
+  cube map, drawn from the identity camera — acs.md "The cube map"). Not a
+  mirror difference; not measured further here.
+* The benchmark frame (no mirrors: `!bench`) pixel-identical to HEAD's,
+  its log the same; the start camera frame (fixed skin, camshot7's camera)
+  differs from HEAD's only on the door mirror (outMaterial now), 0.15 % of
+  pixels.
+
+### `Node::getNodeChild<Mesh>(name, recursive)` (0x1400e5d50)
+
+Each child in order (`nodes` +0x90): its name (+0xb8) compared with
+`name`; equal and `__RTDynamicCast` to `Mesh` non-null → that mesh; else,
+with `recursive`, `getNodeChild<Mesh>` on that child, a hit returned.
+Null when no child has it. A SkinnedMesh is not a Mesh (acs.pdb: both
+derive from Renderable).

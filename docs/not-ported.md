@@ -41,7 +41,6 @@ ported") and are added here when a port meets them again.
 | `BackfireParams::BackfireParams`, `checkBackfire`; `CarAvatar::resetFlames` | 0x1400cccb0, 0x1400d26b0, 0x1400d9a30 | CarAvatar | Flames (phase 2) | none | — |
 | `CarAvatar::setMultVolume`, `resetMultVolume` | 0x1400da3d0, 0x1400d9ab0 | the replay, the menu | CarAudioFMOD (phase 6) | none | read: tyres/engine mult 1.5 or 1.0 |
 | `CarAvatar::initGhostCar`, `onStartReplay`, `onStopReplay`, `onPostLoad` | 0x1400d7510, 0x1400d9400, 0x1400d9520, 0x1400d92b0 | the Sim | ReplayManager, GhostCar (phase 5) | none | — |
-| `CarAvatar::initMirrorMaterials` | 0x1400d75f0 | initCommonPostPhysics | the mirrors (phase 2) | none | — |
 | `CarAvatar::getColliderManager`, `getSuspensionDebugLines`; `assignColliderMaterials`, `makeTyresDoubleFacedShadows` | 0x1400d3140, 0x1400d37d0, 0x1400d2350, 0x1400d9020 | debug views | CarColliderManager as a class, the debug lines | none | — |
 
 ## The physics state (Car::getPhysicsState 0x140270d70) — fields left at a default
@@ -117,7 +116,7 @@ the purpose below is the name's, not established.
 | `CameraForward::renderBlurred`, `solveBlur`, `setSolveBlurRenderTarget` | 0x14021fde0, 0x140220280, 0x140220250 | `CameraForward::render` with `useBlur`, `CameraForwardYebis::renderApplyEffect` with motion blur | motion blur (needs ppHDREnabled / YEBIS motion blur) | the scene pass alone (exact while `useBlur` is false, ksCameraYebis.md) |
 | `CameraForward::onResize`, `preparePostRenderTargets`, `resetHDR`, `setBloomBaseLevel`, `setBloomLevel`, `setHighPassThreshold` | 0x14021f990, 0x14021fac0, 0x140220150, 0x140220170, 0x140220190, 0x140220230 | the window's resize, PostProcessEffectsUpdater | resizing; the post-process settings | the window is not resized; the two R8G8B8A8 `postTempTargets` not made |
 | `HDR::HDR`, `begin`, `reset` | 0x14022d430, 0x14022e0d0, 0x14022e160 | `CameraForward::onResize` only when `hdr` exists | — | none: `hdr` is null from CameraForward's ctor in 1.16.4 (ksCameraYebis.md), so unreachable |
-| `GraphicsManager::onResize`, `setRenderTarget` (read), `setTextureRT`, `setDepthTextureRT`, `getShadowMapBias`, `RenderState` | 0x140204330, 0x140204760, 0x140204cd0, 0x140204630, 0x140202c90, 0x140201f80 | the cameras, the window | resizing; the render-state stack | `render::` sets the targets itself (KunosSim.md "setRenderTarget") |
+| `GraphicsManager::onResize`, `setTextureRT`, `setDepthTextureRT`, `getShadowMapBias`, `RenderState` | 0x140204330, 0x140204cd0, 0x140204630, 0x140202c90, 0x140201f80 | the cameras, the window | resizing; the render-state stack | `render::` sets the targets itself |
 | `GraphicsManager::beginMainRenderPass`, `endMainRenderPass` | 0x140202570, 0x140202840 | `CameraForward::render` | — | none (5-byte bodies: nothing to do in 1.16.4, not read) |
 | `GPUProfiler` (ctor, `beginFrame`, `endFrame`, `triggerQuery`, `getQuery`, `hasQuery`, `fetchResults`, `getResults`, `setActive`) | 0x140227f70, 0x140228350, 0x1402283f0, 0x1402288b0, 0x140228500, 0x140228680, 0x1402284a0, 0x140228650, 0x1402288a0 | every pass (`SHADOW_MAP`, `MAIN_PASS`, `CUBEMAP`, `YEBIS`) | the profiler display | no queries |
 | `SkyBox`'s cloud list (`CloudBillboard`), `SkyBox::renderClouds` | 0x14021cce0 … | `SkyBox::render` | the clouds | `--clouds` measured from the original (ours, KunosSim.md "The sky") |
@@ -126,7 +125,7 @@ the purpose below is the name's, not established.
 | `Texture::Texture` ×4 (read), `release` | 0x1401fddc0, 0x1401fde40, 0x1401fde80, 0x1401fdec0, 0x1401fdf10 | KN5IO, the GUI | — | ours wraps `kgl::Texture` |
 | `Font::cleanup`, `setColor` ×2 | 0x140200f30, 0x140201530, 0x1402015b0 | ksGUI | — | the colour passed per draw |
 | `RenderWindow` (ctor (read), `onKeyDown`, `onKeyUp`, `onChar`, `onMouseWheel`, `onResize`, `onClose`, `hasFocus`, `setFocus`, `step`) | 0x1401fd640, 0x1401fda30, 0x1401fdaa0, 0x1401fd950, 0x1401fdca0, 0x1401fdd20, 0x1401fd9c0, 0x1401fd930, 0x1401fdd90, 0x1401fdda0 | the Win32 message loop | — | SDL's events in `main.cpp` (ours) |
-| `Camera::Camera`, `setClearColor` | 0x14020ea40, 0x14020fbe0 | every camera | — | `render::Camera`'s defaults (not cited to the ctor) |
+| `Camera::Camera` (read 2026-11-26), `setClearColor` | 0x14020ea40, 0x14020fbe0 | every camera | — | the ctor's fields set for the mirror camera only (`mirror_texture_renderer.cpp`); the scene cameras use `render::Camera`'s defaults |
 | `Camera::renderAxis` (read) | 0x14020f360 | `renderPass` when `axisRenderingMode` ≠ 0 | debug | skipped |
 | `Curve::print` (read) | 0x140207350 | debug | — | none |
 | `AnimationPlayer::isAnimatingNode` | 0x140208d00 | not read | — | — |
@@ -139,7 +138,8 @@ the purpose below is the name's, not established.
 | `StereoCameraForwardVive` — 30 functions (`StereoCameraVive` ctor, `configureOpenVR`, `initOpenVR`, `UpdateHMDMatrixPose`, `computeEyePoses`, `computeCameraMatrix`, `viveRenderPass`, `render`, `renderNoPP`, `renderYebis`, `renderMirrorTexture`, `finishRendering`, eye distance and render multiplier) | 0x140220b80 – 0x140224620 | OpenVR | VR (phase 8, `ViveManager`) |
 | `StereoCameraForward` — 15 functions (ctor, `Init`, `initOculus`, `computeEyePoses`, `computeCameraMatrix`, `oculusRenderPass`, `render` (read), `renderNoPP`, `renderYebis`, `renderMirrorTexture`, `finishRendering`) | 0x140211370 – 0x140213f40 | LibOVR | VR (`OculusManager`) |
 | `CameraTripleScreen` (ctor, `TripleScreenData`, `beginVirtualScreenPass`, `renderPass`, a lambda) | 0x1402248e0, 0x140224ba0, 0x140224e30, 0x140225180, 0x140224dc0 | `video.ini` triple screen | the triple-screen mode |
-| `CameraMirror` (ctor, `renderOpaque`, `renderTransparent`), `RenderTarget` (ctor (read), `clear`), `DynamicBuffer` (ctor, `commit`, `render`) | 0x14021bd10, 0x14021bd80, 0x14021bf30, 0x14021c030, 0x14021c1f0, 0x14021c360, 0x14021c4e0, 0x14021c540 | the mirrors | `CarMirrorManager`, `VirtualMirrorRenderer` (phase 2) |
+| `DynamicBuffer` (ctor, `commit`, `render`; read 2026-11-26, `mirrors.c`) | 0x14021c360, 0x14021c4e0, 0x14021c540 | a dynamic vertex buffer of `MeshVertex` (0x2c) | its callers not established (not the mirrors) |
+| `RenderTarget::~RenderTarget` | 0x14021c150 | not read | ours destroys both kgl targets |
 | `StringBlitter3D` (ctor, `blitString` ×2, `blitStringV2`, `getStringWidth`, `initCoords`, `initTexture`, `setColor`, `setScaleConst`), `TextNode` (ctor, `render`) | 0x14020ff70 – 0x140211360, 0x14021ad10, 0x14021ae50 | 3D text | `CarLabel`, `DriverNameDisplayer` (phase 3) |
 | `Camera::moveForward`, `moveRight`, `moveUpWorld`, `rotateOnAxis`, `rotateRoll`, `renderCameraCustomPerspective`, `XMMatrixPerspectiveOffCenterRH` | 0x14020f0a0, 0x14020f0f0, 0x14020f130, 0x14020f9f0, 0x14020fb30, 0x14020f720, 0x14020ed30 | the free cameras, the stereo projection | `CinematicFreeCamera`, `CameraOnBoardFree` (phase 1), VR |
 | `CameraMouseControlBase` (ctor, `mouseLook`, `stepKeyboard`, `update`, getters) | 0x14020fc20, 0x14020fcc0, 0x14020fe00, 0x14020ff30, 0x14020fcb0 | mouse/keyboard camera control | the free cameras (phase 1) |
@@ -152,6 +152,20 @@ the purpose below is the name's, not established.
 | `SignalGenerator::ksSawToothWave`, `ksSquareWave`; `SinSignalGenerator` | 0x14022d2a0, 0x14022d2d0, 0x1402188b0 | signal shapes | their callers not established (AnimatedLights?) |
 | `GameTime` ctor, `ResourceStore` ctor, `IndexBuffer` ctor, `ShaderResource` ctor, `MaterialFilter` ctor, `MaterialList` ctor, `Material`'s `MaterialResource` | 0x14044c1d0, 0x1401fff90, 0x140227750, 0x14022d320, 0x140219d30, 0x14022b5a0, 0x140209bd0 | trivial constructors | — (ours build the same fields; ctor not cited) |
 | `StackWalker` (16 functions), `Win32FaultHandler`, `InstallFaultHandler`, `CrashGuard` (read), `DebugTimer`, `DebugLog`'s UTF-8 codec | 0x14022e1b0 – 0x140230250, 0x14022d190, 0x14022d180, 0x140218800, 0x1402190f0 | crash dumps and timers (Windows) | not part of the port's behaviour | none |
+
+## The mirrors (MirrorTextureRenderer.obj, CarMirrorManager.obj, VirtualMirrorRenderer.obj)
+
+Ported 2026-11-26 (acs.md "The mirrors"); what they meet and skip:
+
+| function / part | address | waits on | stand-in now |
+|---|---|---|---|
+| `VirtualMirrorRenderer::shutdown` | 0x1401d20d0 | — (it writes Documents' gameplay.ini `[VIRTUAL_MIRROR] ACTIVE`: the bottle's Documents is the original's) | not written |
+| `SystemMessage::addMessage` from `VirtualMirrorRenderer::update` (F11), `acTranslate` | 0x1401b61c0 | SystemMessage (phase 3) | a `SYSTEM MESSAGE (not ported)` line on stdout |
+| `Sim::renderScene`'s `node3DGUI` switch around `MirrorTextureRenderer::render` | 0x14019e570 | the 3D GUI node | none (the node does not exist here) |
+| `Sim::useMousePitstop`, `isVrConnected` in the virtual mirror | — | the server's settings, VR | false |
+| `MirrorTextureRenderer::ghostCar`, `CameraMirror::tyreSmoke` | +0x48, +0x210 | who sets them is not established | null |
+| the HQ path (`[MIRROR] HQ` > 0: the MS target, `kglResolveRenderTarget`, the particles through the root) | 0x140114410 | a measurement with HQ=1 | ported, not measured (the bottle runs HQ=0) |
+| the place of `CarMirrorManager::update` among CarAvatar's game objects, and of `VirtualMirrorRenderer::update` among the Sim's | — | GameObject's update order (not read) | after SuspensionAvatar; at the end of `updateGameObjects` |
 
 ## Readers met with a part not read
 

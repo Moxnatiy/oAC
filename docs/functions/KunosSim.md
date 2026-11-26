@@ -1558,3 +1558,80 @@ u)), (points[1], (1, currentTexU)), (points[1], (1, currentTexU)),
 the vertices and indices copied (not compiled).
 
 Ported: `render/spline_strip_builder.h`.
+
+## `Camera::Camera`, `CameraMirror`, `RenderTarget` (read 2026-11-26)
+
+Disassembly `ghidra_projects/decomp/kglresolve.asm` (the ctor),
+`rendertarget.asm`, `mirrors.asm`; decompilation `mirrors.c`. Who uses
+them: acs.md "The mirrors".
+
+### `Camera::Camera(name, graphics)` (0x14020ea40)
+
+Every field (acs.pdb 0x210): vtable; `matrix` (+0xc) the identity (1.0 at
++0xc, +0x20, +0x34, +0x48, the rest 0); `name`; `fov` (+0x8) 60
+(0x42700000); `nearPlane` (+0x70) 0.1 (0x3dcccccd); `farPlane` (+0x74)
+5000 (0x459c4000); `clearMode` (+0x78) 2 = eColorAndDepth;
+`axisRenderingMode` (+0x7c) 0; `clearColor` (+0x80) (0, 0, 0, 1)
+(0x1404af0a0); `clearDepth` (+0x90) 1.0; `skyBox` (+0x98) null;
+`frustum` (+0xa0) `BoundingFrustum()`; `axis3d` (+0x188) null;
+`renderTarget` (+0x190) null; `solveTransparentBuffer` (+0x198) true;
+`exposure` (+0x19c) 40 (0x42200000), `minExposure` (+0x1a0) 0,
+`maxExposure` (+0x1a4) 10000 (0x461c4000); `aspectRatio` (+0x1a8) −1;
+`maxLayer` (+0x1ac) 5 (0x40a00000); `dofFactor` (+0x1b0) 0, `dofFocus`
+(+0x1b4) 500 (0x43fa0000), `dofRange` (+0x1b8) 10000; `isMirror`,
+`renderAudio` (+0x1bc, +0x1bd) false; `lodMultiplier` (+0x1c0) 1.0;
+`isCubeMapCamera` (+0x1c4) false; `graphics` (+0x1c8);
+`virtualScreenPassOrgMatrix` (+0x1d0) zero.
+
+### `CameraMirror` (acs.pdb 0x218: Camera, `tyreSmoke` +0x210)
+
+* ctor (0x14021bd10): `Camera(name, graphics)`, `tyreSmoke` null (who sets
+  it is not established; neither render function reads it).
+* **`renderOpaque(root, dt)`** (0x14021bd80): a `CameraMeshFilter(this,
+  Opaque, (int)maxLayer)` (CVTTSS2SI +0x1ac), a `MaterialFilter`, a
+  `RenderContext {graphics, materialFilter, meshFilter, this}`;
+  `renderCamera()`; `clearBuffers()`; with `skyBox` (+0x98): world =
+  identity, `pvs->begin(ctx, Classic, null, null)`, `SkyBox::render(ctx)`,
+  `pvs->end()`, then `graphics->clearRenderTargetDepth(clearDepth)`
+  (+0x90) — **no depth mode set around the sky** (unlike renderPass: the
+  depth is cleared after it instead); then `pvs->begin(ctx, Classic, null,
+  null)`, `root->render(ctx)` (vtable +0x18), `pvs->end()`. No depth or
+  cull mode of its own, no render target set (the caller's).
+* **`renderTransparent(root, dt)`** (0x14021bf30): a `CameraMeshFilter(this,
+  Transparent, (int)maxLayer)`, a new `MaterialFilter`, the context;
+  `setDepthMode(eDepthNoWrite)`; `pvs->begin(ctx, Classic, null, null)`,
+  `root->render`, `pvs->end()`; `setDepthMode(eDepthNormal)`. No
+  `renderCamera`: the camera's constant buffer is renderOpaque's.
+
+### `RenderTarget` (acs.pdb 0x28)
+
+| offset | field | type |
+|---|---|---|
+| 0x0 | vtable | (0x1404ec968) |
+| 0x8 | `format` | eRenderTargetFormat |
+| 0xc | `width` | int |
+| 0x10 | `height` | int |
+| 0x14 | `hasNullDepth` | bool (false from the ctor; purpose not established) |
+| 0x18 | `kidColor` | KGLRenderTarget* |
+| 0x20 | `kidDepth` | KGLRenderTarget* |
+
+`eRenderTargetFormat`: 0 eOriginalTarget, 1 eR8G8B8A8, 2 eR16G16B16A16, 3
+eR32F, 4 eR32Typeless, 5 eR32Typeless_MS, 6 eR16F, 7 eR16G16B16A16_MS, 8
+eR8G8B8A8_MS.
+
+* **ctor(graphics, format, w, h, colour, depth, mips)** (0x14021c030):
+  the fields; with `colour`: `kglCreateRenderTarget(w, h, kf, samples,
+  mips)`, `kf` and `samples` by format through the jump table at
+  0x14021c124 (index format − 1; above 7 → the eR8G8B8A8 case): eR8G8B8A8
+  → 0, 1; eR16G16B16A16 → 1, 1; eR32F → 2, 1; eR32Typeless → 4, 1; eR16F →
+  3, 1; eR16G16B16A16_MS → 1, `videoSettings.aaSamples`; eR8G8B8A8_MS → 0,
+  aaSamples. With `depth`: `kglCreateRenderTargetDepth(width, height, s,
+  mips)` with `s` = aaSamples when `format − 5` has no bit above 1
+  (5…8) and `format` ≠ eR16F, else 1.
+* **`clear()`** (0x14021c1f0): `kglRenderTargetClear(kidColor, (0, 0, 0,
+  1), 1.0)` when it has a colour, then the same on `kidDepth` when it has
+  a depth.
+* dtor (0x14021c150): not read.
+
+Ported: `render/render_target.h`, `render/camera_pass.h`
+(`renderMirrorOpaque`, `renderMirrorTransparent`).

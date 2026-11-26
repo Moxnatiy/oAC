@@ -43,6 +43,8 @@ struct SessionView {
     render::Node* trackNode = nullptr;     // Sim::trackNode ("TRACK"): the track's Model, the ideal line, the pit indicator
     render::NodeEvent* carFakeShadowsNode = nullptr; // Sim::carFakeShadowsNode ("CAR_SHADOWS")
     render::Node* carsNode = nullptr;      // Sim::carsNode ("CARS")
+    render::NodeEvent* beforeCarsNode = nullptr; // Sim::beforeCarsNode ("BEFORE_CARS_NODE")
+    render::Node* particlesNode = nullptr;       // Sim::particlesNode ("PARTICLES_NODE")
     render::Node* carNode = nullptr; // CarAvatar's body node in `scene` (BODYTR; its matrix: the body matrix)
     render::Node* carRootNode = nullptr; // CarAvatar::carNode ("CARNODE", identity): BODYTR's parent
     render::Node* steerTransform = nullptr; // CarAvatar::steerTransformHR ("STEER_TRANSFORM", under BODYTR)

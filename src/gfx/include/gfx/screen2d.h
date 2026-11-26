@@ -67,6 +67,9 @@ public:
     // then the GUI). When set, end()'s own clear is skipped (the scene's
     // camera clears). Empty: none.
     void setScene(std::function<void(render::GraphicsManager&)> scene) { scene_ = std::move(scene); }
+    // Game::evOnPreGUI's handlers (Game +0x1c8): drawn in end() after the
+    // screen-space mode and before GUI::render's states. Empty: none.
+    void setPreGui(std::function<void(render::GraphicsManager&)> preGui) { preGui_ = std::move(preGui); }
 
 private:
     struct Texture {
@@ -99,6 +102,7 @@ private:
 
     std::unique_ptr<render::GraphicsManager> graphics_;
     std::function<void(render::GraphicsManager&)> scene_;
+    std::function<void(render::GraphicsManager&)> preGui_;
     bool kglReady_ = false;
     std::vector<Texture> textures_;
     std::vector<std::filesystem::path> fontFiles_; // by face

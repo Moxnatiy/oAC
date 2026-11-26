@@ -1475,14 +1475,14 @@
 | 0x1400d3aa0 | 63 | `CarAvatar::getWingAngle` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
 | 0x1400d3ae0 | 134 | `CarAvatar::goToSpawnPosition` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h, src/app/race_cars.h |
 | 0x1400d3b70 | 20 | `CarAvatar::hasPenalty` | x | x | src/app/car_avatar.h |
-| 0x1400d3b90 | 3110 | `CarAvatar::init3D` | x | x | src/app/session_view.cpp |
+| 0x1400d3b90 | 3110 | `CarAvatar::init3D` | x | x | src/app/session_view.cpp, src/app/sim.cpp |
 | 0x1400d47c0 | 3871 | `CarAvatar::initCameraCar` | x | x | src/app/camera_car_manager.cpp, src/app/camera_car_manager.h, src/app/sim.cpp, src/app/sim.h |
 | 0x1400d56e0 | 2729 | `CarAvatar::initCommon` | x | x | src/app/benchmark.cpp, src/app/car_avatar.h, src/app/session_view.cpp, src/app/session_view.h, src/core/include/core/transform.h, src/physics/src/session.cpp |
 | 0x1400d6190 | 3480 | `CarAvatar::initCommonPostPhysics` | x | x | src/app/car_avatar.h, src/app/sim.cpp |
 | 0x1400d6f30 | 1103 | `CarAvatar::initControls` | x | x | src/app/physics_session.cpp, src/app/physics_session.h, src/physics/include/physics/keyboard_car_control.h |
 | 0x1400d7380 | 399 | `CarAvatar::initDriver` | x | x | src/app/driver_model.cpp, src/app/driver_model.h, src/app/session_view.cpp |
 | 0x1400d7510 | 212 | `CarAvatar::initGhostCar` |  |  |  |
-| 0x1400d75f0 | 103 | `CarAvatar::initMirrorMaterials` |  |  |  |
+| 0x1400d75f0 | 103 | `CarAvatar::initMirrorMaterials` | x | x | src/app/sim.cpp, src/app/sim.h |
 | 0x1400d7660 | 5154 | `CarAvatar::initPhysics` | x | x | src/app/benchmark.cpp, src/app/car_avatar.h, src/app/model_boundaries.h, src/app/physics_session.cpp, src/physics/include/physics/car.h, src/physics/include/physics/session.h |
 | 0x1400d8a90 | 21 | `CarAvatar::isAbsAvailable` | x | x | src/app/car_avatar.h |
 | 0x1400d8ab0 | 40 | `CarAvatar::isAbsEnabled` | x | x | src/app/car_avatar.h |
@@ -1509,7 +1509,7 @@
 | 0x1400d92b0 | 322 | `CarAvatar::onPostLoad` | x |  |  |
 | 0x1400d9400 | 283 | `CarAvatar::onStartReplay` |  |  |  |
 | 0x1400d9520 | 264 | `CarAvatar::onStopReplay` |  |  |  |
-| 0x1400d9630 | 509 | `CarAvatar::openINI` | x | x | src/app/camera_car_manager.h, src/app/car_animations.h, src/app/car_brake_lights.h, src/app/car_lod_manager.h, src/app/driver_model.h, src/app/physics_session.h, src/app/suspension_avatar.h |
+| 0x1400d9630 | 509 | `CarAvatar::openINI` | x | x | src/app/camera_car_manager.h, src/app/car_animations.h, src/app/car_brake_lights.h, src/app/car_lod_manager.h, src/app/car_mirror_manager.h, src/app/driver_model.h, src/app/physics_session.h, src/app/suspension_avatar.h |
 | 0x1400d9830 | 299 | `std::Z::$$A6AXAEBH::PEAXV?$function::U?$pair::?$vector::push_back` |  |  |  |
 | 0x1400d9960 | 198 | `UWingData::?$vector::push_back` |  |  |  |
 | 0x1400d9a30 | 115 | `CarAvatar::resetFlames` |  |  |  |
@@ -1916,7 +1916,7 @@
 | 0x140198e40 | 1018 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::erase` |  |  |  |
 | 0x140199240 | 129 | `Sim::executeOnMainThread` | x | x | src/app/physics_avatar.h, src/app/sim.h |
 | 0x1401992d0 | 4 | `MouseHider::forceMouseHide` |  |  |  |
-| 0x1401992e0 | 41 | `Sim::getCar` | x | x | src/app/camera_car_manager.h |
+| 0x1401992e0 | 41 | `Sim::getCar` | x | x | src/app/camera_car_manager.h, src/app/mirror_texture_renderer.h |
 | 0x140199310 | 8 | `Sim::getConsole` |  |  |  |
 | 0x140199320 | 7 | `DebugVisualizer::getCurrentLayerIndex` |  |  |  |
 | 0x140199330 | 7 | `Sim::getFocusedCarIndex` | x | x | src/app/benchmark.cpp |
@@ -4000,8 +4000,8 @@
 | 0x1400335a0 | 233 | `_N::?$Event::addHandler` |  |  |  |
 | 0x140033690 | 63 | `ACCameraManager::fadeIn` | x | x | src/app/camera_fade.cpp, src/app/camera_fade.h |
 | 0x1400336d0 | 19 | `Sim::getCarsCount` |  |  |  |
-| 0x1400336f0 | 111 | `ACCameraManager::isCameraOnBoard` | x | x | src/app/car_avatar.h, src/app/sim.cpp |
-| 0x140033760 | 14 | `ACCameraManager::isVirtualMirrorOn` |  |  |  |
+| 0x1400336f0 | 111 | `ACCameraManager::isCameraOnBoard` | x | x | src/app/car_avatar.h, src/app/car_mirror_manager.h, src/app/sim.cpp |
+| 0x140033760 | 14 | `ACCameraManager::isVirtualMirrorOn` | x | x | src/app/sim.cpp, src/app/virtual_mirror_renderer.h |
 | 0x140033770 | 68 | `ksRand` | x | x | src/app/car_brake_lights.cpp, src/core/include/core/random.h |
 | 0x1400337c0 | 30 | `ksRand` | x | x | src/core/include/core/random.h |
 | 0x1400337e0 | 364 | `ACCameraManager::loadPreviousSessionUserCamera` | x | x | src/app/sim.cpp |
@@ -5680,7 +5680,7 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x1400e5f20 | 2922 | `CarMirrorManager::CarMirrorManager` |  |  |  |
+| 0x1400e5f20 | 2922 | `CarMirrorManager::CarMirrorManager` | x | x | src/app/car_mirror_manager.cpp, src/app/car_mirror_manager.h |
 | 0x1400e6a90 | 116 | `MirrorObject::MirrorObject` |  |  |  |
 | 0x1400e6b10 | 63 | `UMirrorObject::?$vector::~?$vector` |  |  |  |
 | 0x1400e6b50 | 110 | `MirrorObject::~MirrorObject` |  |  |  |
@@ -5688,7 +5688,7 @@
 | 0x1400e6d80 | 245 | `UMirrorObject::?$vector::_Reallocate` |  |  |  |
 | 0x1400e6e80 | 146 | `UMirrorObject::?$vector::_Reserve` |  |  |  |
 | 0x1400e6f20 | 159 | `UMirrorObject::?$vector::push_back` |  |  |  |
-| 0x1400e6fc0 | 294 | `CarMirrorManager::update` |  |  |  |
+| 0x1400e6fc0 | 294 | `CarMirrorManager::update` | x | x | src/app/car_mirror_manager.cpp, src/app/car_mirror_manager.h, src/app/sim.cpp |
 
 ## LollipopCrew.obj — 5 functions, 4012 bytes
 
@@ -5838,9 +5838,9 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x140113c40 | 1879 | `MirrorTextureRenderer::MirrorTextureRenderer` |  |  |  |
-| 0x1401143a0 | 98 | `MirrorTextureRenderer::~MirrorTextureRenderer` |  |  |  |
-| 0x140114410 | 1079 | `MirrorTextureRenderer::render` |  |  |  |
+| 0x140113c40 | 1879 | `MirrorTextureRenderer::MirrorTextureRenderer` | x | x | src/app/mirror_texture_renderer.cpp, src/app/mirror_texture_renderer.h |
+| 0x1401143a0 | 98 | `MirrorTextureRenderer::~MirrorTextureRenderer` | x | x | src/app/mirror_texture_renderer.cpp, src/app/mirror_texture_renderer.h |
+| 0x140114410 | 1079 | `MirrorTextureRenderer::render` | x | x | src/app/mirror_texture_renderer.cpp, src/app/mirror_texture_renderer.h, src/app/sim.cpp |
 
 ## PluginManager.obj — 7 functions, 2883 bytes
 
@@ -5965,14 +5965,14 @@
 
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
-| 0x1401d1ab0 | 788 | `VirtualMirrorRenderer::VirtualMirrorRenderer` |  |  |  |
+| 0x1401d1ab0 | 788 | `VirtualMirrorRenderer::VirtualMirrorRenderer` | x | x | src/app/virtual_mirror_renderer.cpp, src/app/virtual_mirror_renderer.h |
 | 0x1401d1e30 | 1 | `V<lambda_b0a8ece40245da172188b93acdb4ada4>::U?$_Callable_obj::?$_Func_impl::_Copy` |  |  |  |
 | 0x1401d1e30 | 64 | `V<lambda_b0a8ece40245da172188b93acdb4ada4>::U?$_Callable_obj::?$_Func_impl::_Move` |  |  |  |
-| 0x1401d1e70 | 27 | `V<lambda_b0a8ece40245da172188b93acdb4ada4>::U?$_Callable_obj::?$_Func_impl::_Do_call` |  |  |  |
+| 0x1401d1e70 | 27 | `V<lambda_b0a8ece40245da172188b93acdb4ada4>::U?$_Callable_obj::?$_Func_impl::_Do_call` | x | x | src/app/virtual_mirror_renderer.h |
 | 0x1401d1e90 | 8 | `V<lambda_b0a8ece40245da172188b93acdb4ada4>::U?$_Callable_obj::?$_Func_impl::_Target_type` |  |  |  |
-| 0x1401d1ea0 | 552 | `VirtualMirrorRenderer::renderVirtualMirror` | x |  |  |
-| 0x1401d20d0 | 191 | `VirtualMirrorRenderer::shutdown` |  |  |  |
-| 0x1401d2190 | 885 | `VirtualMirrorRenderer::update` |  |  |  |
+| 0x1401d1ea0 | 552 | `VirtualMirrorRenderer::renderVirtualMirror` | x | x | src/app/virtual_mirror_renderer.cpp, src/app/virtual_mirror_renderer.h |
+| 0x1401d20d0 | 191 | `VirtualMirrorRenderer::shutdown` | x |  |  |
+| 0x1401d2190 | 885 | `VirtualMirrorRenderer::update` | x | x | src/app/sim.cpp, src/app/sim.h, src/app/virtual_mirror_renderer.cpp, src/app/virtual_mirror_renderer.h |
 
 ## ConsoleSet.obj — 3 functions, 2491 bytes
 

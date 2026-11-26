@@ -136,3 +136,27 @@ Static `keys` (`std::vector<unsigned int>`, 0x14155a5c8). Methods: `check`
 The entry names are file names (`engine.ini`, `power.lut`…) — what the
 install's archives hold is counted by `acd_list`.
 
+
+## `Trigger` (acs.pdb 0xc) — read 2026-11-26 (`ghidra_projects/decomp/trigger.asm`)
+
+`state` 0x0 (bool), `lastState` 0x1 (bool), `accumulator` 0x4 (float),
+`accumulatorLimit` 0x8 (float).
+
+* ctor (0x14023b390): all four zero (a qword at +4, a word at +0).
+* `ignoreSubsequentTrue(v)` (0x14023b3a0): `v` and not `lastState` →
+  `state = true`, `lastState = v`; else `state = false`; then a false `v`
+  stores into `lastState`. Returns `state`: true on the frame the key
+  goes down only.
+* `keepSteady(dt, v)` (0x14023b3c0): `v` and `accumulator` == 0 (UCOMISS)
+  → `accumulator = dt`, true; else `accumulator` == 0 → false; else
+  `accumulator += dt`, set back to 0 unless below `accumulatorLimit`
+  (COMISS, JC), true.
+
+Ported: `core/trigger.h`.
+
+## `INIReader::getFloat`'s verbose line (read 2026-11-26, `inigetfloat.asm`)
+
+With `verbose` (+0x41), a non-empty value is printed as `[%S] %S: %f\n`
+(0x1404ef600) — log.txt's `[MIRRORS] FOV: 10.000000`. An empty value
+(missing key included, or a single blank) takes the branch to 0x140235a42
+without printing.
