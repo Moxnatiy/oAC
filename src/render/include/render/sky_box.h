@@ -10,8 +10,8 @@
 #include <string>
 #include <vector>
 
-namespace oac::config {
-class Ini;
+namespace oac::ks {
+class INIReader;
 }
 
 namespace oac::render {
@@ -37,7 +37,7 @@ public:
     // [WEATHER] NAME) with the main thread's `rng`; the shaders ksClouds and
     // ksSkyCubemap; system/cfg/graphics.ini [DX11] SKYBOX_REFLECTION_GAIN →
     // skyboxGain.
-    SkyBox(GraphicsManager& graphics, const config::Ini* raceIni, core::CrtRandom& rng);
+    SkyBox(GraphicsManager& graphics, const ks::INIReader* raceIni, core::CrtRandom& rng);
 
     // render(ctx) (0x14021d0d0): not a cube-map camera → the mesh's render
     // (vtable +0x18); a cube-map camera draws it with ksSkyCubemap and the

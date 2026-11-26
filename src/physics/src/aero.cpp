@@ -23,7 +23,7 @@ constexpr float kToKG = 0.101978384f;
 constexpr float kRadToDeg = 57.29578f;
 constexpr float kDegToRad = 0.017453f;
 
-float getF(const config::Ini& ini, const std::string& s, const char* k) { return ini.getFloat(s, k).value_or(0.0f); }
+float getF(const ks::INIReader& ini, const std::string& s, const char* k) { return ini.getFloat(s, k); }
 
 // Curve::load of "content/cars/<car>/data/" + name: an empty curve (and a
 // report) when the file is missing.
@@ -91,7 +91,7 @@ float pointFrontShare(const AeroCar& car, const core::vec3f& p) {
     return 1.0f - (p.z - f) / (r - f);
 }
 
-Wing::Wing(const AeroCar& car, const AeroMap& map, const config::Ini& ini, int index, bool vertical,
+Wing::Wing(const AeroCar& car, const AeroMap& map, const ks::INIReader& ini, int index, bool vertical,
            const CurveReader& curves)
     : car_(&car), map_(&map) {
     const std::string s = (vertical ? "FIN_" : "WING_") + std::to_string(index);
@@ -100,7 +100,7 @@ Wing::Wing(const AeroCar& car, const AeroMap& map, const config::Ini& ini, int i
     data.chord = getF(ini, s, "CHORD");
     data.span = getF(ini, s, "SPAN");
     data.area = data.chord * data.span;
-    data.position = ini.getVector3(s, "POSITION").value_or(core::vec3f{});
+    data.position = ini.getFloat3(s, "POSITION");
     data.lutAOA_CL = loadCurve(curves, ini.getString(s, "LUT_AOA_CL"));
     data.lutAOA_CD = loadCurve(curves, ini.getString(s, "LUT_AOA_CD"));
     // The ground-height tables are loaded only when Path::fileExists
@@ -114,7 +114,7 @@ Wing::Wing(const AeroCar& car, const AeroMap& map, const config::Ini& ini, int i
     status.angle = getF(ini, s, "ANGLE");
     status.inputAngle = status.angle;
     status.frontShare = pointFrontShare(car, data.position);
-    const int version = ini.getInt("HEADER", "VERSION").value_or(0);
+    const int version = ini.getInt("HEADER", "VERSION");
     if (version > 1) {
         // ZONE_<zone>_CD into damageCD, _CL into damageCL, for FRONT REAR
         // LEFT RIGHT — four of the five (the loop runs 4 times, 0x1402b1340).
@@ -183,7 +183,7 @@ void Wing::stepDynamicControllers(float) {
     status.angle = a;
 }
 
-DynamicWingController::DynamicWingController(const AeroCar& c, const config::Ini& ini, const std::string& s,
+DynamicWingController::DynamicWingController(const AeroCar& c, const ks::INIReader& ini, const std::string& s,
                                              const CurveReader& curves)
     : car(&c) {
     const std::string in = ini.getString(s, "INPUT");
@@ -207,9 +207,9 @@ DynamicWingController::DynamicWingController(const AeroCar& c, const config::Ini
     if (auto l = curves(lutName)) lut = *l;
     else std::printf("WARNING: dynamic wing controller curve %s not found\n", lutName.c_str());
     // ((1 − FILTER) · 1.3333334f) · 333.33334f — the grouping of 0x1402aa934..0x1402aa948.
-    filter = (1.0f - ini.getFloat(s, "FILTER").value_or(0.0f)) * 1.3333334f * 333.33334f;
-    upLimit = ini.getFloat(s, "UP_LIMIT").value_or(0.0f);
-    downLimit = ini.getFloat(s, "DOWN_LIMIT").value_or(0.0f);
+    filter = (1.0f - ini.getFloat(s, "FILTER")) * 1.3333334f * 333.33334f;
+    upLimit = ini.getFloat(s, "UP_LIMIT");
+    downLimit = ini.getFloat(s, "DOWN_LIMIT");
     outputAngle = 0.0f;
 }
 
@@ -340,7 +340,7 @@ void Wing::addLift(const core::vec3f& v) {
     }
 }
 
-void AeroMap::init(const AeroCar& car, const config::Ini& ini, const CurveReader& curves) {
+void AeroMap::init(const AeroCar& car, const ks::INIReader& ini, const CurveReader& curves) {
     car_ = &car;
     // loadINI (0x1402b5d50).
     if (ini.hasSection("SLIPSTREAM")) {
@@ -369,7 +369,7 @@ void AeroMap::init(const AeroCar& car, const config::Ini& ini, const CurveReader
     for (int i = 0;; ++i) {
         const std::string s = "DYNAMIC_CONTROLLER_" + std::to_string(i);
         if (!ini.hasSection(s)) break;
-        const int w = ini.getInt(s, "WING").value_or(0);
+        const int w = ini.getInt(s, "WING");
         if (w >= 0 && static_cast<std::size_t>(w) < wings.size()) {
             // A DynamicWingController pushed onto the wing, which now takes
             // its WING_n setup item through inputAngle.

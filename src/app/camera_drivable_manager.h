@@ -4,7 +4,7 @@
 // — the two chase cameras, the bonnet, the bumper and the dash camera
 // (docs/functions/ksACCamera.md, "CameraDrivableManager").
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "model_boundaries.h"
 #include "render/camera.h"
@@ -58,8 +58,8 @@ public:
     // Documents' cfg/camera_manager.ini and cfg/camera_onboard.ini, the
     // car's data/car.ini and data/dash_cam.ini (null: not opened), its
     // modelBoundaries; then initChaseCamFromINI on system/cfg/chase_cam.ini.
-    CameraDrivableManager(const config::Ini* drivableIni, const config::Ini* managerIni, const config::Ini* onboardIni,
-                          const config::Ini* carIni, const config::Ini* dashCamIni, const config::Ini* chaseCamIni,
+    CameraDrivableManager(const ks::INIReader* drivableIni, const ks::INIReader* managerIni, const ks::INIReader* onboardIni,
+                          const ks::INIReader* carIni, const ks::INIReader* dashCamIni, const ks::INIReader* chaseCamIni,
                           const ModelBoundariesCoordinates& bounds);
     // nextMode (0x1400c6790): + 1; past eDash back to eChase, true.
     bool nextMode();

@@ -6,7 +6,7 @@
 // main thread's (initOffline, the cars' suspensions) and the physics
 // thread's (the queued generateWind lambda). Tests seed both.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/random.h"
 #include "physics/engine.h"
 
@@ -40,7 +40,7 @@ struct OfflineSessionSettings {
 // * [RACE] PENALTIES < 1 → setAllowedTyresOut(−1), else 2.
 // The skin's random choice (a per-car draw for a missing skin, between
 // this and Car::Car) is the caller's (app/skin_choice.h).
-OfflineSessionSettings applyRaceIni(const config::Ini& raceIni, PhysicsEngine& engine, core::CrtRandom& mainRandom);
+OfflineSessionSettings applyRaceIni(const ks::INIReader& raceIni, PhysicsEngine& engine, core::CrtRandom& mainRandom);
 
 // RaceManager::generateWind's physics-thread lambda (0x140133ac0): only for
 // baseSpeed > 0: spread = baseSpeed · 0.2f (0x1404ada48); speed =

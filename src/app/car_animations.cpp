@@ -1,5 +1,7 @@
 #include "car_animations.h"
 
+#include "kscommon/path.h"
+
 #include <cmath>
 #include <system_error>
 
@@ -9,8 +11,7 @@ namespace {
 
 std::unique_ptr<CarAnimation> loadIfExists(const std::filesystem::path& root, const std::string& path,
                                            render::Node* bodyTransform) {
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(root / path, ec)) return nullptr; // Path::fileExists
+    if (!ks::Path::fileExists((root / path).string(), false)) return nullptr;
     auto a = std::make_unique<CarAnimation>();
     a->animation.load(root, path);
     a->player = std::make_unique<render::AnimationPlayer>(a->animation, bodyTransform,
@@ -22,14 +23,14 @@ std::unique_ptr<CarAnimation> loadIfExists(const std::filesystem::path& root, co
 
 CarAnimations::CarAnimations(const std::filesystem::path& root, const std::string& unixName,
                              const core::vec3f& driverEyesPosition, render::Node* bodyTransform,
-                             const config::Ini* wingIni) {
+                             const ks::INIReader* wingIni) {
     const std::string dir = "content/cars/" + unixName + "/animations/";
     shiftDown = loadIfExists(root, dir + "car_shift_dw.ksanim", bodyTransform);
     shiftUp = loadIfExists(root, dir + "car_shift_up.ksanim", bodyTransform);
     shift = loadIfExists(root, dir + "car_shift.ksanim", bodyTransform);
     carSteerExtra = loadIfExists(root, dir + "car_steer_extra.ksanim", bodyTransform);
     if (wingIni) {
-        const int version = wingIni->hasSection("HEADER") ? wingIni->getInt("HEADER", "VERSION").value_or(0) : 1;
+        const int version = wingIni->hasSection("HEADER") ? wingIni->getInt("HEADER", "VERSION") : 1;
         for (int i = 0;; ++i) {
             const std::string section = "ANIMATION_" + std::to_string(i);
             if (!wingIni->hasSection(section)) break;
@@ -37,11 +38,11 @@ CarAnimations::CarAnimations(const std::filesystem::path& root, const std::strin
             w->animation.load(root, dir + wingIni->getString(section, "FILE"));
             w->player = std::make_unique<render::AnimationPlayer>(w->animation, bodyTransform,
                                                                   render::AnimationAddingMode::eOnlyAnimated);
-            w->zero = wingIni->getFloat(section, "MIN").value_or(0.0f);
-            w->one = wingIni->getFloat(section, "MAX").value_or(0.0f);
-            w->wingIndex = wingIni->getInt(section, "WING").value_or(0);
-            if (wingIni->hasKey(section, "INVERTED")) w->inverted = wingIni->getInt(section, "INVERTED").value_or(0) != 0;
-            if (1 < version) w->speed = wingIni->getFloat(section, "SPEED").value_or(0.0f);
+            w->zero = wingIni->getFloat(section, "MIN");
+            w->one = wingIni->getFloat(section, "MAX");
+            w->wingIndex = wingIni->getInt(section, "WING");
+            if (wingIni->hasKey(section, "INVERTED")) w->inverted = wingIni->getInt(section, "INVERTED") != 0;
+            if (1 < version) w->speed = wingIni->getFloat(section, "SPEED");
             wings.push_back(std::move(w));
         }
     }

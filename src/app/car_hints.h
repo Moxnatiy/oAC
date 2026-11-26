@@ -20,7 +20,6 @@ struct CarHints {
 };
 
 // `assistsIni` is the documents folder's cfg/assists.ini.
-CarHints loadCarHints(const std::filesystem::path& root, const std::string& car,
-                      const std::filesystem::path& assistsIni, const std::set<std::int32_t>& dlcKeys);
+CarHints loadCarHints(const std::filesystem::path& root, const std::string& car, const std::filesystem::path& assistsIni);
 
 } // namespace oac::app

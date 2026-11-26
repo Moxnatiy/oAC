@@ -6,7 +6,7 @@
 // ratio of the driven tyres exceeds the limit.
 
 #include "config/curve.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "physics/curve_reader.h"
 
@@ -27,7 +27,7 @@ struct TractionControlInputs {
 class TractionControl {
 public:
     // TractionControl::init (0x14028fa40). electronics may be null (no file).
-    void init(const config::Ini* electronics, const CurveReader& curves);
+    void init(const ks::INIReader* electronics, const CurveReader& curves);
     // TractionControl::step (0x140290200). electronicOverride is
     // ACEngine::electronicOverride (the car's drivetrain +0x5e8 from the car).
     void step(float dt, const TractionControlInputs& in, float& electronicOverride);

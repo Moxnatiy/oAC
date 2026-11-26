@@ -20,7 +20,7 @@ struct Reader {
 // The byte offset of every code point's start, counting the way `codePoints`
 // does below: a byte that is not a UTF-8 continuation begins a code point. The
 // original gets its count from `std::wstring::length()` after ksDecodeUtf8
-// (core/utf8.h); none of the install's 178 `.knh` files has a non-ASCII name
+// (kscommon/string_utility.h); none of the install's 178 `.knh` files has a non-ASCII name
 // (knh_info --all prints how many do), so the two only differ — if at all — on
 // names no car uses.
 std::vector<std::size_t> codePointStarts(std::string_view s) {

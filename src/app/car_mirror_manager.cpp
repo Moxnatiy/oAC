@@ -12,7 +12,7 @@ render::Mesh* getNodeChildMesh(render::Node& node, const std::string& name, bool
     return nullptr;
 }
 
-CarMirrorManager::CarMirrorManager(const config::Ini* ini, render::Node& bodyTransform, render::GraphicsManager& graphics,
+CarMirrorManager::CarMirrorManager(const ks::INIReader* ini, render::Node& bodyTransform, render::GraphicsManager& graphics,
                                    const render::Texture& texture) {
     if (!ini) return;
     // MIRROR_0, MIRROR_1, … while the section exists.

@@ -68,4 +68,13 @@ wstring readAllText(const wstring& p);
 // Ours: the platform path of a ks::wstring (its UTF-8).
 std::string platformPath(const wstring& p);
 
+// Ours: the engine's UTF-8 side — each widens (ksDecodeUtf8), calls the
+// function above and narrows back. No rule of its own.
+inline std::string getPath(std::string_view p) { return narrow(getPath(widen(p))); }
+inline std::string getFileName(std::string_view p) { return narrow(getFileName(widen(p))); }
+inline std::string getFileNameWithoutExtension(std::string_view p) {
+    return narrow(getFileNameWithoutExtension(widen(p)));
+}
+inline bool fileExists(std::string_view p, bool ignoreAcd) { return fileExists(widen(p), ignoreAcd); }
+
 } // namespace oac::ks::Path

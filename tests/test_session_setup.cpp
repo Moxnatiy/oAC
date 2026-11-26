@@ -26,7 +26,7 @@ int main() {
     }
     {
         // The same seeds give the same wind and the same temperature curve.
-        const auto race = config::Ini::parse("[WIND]\nSPEED_KMH_MIN=5\nSPEED_KMH_MAX=15\nDIRECTION_DEG=-1\n", "race.ini");
+        const auto race = ks::INIReader::fromText("[WIND]\nSPEED_KMH_MIN=5\nSPEED_KMH_MAX=15\nDIRECTION_DEG=-1\n");
         float vx[2] = {}, dir[2] = {};
         int points[2] = {};
         for (int k = 0; k < 2; ++k) {
@@ -54,7 +54,7 @@ int main() {
         CHECK(engine.ambientTemperature == 26.0f);
         CHECK(engine.roadTemperature == 30.0f);
         CHECK(engine.allowTyreBlankets);
-        const auto race = config::Ini::parse("[RACE]\nPENALTIES=0\nFIXED_SETUP=0\n", "race.ini");
+        const auto race = ks::INIReader::fromText("[RACE]\nPENALTIES=0\nFIXED_SETUP=0\n");
         core::CrtRandom rnd;
         const auto s = applyRaceIni(race, engine, rnd);
         // No [TEMPERATURE]: the engine keeps its own.
@@ -66,10 +66,9 @@ int main() {
     {
         PhysicsCore core;
         PhysicsEngine engine(core);
-        const auto race = config::Ini::parse(
+        const auto race = ks::INIReader::fromText(
             "[RACE]\nPENALTIES=1\nFIXED_SETUP=1\n[TEMPERATURE]\nAMBIENT=18\nROAD=24\n"
-            "[WIND]\nSPEED_KMH_MIN=-5\nSPEED_KMH_MAX=55\nDIRECTION_DEG=90\n",
-            "race.ini");
+            "[WIND]\nSPEED_KMH_MIN=-5\nSPEED_KMH_MAX=55\nDIRECTION_DEG=90\n");
         core::CrtRandom rnd;
         const auto s = applyRaceIni(race, engine, rnd);
         CHECK(engine.ambientTemperature == 18.0f);

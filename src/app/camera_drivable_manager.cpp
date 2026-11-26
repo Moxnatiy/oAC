@@ -22,8 +22,8 @@ core::vec3f throughBody(const core::vec3f& p, const core::mat44f& m) {
 
 } // namespace
 
-CameraDrivableManager::CameraDrivableManager(const config::Ini* drivable, const config::Ini* manager, const config::Ini* onboard,
-                                             const config::Ini* car, const config::Ini* dashCam, const config::Ini* chaseCam,
+CameraDrivableManager::CameraDrivableManager(const ks::INIReader* drivable, const ks::INIReader* manager, const ks::INIReader* onboard,
+                                             const ks::INIReader* car, const ks::INIReader* dashCam, const ks::INIReader* chaseCam,
                                              const ModelBoundariesCoordinates& mb) {
     // The ctor's defaults (0x1400c4a80): chase 4.5 / 1.9 / 0 twice,
     // isWorldAligned false, accGXMul 0.4, accGZMul −0.2, chaseCamFilter 3,
@@ -34,20 +34,20 @@ CameraDrivableManager::CameraDrivableManager(const config::Ini* drivable, const 
     cameraMatrix.M43 = -4.5f;
     // system/cfg/camera_drivable.ini [ROTATION] MAX_DEGREES, SPEED.
     if (drivable) {
-        rotationDegrees = drivable->getFloat("ROTATION", "MAX_DEGREES").value_or(0.0f);
-        rotationSpeed = drivable->getFloat("ROTATION", "SPEED").value_or(0.0f);
+        rotationDegrees = drivable->getFloat("ROTATION", "MAX_DEGREES");
+        rotationSpeed = drivable->getFloat("ROTATION", "SPEED");
     }
     // Documents' cfg/camera_manager.ini [SHAKE] GFORCEX, GFORCEZ scale the
     // accG multipliers.
     if (manager) {
-        accGXMul = manager->getFloat("SHAKE", "GFORCEX").value_or(0.0f) * accGXMul;
-        accGZMul = manager->getFloat("SHAKE", "GFORCEZ").value_or(0.0f) * accGZMul;
+        accGXMul = manager->getFloat("SHAKE", "GFORCEX") * accGXMul;
+        accGZMul = manager->getFloat("SHAKE", "GFORCEZ") * accGZMul;
     }
     // Documents' cfg/camera_onboard.ini [MODE] IS_WORLD_ALIGNED and
     // [ROTATION] SPEED (it replaces camera_drivable.ini's speed).
     if (onboard) {
-        isWorldAligned = onboard->getInt("MODE", "IS_WORLD_ALIGNED").value_or(0) != 0;
-        rotationSpeed = onboard->getFloat("ROTATION", "SPEED").value_or(0.0f);
+        isWorldAligned = onboard->getInt("MODE", "IS_WORLD_ALIGNED") != 0;
+        rotationSpeed = onboard->getFloat("ROTATION", "SPEED");
     }
     // Per car: data/car.ini [GRAPHICS] BUMPER_CAMERA_POS, BONNET_CAMERA_POS,
     // BUMPER_CAMERA_PITCH and BONNET_CAMERA_PITCH · 0.017453f,
@@ -56,17 +56,17 @@ CameraDrivableManager::CameraDrivableManager(const config::Ini* drivable, const 
     // camera_manager.ini [AUDIO] BONNET_EXTERNAL, BUMPER_EXTERNAL.
     core::vec3f off{};
     if (car) {
-        def.bumperCameraPos = car->getVector3("GRAPHICS", "BUMPER_CAMERA_POS").value_or(core::vec3f{});
-        def.bonnetCameraPos = car->getVector3("GRAPHICS", "BONNET_CAMERA_POS").value_or(core::vec3f{});
-        def.bumperCameraPitch = car->getFloat("GRAPHICS", "BUMPER_CAMERA_PITCH").value_or(0.0f) * kDeg;
-        def.bonnetCameraPitch = car->getFloat("GRAPHICS", "BONNET_CAMERA_PITCH").value_or(0.0f) * kDeg;
+        def.bumperCameraPos = car->getFloat3("GRAPHICS", "BUMPER_CAMERA_POS");
+        def.bonnetCameraPos = car->getFloat3("GRAPHICS", "BONNET_CAMERA_POS");
+        def.bumperCameraPitch = car->getFloat("GRAPHICS", "BUMPER_CAMERA_PITCH") * kDeg;
+        def.bonnetCameraPitch = car->getFloat("GRAPHICS", "BONNET_CAMERA_PITCH") * kDeg;
         if (car->hasKey("GRAPHICS", "DRIVABLE_LOOKBACK_OFFSET"))
-            off = car->getVector3("GRAPHICS", "DRIVABLE_LOOKBACK_OFFSET").value_or(core::vec3f{});
+            off = car->getFloat3("GRAPHICS", "DRIVABLE_LOOKBACK_OFFSET");
     }
-    if (dashCam) def.dashCameraPos = dashCam->getVector3("DASH_CAM", "POS").value_or(core::vec3f{});
+    if (dashCam) def.dashCameraPos = dashCam->getFloat3("DASH_CAM", "POS");
     if (manager) {
-        if (manager->hasKey("AUDIO", "BONNET_EXTERNAL")) def.bonnetExternalSound = manager->getInt("AUDIO", "BONNET_EXTERNAL").value_or(0) != 0;
-        if (manager->hasKey("AUDIO", "BUMPER_EXTERNAL")) def.bumperExternalSound = manager->getInt("AUDIO", "BUMPER_EXTERNAL").value_or(0) != 0;
+        if (manager->hasKey("AUDIO", "BONNET_EXTERNAL")) def.bonnetExternalSound = manager->getInt("AUDIO", "BONNET_EXTERNAL") != 0;
+        if (manager->hasKey("AUDIO", "BUMPER_EXTERNAL")) def.bumperExternalSound = manager->getInt("AUDIO", "BUMPER_EXTERNAL") != 0;
     }
     lookBackPoint = {(mb.right + mb.left) * 0.5f + off.x, off.y + mb.top, off.z + mb.rear};
     // initChaseCamFromINI (0x1400c61c0): system/cfg/chase_cam.ini [CHASE_0],
@@ -74,9 +74,9 @@ CameraDrivableManager::CameraDrivableManager(const config::Ini* drivable, const 
     if (chaseCam) {
         for (int i = 0; i < 2; ++i) {
             const std::string s = "CHASE_" + std::to_string(i);
-            chaseCamData[i].distance = chaseCam->getFloat(s, "DISTANCE").value_or(0.0f);
-            chaseCamData[i].pitchRAD = chaseCam->getFloat(s, "PITCH").value_or(0.0f);
-            chaseCamData[i].height = chaseCam->getFloat(s, "HEIGHT").value_or(0.0f);
+            chaseCamData[i].distance = chaseCam->getFloat(s, "DISTANCE");
+            chaseCamData[i].pitchRAD = chaseCam->getFloat(s, "PITCH");
+            chaseCamData[i].height = chaseCam->getFloat(s, "HEIGHT");
         }
     }
 }

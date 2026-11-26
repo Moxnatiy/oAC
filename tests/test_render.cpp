@@ -5,6 +5,7 @@
 // The pixels are checked by openasetto against the original's captures.
 
 #include "check.h"
+#include "kscommon/path.h"
 #include "render/gl_renderer.h"
 #include "render/graphics_manager.h"
 #include "render/pvs_processor.h"
@@ -244,9 +245,9 @@ int main() {
     // Path::getPath / getFileName (0x140231bc0, 0x140230910): the last '/'
     // or '\\' splits; none, the whole string for both.
     {
-        CHECK(pathGetPath("content/cars/x/x.kn5") == "content/cars/x");
-        CHECK(pathGetFileName("content/cars/x\\skins/a.dds") == "a.dds");
-        CHECK(pathGetPath("a.dds") == "a.dds" && pathGetFileName("a.dds") == "a.dds");
+        CHECK(ks::Path::getPath("content/cars/x/x.kn5") == "content/cars/x");
+        CHECK(ks::Path::getFileName("content/cars/x\\skins/a.dds") == "a.dds");
+        CHECK(ks::Path::getPath("a.dds") == "a.dds" && ks::Path::getFileName("a.dds") == "a.dds");
         // ResourceStore::getTexture: a missing file gives an empty Texture
         // and stores nothing.
         ResourceStore store(std::filesystem::temp_directory_path());

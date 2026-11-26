@@ -189,21 +189,21 @@ void INIReader::parse() {
     }
 }
 
-wstring INIReader::getString(const wstring& section, const wstring& key) {
+wstring INIReader::getString(const wstring& section, const wstring& key) const {
     const auto s = sections.find(section);
-    if (s != sections.end() && s->second.hasKey(key)) return s->second.keys[key];
+    if (s != sections.end() && s->second.hasKey(key)) return s->second.keys.find(key)->second;
     errorReport(u"KEY_NOT_FOUND: [" + section + u"] " + key);
     return {};
 }
 
-int INIReader::getInt(const wstring& section, const wstring& key) {
+int INIReader::getInt(const wstring& section, const wstring& key) const {
     const wstring v = getString(section, key);
     if (v.empty()) return 0;
     if (verbose) std::printf("[%s] %s: %d\n", n(section).c_str(), n(key).c_str(), stoi(v));
     return stoi(v);
 }
 
-float INIReader::getFloat(const wstring& section, const wstring& key) {
+float INIReader::getFloat(const wstring& section, const wstring& key) const {
     const wstring v = getString(section, key);
     if (v.empty()) return 0.0f;
     // One code unit that is a space (isspace on its value): 0.
@@ -213,7 +213,7 @@ float INIReader::getFloat(const wstring& section, const wstring& key) {
     return stof(v);
 }
 
-int INIReader::getHex(const wstring& section, const wstring& key) {
+int INIReader::getHex(const wstring& section, const wstring& key) const {
     const wstring v = getString(section, key);
     if (v.empty()) return -1;
     // `>> std::hex >> int`: leading spaces, an optional sign and "0x", the
@@ -230,13 +230,13 @@ int INIReader::getHex(const wstring& section, const wstring& key) {
     return out;
 }
 
-core::vec2f INIReader::getFloat2(const wstring& section, const wstring& key) {
+core::vec2f INIReader::getFloat2(const wstring& section, const wstring& key) const {
     core::vec2f r{0.0f, 0.0f};
     getVector2(section, key, r.x, r.y);
     return r;
 }
 
-core::vec3f INIReader::getFloat3(const wstring& section, const wstring& key) {
+core::vec3f INIReader::getFloat3(const wstring& section, const wstring& key) const {
     core::vec3f r{0.0f, 0.0f, 0.0f};
     getVector3(section, key, r.x, r.y, r.z);
     if (verbose)
@@ -245,13 +245,13 @@ core::vec3f INIReader::getFloat3(const wstring& section, const wstring& key) {
     return r;
 }
 
-core::vec4f INIReader::getFloat4(const wstring& section, const wstring& key) {
+core::vec4f INIReader::getFloat4(const wstring& section, const wstring& key) const {
     core::vec4f r{0.0f, 0.0f, 0.0f, 0.0f};
     getVector4(section, key, r.x, r.y, r.z, r.w);
     return r;
 }
 
-void INIReader::getVector2(const wstring& section, const wstring& key, float& x, float& y) {
+void INIReader::getVector2(const wstring& section, const wstring& key, float& x, float& y) const {
     Tok t{bufferCopy(getString(section, key), 0x100)};
     wstring a;
     if (!t.next(u",", a)) ksGenerateCrash("INIReader::getVector2: no token (the original faults)");
@@ -260,7 +260,7 @@ void INIReader::getVector2(const wstring& section, const wstring& key, float& x,
     y = stof(a);
 }
 
-void INIReader::getVector3(const wstring& section, const wstring& key, float& x, float& y, float& z) {
+void INIReader::getVector3(const wstring& section, const wstring& key, float& x, float& y, float& z) const {
     const wstring v = getString(section, key);
     if (v.empty()) return;
     if (v.size() > 0x4e7) {
@@ -282,7 +282,7 @@ void INIReader::getVector3(const wstring& section, const wstring& key, float& x,
     }
 }
 
-bool INIReader::getVector4(const wstring& section, const wstring& key, float& x, float& y, float& z, float& w) {
+bool INIReader::getVector4(const wstring& section, const wstring& key, float& x, float& y, float& z, float& w) const {
     Tok t{bufferCopy(getString(section, key), 0x100)};
     float* out[4] = {&x, &y, &z, &w};
     for (float* o : out) *o = 0.0f;
@@ -299,7 +299,7 @@ bool INIReader::getVector4(const wstring& section, const wstring& key, float& x,
     return fourth;
 }
 
-config::Curve INIReader::getCurve(const wstring& section, const wstring& key) {
+config::Curve INIReader::getCurve(const wstring& section, const wstring& key) const {
     wstring v = getString(section, key);
     const std::size_t open = v.find(u'(');
     const std::size_t close = v.find(u')');
@@ -328,7 +328,7 @@ config::Curve INIReader::getCurve(const wstring& section, const wstring& key) {
     return c;
 }
 
-bool INIReader::hasKey(const wstring& section, const wstring& key) {
+bool INIReader::hasKey(const wstring& section, const wstring& key) const {
     if (!hasSection(section)) return false;
     std::vector<wstring> keys;
     getKeyes(section, keys);
@@ -337,15 +337,31 @@ bool INIReader::hasKey(const wstring& section, const wstring& key) {
     return false;
 }
 
-void INIReader::getKeyes(const wstring& section, std::vector<wstring>& out) {
+void INIReader::getKeyes(const wstring& section, std::vector<wstring>& out) const {
     for (const auto& [k, v] : sections[section].keys) out.push_back(k);
+}
+
+std::vector<std::string> INIReader::getSections() const {
+    std::vector<wstring> w;
+    getSections(w);
+    std::vector<std::string> out;
+    for (const wstring& s : w) out.push_back(narrow(s));
+    return out;
+}
+
+std::vector<std::string> INIReader::getKeyes(std::string_view section) const {
+    std::vector<wstring> w;
+    getKeyes(widen(section), w);
+    std::vector<std::string> out;
+    for (const wstring& s : w) out.push_back(narrow(s));
+    return out;
 }
 
 void INIReader::getSections(std::vector<wstring>& out) const {
     for (const auto& [name, s] : sections) out.push_back(name);
 }
 
-void INIReader::errorReport(const wstring& message) {
+void INIReader::errorReport(const wstring& message) const {
     if (errorHandler != nullptr && !suppressErrorReporting) errorHandler->onError(u"INIReader: " + filename + u" > " + message);
     if (crashAtError) {
         std::printf("INIReader Error: %s > %s\n", n(filename).c_str(), n(message).c_str());

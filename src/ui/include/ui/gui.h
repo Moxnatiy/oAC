@@ -4,7 +4,7 @@
 // top-level controls and their render (docs/functions/ksGUI.md). The
 // taskbar, the forms, the pointer and the input are not ported yet.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "ui/control.h"
 
 #include <filesystem>
@@ -54,7 +54,7 @@ public:
 
 private:
     TextureStore& textures_;
-    std::optional<config::Ini> skin_;               // skinReader 0x28
+    ks::INIReader skin_;                            // skinReader 0x28
     Font font_{FontType::Proportional, 16.0f};      // 0x18: Font(eFontProportional, 16) (0x41800000)
     std::vector<Control*> controls_;                // 0xa0
 };

@@ -1,6 +1,6 @@
 #include "debug_log.h"
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/paths.h"
 
 #include <cstdio>
@@ -9,9 +9,9 @@
 namespace oac::app {
 
 DebugLog::DebugLog(const std::filesystem::path& root) {
-    const auto ini = config::Ini::load((root / "system" / "cfg" / "assetto_corsa.ini").string());
+    const auto ini = ks::INIReader::open((root / "system" / "cfg" / "assetto_corsa.ini").string());
     // [LOG] present and SUPPRESS non-zero; an empty value is 0 (INIReader::getInt).
-    suppressed_ = ini && ini->hasSection("LOG") && ini->getInt("LOG", "SUPPRESS").value_or(0) != 0;
+    suppressed_ = ini && ini->hasSection("LOG") && ini->getInt("LOG", "SUPPRESS") != 0;
     if (suppressed_) return;
 
     // The three folders, created as Path::createFolder does (an existing one is fine).

@@ -7,7 +7,7 @@
 // moved by the car's g-forces. CarAvatar::initDriver (0x1400d7380) builds
 // two: HR (isHR true, content/driver/<NAME>.kn5) and LR (<NAME>_B.kn5).
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "render/animation.h"
 #include "render/scene.h"
@@ -42,9 +42,9 @@ struct ShiftAnimationTimings {
 struct DriverModelFiles {
     std::filesystem::path root;
     std::string unixName;                 // the car's folder
-    const config::Ini* driver3d = nullptr;   // data/driver3d.ini
-    const config::Ini* drivetrain = nullptr; // data/drivetrain.ini
-    const config::Ini* acIni = nullptr;      // system/cfg/assetto_corsa.ini
+    const ks::INIReader* driver3d = nullptr;   // data/driver3d.ini
+    const ks::INIReader* drivetrain = nullptr; // data/drivetrain.ini
+    const ks::INIReader* acIni = nullptr;      // system/cfg/assetto_corsa.ini
     std::filesystem::path documents;         // Documents/Assetto Corsa (driverskin.ini, car 0)
     std::string skin;                        // CarAvatar::getCurrentSkin
     bool car0 = true;                        // CarAvatar::getGuid() == 0

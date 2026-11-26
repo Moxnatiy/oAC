@@ -6,7 +6,7 @@
 // during a gear change.
 
 #include "config/curve.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 
 namespace oac::physics {
 
@@ -24,7 +24,7 @@ public:
     // Autoclutch::init (0x1402b87d0): clutchSpeed 1, rpmMin 1500, rpmMax
     // 2500, clutchValueSignal 0, useAutoOnStart and useAutoOnChange true,
     // then loadINI (0x1402b8890) and the evOnGearRequest handler.
-    void init(const config::Ini* drivetrainIni);
+    void init(const ks::INIReader* drivetrainIni);
     // Autoclutch::onGearRequest (0x1402b9350): with useAutoOnChange and
     // clutchValueSignal > 0.01 (double 0x3f847ae147ae147b), a change down
     // (up) starts the down- (up-)shift profile's sequence when it has 4

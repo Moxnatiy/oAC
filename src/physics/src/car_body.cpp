@@ -3,25 +3,15 @@
 #include <cstdio>
 
 namespace oac::physics {
-namespace {
-
-// INIReader::getFloat3 (0x1402357a0): zeros, then getVector3 writes into them.
-core::vec3f getFloat3(const config::Ini& ini, const char* section, const char* key) {
-    const auto v = ini.getVector3(section, key);
-    return v ? *v : core::vec3f{};
-}
-
-} // namespace
-
-CarBodyMass initBodyMass(const config::Ini& carIni, RigidBody& body) {
+CarBodyMass initBodyMass(const ks::INIReader& carIni, RigidBody& body) {
     CarBodyMass m;
-    m.mass = carIni.getFloat("BASIC", "TOTALMASS").value_or(0.0f);
+    m.mass = carIni.getFloat("BASIC", "TOTALMASS");
     m.explicitSection = carIni.hasSection("EXPLICIT_INERTIA");
     if (m.explicitSection) {
-        m.explicitInertia = getFloat3(carIni, "EXPLICIT_INERTIA", "INERTIA");
+        m.explicitInertia = carIni.getFloat3("EXPLICIT_INERTIA", "INERTIA");
         body.setMassExplicitInertia(m.mass, m.explicitInertia.x, m.explicitInertia.y, m.explicitInertia.z);
     } else {
-        m.bodyInertia = getFloat3(carIni, "BASIC", "INERTIA");
+        m.bodyInertia = carIni.getFloat3("BASIC", "INERTIA");
         body.setMassBox(m.mass, m.bodyInertia.x, m.bodyInertia.y, m.bodyInertia.z);
     }
     const auto i = body.getLocalInertia();

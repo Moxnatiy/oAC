@@ -31,27 +31,25 @@ void printMatrix(const core::mat44f& m) {
                 static_cast<double>(m.M44));
 }
 
-CarLodManager::CarLodManager(const config::Ini* ini) {
+CarLodManager::CarLodManager(const ks::INIReader* ini) {
     if (!ini) {
         cockpitHRDistance = 2.0f;
         return;
     }
-    // getFloat on a missing key: kept at 0 here (the original's stof of "").
-    cockpitHRDistance = ini->getFloat("COCKPIT_HR", "DISTANCE_SWITCH").value_or(0.0f);
+    // getFloat of a missing key is 0 (INIReader: an empty value).
+    cockpitHRDistance = ini->getFloat("COCKPIT_HR", "DISTANCE_SWITCH");
     if (cockpitHRDistance == 0.0f) cockpitHRDistance = 2.0f;
     driverHRDistance = 15.0f;
-    if (ini->hasKey("DRIVER_HR", "DISTANCE_SWITCH"))
-        driverHRDistance = ini->getFloat("DRIVER_HR", "DISTANCE_SWITCH").value_or(0.0f);
+    if (ini->hasKey("DRIVER_HR", "DISTANCE_SWITCH")) driverHRDistance = ini->getFloat("DRIVER_HR", "DISTANCE_SWITCH");
     for (int i = 0;; ++i) {
         const std::string sec = "LOD_" + std::to_string(i);
         if (!ini->hasSection(sec)) break;
         CarLodDef d;
         d.filename = ini->getString(sec, "FILE");
         // The record starts as {in 0, out 10000 (0x461c4000)}; IN and OUT
-        // are read unconditionally — what getFloat gives for a missing key
-        // is not established here, so the start values are kept then.
-        d.in = ini->getFloat(sec, "IN").value_or(d.in);
-        d.out = ini->getFloat(sec, "OUT").value_or(d.out);
+        // are read unconditionally — a missing key gives 0 (INIReader).
+        d.in = ini->getFloat(sec, "IN");
+        d.out = ini->getFloat(sec, "OUT");
         d.index = i;
         lods.push_back(std::move(d));
     }

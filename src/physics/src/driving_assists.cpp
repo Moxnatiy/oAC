@@ -7,11 +7,11 @@
 
 namespace oac::physics {
 
-DrivingAssists DrivingAssists::read(const config::Ini* a, const config::Ini* controls) {
+DrivingAssists DrivingAssists::read(const ks::INIReader* a, const ks::INIReader* controls) {
     DrivingAssists d;
     if (a) {
-        const auto i = [&](const char* k) { return a->getInt("ASSISTS", k).value_or(0); };
-        const auto f = [&](const char* k) { return a->getFloat("ASSISTS", k).value_or(0.0f); };
+        const auto i = [&](const char* k) { return a->getInt("ASSISTS", k); };
+        const auto f = [&](const char* k) { return a->getFloat("ASSISTS", k); };
         d.idealLine = i("IDEAL_LINE");
         d.autoBlip = i("AUTO_BLIP");
         d.stabilityControl = f("STABILITY_CONTROL");

@@ -50,21 +50,21 @@ void TrackAvatar::applyModelTransform(render::Node& child, const physics::TrackM
 }
 
 void TrackAvatar::drawDynamicObjects(core::CrtRandom& rand) {
-    const auto ini = config::Ini::load((root_ / physics::trackModelsIni(unixName, config)).string());
+    const auto ini = ks::INIReader::open((root_ / physics::trackModelsIni(unixName, config)).string());
     if (!ini) return;
     for (int n = 0;; ++n) {
         const std::string s = "DYNAMIC_OBJECT_" + std::to_string(n);
         if (!ini->hasSection(s)) break;
-        const int probability = ini->getInt(s, "PROBABILITY").value_or(0);
+        const int probability = ini->getInt(s, "PROBABILITY");
         // ((float)rand() · k) · 100.0f (0x1404abb78) < (float)PROBABILITY
         // (COMISS / JNC: equal or greater skips).
         const float roll = static_cast<float>(rand.rand()) * kRandScale * 100.0f;
         if (!(roll < static_cast<float>(probability))) continue;
         // MULT {a, b}: count = (int)(((float)rand() · k) · ((b + 1.0f) − a) + a)
         // (CVTTSS2SI, 0x1401c9c1f).
-        const auto mult = ini->getFloat2(s, "MULT").value_or(std::array<float, 2>{0.0f, 0.0f});
-        const float a = mult[0];
-        const float span = (mult[1] + 1.0f) - a;
+        const core::vec2f mult = ini->getFloat2(s, "MULT");
+        const float a = mult.x;
+        const float span = (mult.y + 1.0f) - a;
         const int count = static_cast<int>(static_cast<float>(rand.rand()) * kRandScale * span + a);
         for (int k = 0; k < count; ++k) {
             DynamicTrackObject o;
@@ -72,8 +72,8 @@ void TrackAvatar::drawDynamicObjects(core::CrtRandom& rand) {
             // KN5IO::load(FILE) comes here in the original; its node is
             // attached by loadDynamicObjects (no draw in between).
             if (ini->getString(s, "POS_MODE") == "RANDOM") {
-                const core::vec3f centre = ini->getVector3(s, "RND_POS_CENTER").value_or(core::vec3f{});
-                o.pos_range = ini->getVector3(s, "RND_POS_RANGE").value_or(core::vec3f{});
+                const core::vec3f centre = ini->getFloat3(s, "RND_POS_CENTER");
+                o.pos_range = ini->getFloat3(s, "RND_POS_RANGE");
                 // Drawn z, y, x; ((rnd + centre) for z and y, centre + rnd for
                 // x — the same sum).
                 const float z = randRange(o.pos_range.z, rand);
@@ -82,8 +82,8 @@ void TrackAvatar::drawDynamicObjects(core::CrtRandom& rand) {
                 o.pos = {centre.x + x, y + centre.y, z + centre.z};
             }
             if (ini->getString(s, "VEL_MODE") == "RANDOM") {
-                const core::vec3f base = ini->getVector3(s, "RND_VEL_BASE").value_or(core::vec3f{});
-                const core::vec3f range = ini->getVector3(s, "RND_VEL_RANGE").value_or(core::vec3f{});
+                const core::vec3f base = ini->getFloat3(s, "RND_VEL_BASE");
+                const core::vec3f range = ini->getFloat3(s, "RND_VEL_RANGE");
                 const float z = randRange(range.z, rand);
                 const float y = randRange(range.y, rand);
                 const float x = randRange(range.x, rand);
@@ -114,22 +114,22 @@ void TrackAvatar::readTrackData() {
     const std::filesystem::path data = root_ / getDataFolder() / "data";
     // data/data.ini: [POSITION] present → LATITUDE, LONGITUDE (getFloat,
     // widened to double), GMT (getInt), NORD_OFFSET; else the warning.
-    const auto dataIni = config::Ini::load((data / "data.ini").string());
+    const auto dataIni = ks::INIReader::open((data / "data.ini").string());
     if (dataIni && dataIni->hasSection("POSITION")) {
-        trackLocation.latitude = static_cast<double>(dataIni->getFloat("POSITION", "LATITUDE").value_or(0.0f));
-        trackLocation.longitude = static_cast<double>(dataIni->getFloat("POSITION", "LONGITUDE").value_or(0.0f));
-        trackLocation.gmt = dataIni->getInt("POSITION", "GMT").value_or(0);
-        trackLocation.nordOffset = static_cast<double>(dataIni->getFloat("POSITION", "NORD_OFFSET").value_or(0.0f));
+        trackLocation.latitude = static_cast<double>(dataIni->getFloat("POSITION", "LATITUDE"));
+        trackLocation.longitude = static_cast<double>(dataIni->getFloat("POSITION", "LONGITUDE"));
+        trackLocation.gmt = dataIni->getInt("POSITION", "GMT");
+        trackLocation.nordOffset = static_cast<double>(dataIni->getFloat("POSITION", "NORD_OFFSET"));
     } else {
         std::printf("WARNING: TRACK :: NO POSITION DATA FOUND\n");
     }
     // data/sections.ini: [SECTION_n] from 0 while present — IN, OUT, TEXT.
-    if (const auto sections = config::Ini::load((data / "sections.ini").string())) {
+    if (const auto sections = ks::INIReader::open((data / "sections.ini").string())) {
         for (int n = 0; sections->hasSection("SECTION_" + std::to_string(n)); ++n) {
             const std::string s = "SECTION_" + std::to_string(n);
             SectorDescription d;
-            d.in = sections->getFloat(s, "IN").value_or(0.0f);
-            d.out = sections->getFloat(s, "OUT").value_or(0.0f);
+            d.in = sections->getFloat(s, "IN");
+            d.out = sections->getFloat(s, "OUT");
             d.text = sections->getString(s, "TEXT");
             sectorDescriptions.push_back(std::move(d));
         }

@@ -1,6 +1,7 @@
 #include "app_options.h"
 
-#include <chrono>
+#include "kscommon/ks_timer.h"
+
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -9,7 +10,7 @@
 
 namespace oac::app {
 
-void loadMeasuredClouds(const std::filesystem::path& file, render::SkyBox& sky, const config::Ini* race) {
+void loadMeasuredClouds(const std::filesystem::path& file, render::SkyBox& sky, const ks::INIReader* race) {
     std::ifstream in(file);
     std::vector<render::SkyBox::CloudBillboard> clouds;
     float angle = 0.0f;
@@ -35,7 +36,7 @@ void loadMeasuredClouds(const std::filesystem::path& file, render::SkyBox& sky, 
             }
         }
     }
-    const float base = race ? race->getFloat("LIGHTING", "SUN_ANGLE").value_or(0.0f) : 0.0f;
+    const float base = race ? race->getFloat("LIGHTING", "SUN_ANGLE") : 0.0f;
     const float t = haveAngle ? (angle - base) / 0.00439999998f : 0.0f;
     for (auto& c : clouds) c.phi_rad = c.phi_rad - c.speedMult * t;
     std::printf("clouds: %zu from %s (animation time %.3f s taken back)\n", clouds.size(), file.string().c_str(),
@@ -75,9 +76,6 @@ std::optional<FixedCamera> loadFixedCamera(const std::filesystem::path& file) {
     return c;
 }
 
-double nowMS() {
-    using namespace std::chrono;
-    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
-}
+double nowMS() { return ks::ksGetTime(); }
 
 } // namespace oac::app

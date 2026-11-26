@@ -10,7 +10,7 @@
 // (they follow DriverModel's shiftPlayer — not ported), the wings
 // (CarAvatar's wingsStatus — not ported).
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "render/animation.h"
 
 #include <filesystem>
@@ -47,7 +47,7 @@ public:
     // search; `carData`: the car's data.acd / data folder reader for
     // wing_animations.ini (CarAvatar::openINI), null when there is none.
     CarAnimations(const std::filesystem::path& root, const std::string& unixName, const core::vec3f& driverEyesPosition,
-                  render::Node* bodyTransform, const config::Ini* wingAnimationsIni);
+                  render::Node* bodyTransform, const ks::INIReader* wingAnimationsIni);
 
     // setDoorOpen (0x140062140): the door's target 1 or 0.
     void setDoorOpen(bool open) { doorAnimationTarget = open ? 1.0f : 0.0f; }

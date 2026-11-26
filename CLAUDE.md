@@ -564,7 +564,7 @@ to its end, the counts printed by the tool.
 |---|---|---|
 | `.kn5` — models, materials, embedded textures, node tree | cars, tracks, `content/objects3D`, `content/driver` | `KN5IO` |
 | `data.acd` — the car's `data/` folder, protected | each car | the `/data.acd` loader, `ksSecurity` |
-| `.ini`, `.lut`, `.rto` — the car's and the engine's settings and curves | `data/`, `system/cfg/` | the ini reader (`OptionFile`?), `Curve` |
+| `.ini`, `.lut`, `.rto` — the car's and the engine's settings and curves | `data/`, `system/cfg/` | `INIReader` (ksCommon.md), `Curve` |
 | `.ksanim` — node animations (doors, wipers, steering wheel) | `animations/` | `Animation::load` (0x140207b30; `model/ksanim.h`, docs/functions/KunosSim.md "Animations") |
 | `.knh` — the driver's position hierarchy | `driver_base_pos.knh` | not found yet |
 | AI spline (`ai/*.ai`) | tracks | `AISpline` |
@@ -589,7 +589,7 @@ Planned modules, named after the engine's libraries:
 | `core` | platform, paths, maths, threads, the CRT's functions (`core/crt.h`, `core/crt_wcstod.h`) | `kml`, `ksThreads`, MSVCR120 |
 | `kscommon` | ksCommon whole, one file per object (INIReader, Path, strings, FolderEncrypter, MD5, jsonwriter, the clocks…), `ks::wstring` = UTF-16 code units (docs/functions/ksCommon.md) | `ksCommon` |
 | `vfs` | the install, `data.acd` in memory | the `/data.acd` loader, `ksSecurity` |
-| `config` | ini, lut, rto | the ini reader, `Curve` |
+| `config` | lut, rto (the ini is `kscommon`'s INIReader) | `Curve` |
 | `model` | kn5, ksanim, knh | `KN5IO`, `Model`, `Node`, `Animation` |
 | `physics` | the step, ODE (vendored, pinned), the car and each component | `PhysicsEngine`, `ksPhysicsCoreODE`, `ksPhysicsAC`, `ksTyreModel` |
 | `track` | surfaces, the AI spline, the timing | `Track`, `AISpline`, `SurfacesManager` |

@@ -16,7 +16,7 @@ int main() {
     {
         // [ABS]: version 1, four channels (the ctor's), 1 / RATE_HZ.
         ABS a;
-        const auto ini = config::Ini::parse("[ABS]\nSLIP_RATIO_LIMIT=0.15\nPRESENT=1\nACTIVE=1\nRATE_HZ=100\n", "e.ini");
+        const auto ini = ks::INIReader::fromText("[ABS]\nSLIP_RATIO_LIMIT=0.15\nPRESENT=1\nACTIVE=1\nRATE_HZ=100\n");
         a.init(&ini, noCurves);
         CHECK(a.isPresent && a.isActive && a.channels == 4 && a.slipRatioLimit == 0.15f && a.frequency == 1.0f / 100.0f);
         const float sr[4] = {-0.2f, -0.1f, -0.15f, 0.0f};
@@ -33,7 +33,7 @@ int main() {
     {
         // [ABS_V2] CHANNELS=2: per axle; CHANNELS=1: all four together.
         ABS a;
-        const auto ini = config::Ini::parse("[ABS_V2]\nSLIP_RATIO_LIMIT=0.1\nPRESENT=1\nACTIVE=1\nCHANNELS=2\n", "e.ini");
+        const auto ini = ks::INIReader::fromText("[ABS_V2]\nSLIP_RATIO_LIMIT=0.1\nPRESENT=1\nACTIVE=1\nCHANNELS=2\n");
         a.init(&ini, noCurves);
         CHECK(a.channels == 2 && a.frequency == 0.05f);
         const float sr[4] = {0.0f, -0.2f, 0.0f, 0.0f};
@@ -47,7 +47,7 @@ int main() {
     {
         // Not present: active is cleared on the first check, all released.
         ABS a;
-        const auto ini = config::Ini::parse("[ABS]\nSLIP_RATIO_LIMIT=0.1\nPRESENT=0\nACTIVE=1\n", "e.ini");
+        const auto ini = ks::INIReader::fromText("[ABS]\nSLIP_RATIO_LIMIT=0.1\nPRESENT=0\nACTIVE=1\n");
         a.init(&ini, noCurves);
         const float sr[4] = {-1, -1, -1, -1};
         float o[4] = {0, 0, 0, 0};

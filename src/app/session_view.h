@@ -78,6 +78,6 @@ std::optional<SessionView> loadSessionView(const SessionRequest& request);
 
 // CarAvatar's guiName (CarAvatar::initCommon 0x1400d56e0): the folder name,
 // replaced by data/car.ini [INFO] SCREEN_NAME when [INFO] exists.
-std::string carGuiName(const std::filesystem::path& root, const std::string& car, const std::set<std::int32_t>& dlcKeys);
+std::string carGuiName(const std::filesystem::path& root, const std::string& car);
 
 } // namespace oac::app

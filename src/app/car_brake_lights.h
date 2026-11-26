@@ -6,7 +6,7 @@
 // its material, whose ksEmissive is set every frame from car 0's
 // physicsState.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "core/random.h"
 #include "render/scene.h"
@@ -47,7 +47,7 @@ public:
     // The ctor (0x1400ddbb0): every field 0, then loadLights. `lightsIni`:
     // data/lights.ini through CarAvatar::openINI (data.acd first), null when
     // there is none; `bodyTransform`: the car's node the sections search.
-    CarBrakeLights(const config::Ini* lightsIni, render::Node* bodyTransform, const render::GraphicsManager& graphics,
+    CarBrakeLights(const ks::INIReader* lightsIni, render::Node* bodyTransform, const render::GraphicsManager& graphics,
                    core::CrtRandom& rng);
 
     // update(dt) (0x1400e0450). Not in a replay (no timeMult); observeINI is
@@ -79,7 +79,7 @@ public:
 
 private:
     // loadLights (0x1400de0b0).
-    void loadLights(const config::Ini* ini, render::Node* bodyTransform, const render::GraphicsManager& graphics,
+    void loadLights(const ks::INIReader* ini, render::Node* bodyTransform, const render::GraphicsManager& graphics,
                     core::CrtRandom& rng);
     // The entry for `mesh` (getVars, or a new zeroed one at the end).
     CarLightsVars& entryFor(render::Mesh* mesh);

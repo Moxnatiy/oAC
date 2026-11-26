@@ -10,7 +10,7 @@
 
 #include "race_session.h"
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "render/scene.h"
 
@@ -48,7 +48,7 @@ public:
     // [PIT_INDICATOR] ONLY_IN_PITLINE. `gameplayIni`: Documents' cfg/
     // gameplay.ini (INIReaderDocuments), null when there is none.
     PitStop(const std::filesystem::path& root, render::GraphicsManager& graphics, render::Node& trackNode,
-            const core::mat44f& pitSpawn, const config::Ini* gameplayIni);
+            const core::mat44f& pitSpawn, const ks::INIReader* gameplayIni);
 
     // update(dt) (0x1400ab190), the indicator's part.
     void update(float dt, const PitStopInput& in);

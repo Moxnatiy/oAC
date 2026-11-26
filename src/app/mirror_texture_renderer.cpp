@@ -9,26 +9,13 @@
 
 namespace oac::app {
 
-namespace {
-
-// A verbose INIReader::getFloat (0x1402358c0): a non-empty value printed as
-// "[%S] %S: %f\n" (0x1404ef600); an empty one is 0, silently.
-float verboseFloat(const config::Ini& ini, const char* section, const char* key) {
-    const auto v = ini.getFloat(section, key);
-    if (!v) return 0.0f;
-    std::printf("[%s] %s: %f\n", section, key, static_cast<double>(*v));
-    return *v;
-}
-
-} // namespace
-
-MirrorTextureRenderer::MirrorTextureRenderer(render::GraphicsManager& graphics, const config::Ini* videoIni,
-                                             const config::Ini* acIni,
+MirrorTextureRenderer::MirrorTextureRenderer(render::GraphicsManager& graphics, const ks::INIReader* videoIni,
+                                             const ks::INIReader* acIni,
                                              std::function<void(const render::RenderContext&)> skyBox)
     : graphics_(graphics) {
     // video.ini [MIRROR] HQ > 0, SIZE (getInt: a missing key is 0).
-    highQuality = (videoIni ? videoIni->getInt("MIRROR", "HQ").value_or(0) : 0) > 0;
-    const int size = videoIni ? videoIni->getInt("MIRROR", "SIZE").value_or(0) : 0;
+    highQuality = (videoIni ? videoIni->getInt("MIRROR", "HQ") : 0) > 0;
+    const int size = videoIni ? videoIni->getInt("MIRROR", "SIZE") : 0;
     // size / 4 as a signed division (CDQ, AND 3, SAR 2 at 0x140113e3b).
     const int height = size / 4;
     if (highQuality)
@@ -59,8 +46,11 @@ MirrorTextureRenderer::MirrorTextureRenderer(render::GraphicsManager& graphics, 
     // system/cfg/assetto_corsa.ini, verbose: [MIRRORS] FOV, FAR_PLANE when
     // the section exists; else 10 (0x41200000), 400 (0x43c80000).
     if (acIni && acIni->hasSection("MIRRORS")) {
-        camera.fov = verboseFloat(*acIni, "MIRRORS", "FOV");
-        camera.farPlane = verboseFloat(*acIni, "MIRRORS", "FAR_PLANE");
+        // The reader in verbose mode: getFloat prints "[%S] %S: %f\n".
+        ks::INIReader ac = *acIni;
+        ac.setVerboseMode(true);
+        camera.fov = ac.getFloat("MIRRORS", "FOV");
+        camera.farPlane = ac.getFloat("MIRRORS", "FAR_PLANE");
     } else {
         camera.fov = 10.0f;
         camera.farPlane = 400.0f;
@@ -71,7 +61,7 @@ MirrorTextureRenderer::MirrorTextureRenderer(render::GraphicsManager& graphics, 
     if (highQuality) camera.farPlane = 800.0f;
     // video.ini again (INIReaderDocuments): when ready, [EFFECTS]
     // RENDER_SMOKE_IN_MIRROR > 0.
-    if (videoIni) renderSmoke = videoIni->getInt("EFFECTS", "RENDER_SMOKE_IN_MIRROR").value_or(0) > 0;
+    if (videoIni) renderSmoke = videoIni->getInt("EFFECTS", "RENDER_SMOKE_IN_MIRROR") > 0;
 }
 
 MirrorTextureRenderer::~MirrorTextureRenderer() {

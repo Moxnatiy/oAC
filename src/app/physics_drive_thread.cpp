@@ -1,40 +1,13 @@
 #include "physics_drive_thread.h"
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
+#include "kscommon/ks_timer.h"
+#include "kscommon/kssystem.h"
 
-#include <chrono>
 #include <cstdio>
 #include <optional>
 
 namespace oac::app {
-
-namespace {
-
-// ksGetNumberOfProcessors: the logical processors.
-int numberOfProcessors() { return static_cast<int>(std::thread::hardware_concurrency()); }
-
-// INIReader::getInt in verbose mode (setVerboseMode(true), 0x140122c27):
-// a present value printed "[SECTION] KEY: value"; an absent one is 0.
-int verboseInt(const config::Ini& ini, const char* section, const char* key) {
-    const auto v = ini.getInt(section, key);
-    if (!v) return 0;
-    std::printf("[%s] %s: %d\n", section, key, *v);
-    return *v;
-}
-
-// ksGetQPTTime: the performance counter in milliseconds.
-double qptTimeMs() {
-    using namespace std::chrono;
-    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
-}
-
-// ksGetSystemTime (0x140238a10): (double)timeGetTime() — milliseconds.
-double systemTimeMs() {
-    using namespace std::chrono;
-    return duration<double, std::milli>(system_clock::now().time_since_epoch()).count();
-}
-
-} // namespace
 
 PhysicsDriveThread::PhysicsDriveThread(physics::PhysicsEngine& e, const std::filesystem::path& root,
                                        const std::filesystem::path& documentsCfg, std::function<double()> clockMs)
@@ -49,12 +22,13 @@ PhysicsDriveThread::PhysicsDriveThread(physics::PhysicsEngine& e, const std::fil
     // than 4 processors → setAffinityMask; USE_TIMER_PROCESS −1 → cores < 3,
     // else ≠ 0; "TimerProcess: ON/OFF". Without the section neither key is
     // read and useTimerProcess stays true.
-    const auto ac = config::Ini::load((root / "system" / "cfg" / "assetto_corsa.ini").string());
+    auto ac = ks::INIReader::open((root / "system" / "cfg" / "assetto_corsa.ini").string());
     if (ac && ac->hasSection("THREADING")) {
-        const int cores = numberOfProcessors();
+        const int cores = ks::ksGetNumberOfProcessors();
         std::printf("Initialising threading with: %d cores\n", cores);
-        setAffinityMask = verboseInt(*ac, "THREADING", "SET_THREAD_AFFINITY_MASK") != 0 && 4 < numberOfProcessors();
-        const int t = verboseInt(*ac, "THREADING", "USE_TIMER_PROCESS");
+        ac->setVerboseMode(true); // 0x140122c27
+        setAffinityMask = ac->getInt("THREADING", "SET_THREAD_AFFINITY_MASK") != 0 && 4 < ks::ksGetNumberOfProcessors();
+        const int t = ac->getInt("THREADING", "USE_TIMER_PROCESS");
         useTimerProcess = t == -1 ? cores < 3 : t != 0;
         std::printf(useTimerProcess ? "TimerProcess: ON\n" : "TimerProcess: OFF\n");
     }
@@ -63,7 +37,7 @@ PhysicsDriveThread::PhysicsDriveThread(physics::PhysicsEngine& e, const std::fil
     // Documents' cfg/controls.ini [HEADER] INPUT_METHOD == "EXTERNAL" →
     // useDirectInput false.
     useDirectInput = true;
-    const auto controls = config::Ini::load((documentsCfg / "controls.ini").string());
+    const auto controls = ks::INIReader::open((documentsCfg / "controls.ini").string());
     if (controls && controls->getString("HEADER", "INPUT_METHOD") == "EXTERNAL") useDirectInput = false;
 }
 
@@ -99,7 +73,7 @@ void PhysicsDriveThread::run() {
         if (!isPhysicsInitialized) {
             // srand((uint)(longlong)ksGetSystemTime()) on this thread — the
             // C runtime's generator is per thread.
-            if (srandPhysicsThread) srandPhysicsThread(static_cast<unsigned>(static_cast<long long>(systemTimeMs())));
+            if (srandPhysicsThread) srandPhysicsThread(static_cast<unsigned>(static_cast<long long>(ks::ksGetSystemTime())));
             // setAffinityMask → ksSetCurrentThreadAffinityMask(4): not
             // ported. engine.getCore()'s vtable +8: initMultithreading.
             engine.getCore().initMultithreading();
@@ -109,10 +83,10 @@ void PhysicsDriveThread::run() {
             // PhysicsEngine::isTestMode → timeScale 20: not ported (false).
             const double now = clock_() * timeScale;
             const physics::DriveLoopResult r = loop_.run(now, [this](float dt, double physicsTime, double gameTime) {
-                const double t0 = qptTimeMs();
+                const double t0 = ks::ksGetQPTTime();
                 if (beforeStep) beforeStep(engine.stepCounter() + 1, physicsTime);
                 engine.step(dt, physicsTime, gameTime);
-                cpuTimeLocal = static_cast<float>(qptTimeMs() - t0);
+                cpuTimeLocal = static_cast<float>(ks::ksGetQPTTime() - t0);
                 // The step's CPU time in % of the 3 ms budget: · 0.33333334f
                 // (0x3eaaaaab) · 100.0f (0x42c80000), 299 < x → 300.
                 const int o = static_cast<int>(cpuTimeLocal * 0.33333334f * 100.0f);
@@ -126,7 +100,7 @@ void PhysicsDriveThread::run() {
             occupancy = 0;
             cpuTimeLocal = 0.0f;
             engine.stepPaused();
-            std::this_thread::sleep_for(std::chrono::milliseconds(10)); // ksSleep(10)
+            ks::ksSleep(10);
         }
         cpuTimeAtomic = cpuTimeLocal;
         std::this_thread::yield(); // ksSleep(0)

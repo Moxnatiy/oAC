@@ -1,5 +1,7 @@
 #include "render/scene_kn5.h"
 
+#include "kscommon/path.h"
+
 #include <cstdio>
 #include <map>
 
@@ -33,7 +35,7 @@ std::string skinOverrideAfterColon(const std::vector<std::string>& folders, cons
                                    const std::string& name) {
     const std::size_t i = name.find_last_of(':');
     const std::string sub = i == std::string::npos ? name : name.substr(i + 1);
-    return skinOverride(folders, store, pathGetFileName(sub));
+    return skinOverride(folders, store, ks::Path::getFileName(sub));
 }
 
 // MaterialList::getTextureFromName (0x14022b6c0): the first texture whose
@@ -171,13 +173,13 @@ Kn5Scene buildKn5Scene(const model::Kn5File& file, std::span<const std::uint8_t>
     // Both loadTexture and the mappings key a texture by
     // Path::getPath(loadingFilename) + "::" + its name: the kn5's folder, so
     // the files of one folder (a car's LODs) share their textures.
-    const std::string folder = pathGetPath(fileName);
+    const std::string folder = ks::Path::getPath(fileName);
     // loadMaterialsBinary (0x140216240): the file's texture count first.
     std::printf("Loading %d textures\n", static_cast<int>(file.textures.size()));
     // loadTexture (0x1402171a0), for each active texture.
     for (const model::Kn5Texture& t : file.textures) {
         if (t.active == 0) continue;
-        std::string over = skinOverride(skinFolders, store, pathGetFileName(t.name));
+        std::string over = skinOverride(skinFolders, store, ks::Path::getFileName(t.name));
         if (over.empty()) over = skinOverrideAfterColon(skinFolders, store, t.name);
         const std::string key = folder + "::" + t.name;
         Texture tex;
@@ -271,7 +273,7 @@ void loadModel(Model& model, const model::Kn5File& file, std::span<const std::ui
     // importer->addTextureFolder(Path::getPath(file) + L"/texture") before
     // importer->load(file) — into the importer's own list, which the next
     // Model::load with the same importer keeps.
-    importerFolders.push_back(pathGetPath(fileName) + "/texture");
+    importerFolders.push_back(ks::Path::getPath(fileName) + "/texture");
     Kn5Scene scene = buildKn5Scene(file, bytes, graphics, fileName, importerFolders);
     if (scene.root) model.addChild(std::move(scene.root));
 }

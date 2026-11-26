@@ -6,7 +6,7 @@
 // (acs.exe 1.16.4; docs/functions/ksPhysicsAC.md, "The track's physics
 // surfaces").
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "model/kn5.h"
 #include "physics/core.h"
@@ -70,7 +70,7 @@ public:
     // SurfacesManager::SurfacesManager (0x1401ae9b0): the built-in WALL, then
     // loadSurfaceDefinitions over system/data/surfaces.ini, then over the
     // track's (layout's) data/surfaces.ini — a later KEY replaces an earlier.
-    TrackSurfaces(PhysicsCore& core, const config::Ini& systemSurfacesIni, const config::Ini& trackSurfacesIni);
+    TrackSurfaces(PhysicsCore& core, const ks::INIReader& systemSurfacesIni, const ks::INIReader& trackSurfacesIni);
     ~TrackSurfaces();
     TrackSurfaces(const TrackSurfaces&) = delete;
     TrackSurfaces& operator=(const TrackSurfaces&) = delete;
@@ -114,7 +114,7 @@ private:
         dGeomID geom = nullptr;
         const SurfaceDef* surface = nullptr;
     };
-    void loadSurfaceDefinitions(const config::Ini& ini); // 0x1401afad0
+    void loadSurfaceDefinitions(const ks::INIReader& ini); // 0x1401afad0
     void addNode(const model::Kn5Node& node);
     dSpaceID staticSubSpace(unsigned index);
 

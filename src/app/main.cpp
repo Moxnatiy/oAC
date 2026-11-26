@@ -20,7 +20,9 @@
 #include "app_options.h"
 #include "benchmark.h"
 #include "car_hints.h"
-#include "config/ini.h"
+#include "kscommon/folder_encrypter.h"
+#include "kscommon/ini_reader.h"
+#include "kscommon/ks_timer.h"
 #include "debug_log.h"
 #include "documents.h"
 #include "gfx/debug_view.h"
@@ -106,7 +108,7 @@ std::optional<std::string> changelogFirstLine(const fs::path& root) {
 // checkRedirect (0x1400c1430): redirect.ini [REDIRECT] PATH →
 // SetCurrentDirectoryW; ours moves the install root instead of the process.
 void checkRedirect(fs::path& root) {
-    const auto ini = config::Ini::load((root / "redirect.ini").string());
+    const auto ini = ks::INIReader::open((root / "redirect.ini").string());
     if (!ini) return;
     const std::string path = ini->getString("REDIRECT", "PATH");
     root = fs::path(path);
@@ -132,15 +134,6 @@ private:
     gfx::Screen2D& screen_;
     std::map<std::string, ui::Texture> cache_;
 };
-
-// A verbose INIReader::getInt (0x140235c70): a non-empty value is printed
-// as "[SECTION] KEY: value"; an empty one is 0, silently.
-int verboseInt(const config::Ini& ini, const char* section, const char* key) {
-    const auto v = ini.getInt(section, key);
-    if (!v) return 0;
-    std::printf("[%s] %s: %d\n", section, key, *v);
-    return *v;
-}
 
 } // namespace
 
@@ -198,6 +191,7 @@ int main(int argc, char** argv) {
 
     // 7. SteamInit's DLC registration, from the Steam client's manifest.
     const auto dlcKeys = vfs::installedDlcKeys(vfs::appManifestFor(opt.root));
+    ks::FolderEncrypter::keys.assign(dlcKeys.begin(), dlcKeys.end());
     std::printf("DLC keys registered: %zu of %zu\n", dlcKeys.size(), vfs::dlcTable().size());
 
     // 8. The version, from changelog.txt.
@@ -214,7 +208,7 @@ int main(int argc, char** argv) {
     // 10. checkRaceINI (the benchmark plays a replay: no race.ini session).
     if (opt.raceIni.empty()) opt.raceIni = documents / "cfg" / "race.ini";
     std::string track, layout, car, skin;
-    std::optional<config::Ini> raceIniData; // for initLighting, inside the Sim's load
+    std::optional<ks::INIReader> raceIniData; // for initLighting, inside the Sim's load
     bool fixedSetup = false; // RaceManager::initOffline: [RACE] FIXED_SETUP > 0
     app::RaceControlState raceControl;
     std::vector<app::Session> raceSessions;
@@ -223,7 +217,7 @@ int main(int argc, char** argv) {
     std::optional<app::BenchmarkView> bench;
     if (!opt.benchmark.empty()) {
         std::string error;
-        bench = app::loadBenchmarkView(opt.root, opt.benchmark, opt.onboardIni, dlcKeys, &error);
+        bench = app::loadBenchmarkView(opt.root, opt.benchmark, opt.onboardIni, &error);
         if (!bench) {
             std::printf("ERROR: %s\n", error.c_str());
             return 1;
@@ -231,13 +225,13 @@ int main(int argc, char** argv) {
         track = bench->replay.track;
         layout = bench->replay.trackLayout;
     } else {
-        const auto race = config::Ini::load(opt.raceIni.string());
+        const auto race = ks::INIReader::open(opt.raceIni.string());
         std::string error;
         // A race.ini that does not open: what checkRaceINI returns then is
         // not read; ours stops with RaceManager::loadSessions' message.
         bool ok = false;
         if (!race) error = "race.ini not found";
-        else ok = app::checkRaceIni(opt.root, *race, dlcKeys, error);
+        else ok = app::checkRaceIni(opt.root, *race, error);
         if (!ok) {
             std::printf("ERROR: %s\n", error.c_str());
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ERROR", error.c_str(), nullptr);
@@ -249,13 +243,13 @@ int main(int argc, char** argv) {
         car = race->getString("RACE", "MODEL");
         skin = race->getString("CAR_0", "SKIN");
         raceIniData = race;
-        fixedSetup = race->getInt("RACE", "FIXED_SETUP").value_or(0) > 0;
+        fixedSetup = race->getInt("RACE", "FIXED_SETUP") > 0;
         // What the race control screen reads (docs/functions/acs.md, "The
         // race control screen"): initOffline's sessions (the RaceManager is
         // made with the Sim); initLighting's sun angle when [LIGHTING]
         // exists.
         raceSessions = app::readSessions(*race);
-        if (race->hasSection("LIGHTING")) raceControl.sunAngle = race->getFloat("LIGHTING", "SUN_ANGLE").value_or(0.0f);
+        if (race->hasSection("LIGHTING")) raceControl.sunAngle = race->getFloat("LIGHTING", "SUN_ANGLE");
         // Grip, temperatures and wind keep PhysicsAvatar's constructor values
         // (grip 1, {26, 32}, wind zero): their later writers are not ported.
     }
@@ -291,15 +285,18 @@ int main(int argc, char** argv) {
         video.aaQuality = 0;
         fullscreen = false;
     }
+    // Game::Game's ksInitTimer (after the window and the input devices,
+    // before GraphicsManager): the engine's clock (nowMS = ksGetTime) and
+    // log.txt's "QueryPerformanceFrequency: %f".
+    ks::ksInitTimer();
     // GraphicsManager::initRenderFlags (0x140202f60), before kglInit:
-    // system/cfg/graphics.ini [DX11], verbose.
+    // system/cfg/graphics.ini [DX11], verbose (getInt / getFloat print a
+    // non-empty value).
     render::RendererFlags renderFlags;
-    if (const auto gfxIni = config::Ini::load((opt.root / "system" / "cfg" / "graphics.ini").string())) {
-        renderFlags.maxFrameLatency = verboseInt(*gfxIni, "DX11", "MAXIMUM_FRAME_LATENCY");
-        if (const auto bias = gfxIni->getFloat("DX11", "MIP_LOD_BIAS")) {
-            renderFlags.mipLodBias = *bias;
-            std::printf("[DX11] MIP_LOD_BIAS: %f\n", static_cast<double>(*bias));
-        }
+    if (auto gfxIni = ks::INIReader::open((opt.root / "system" / "cfg" / "graphics.ini").string())) {
+        gfxIni->setVerboseMode(true);
+        renderFlags.maxFrameLatency = gfxIni->getInt("DX11", "MAXIMUM_FRAME_LATENCY");
+        renderFlags.mipLodBias = gfxIni->getFloat("DX11", "MIP_LOD_BIAS");
     }
     std::string error;
     // The back buffer is width × height pixels (log.txt's swap chain
@@ -316,20 +313,23 @@ int main(int argc, char** argv) {
     int sleepTime = 0;
     float disableShowMode = 0.0f;
     float overTimeMult = 1.5f; // RaceManager's ctor (0x3fc00000)
-    if (const auto acIni = config::Ini::load((opt.root / "system" / "cfg" / "assetto_corsa.ini").string())) {
-        sleepTime = verboseInt(*acIni, "ASSETTO_CORSA", "SLEEP_TIME");
-        verboseInt(*acIni, "ASSETTO_CORSA", "WARNINGS_AS_ERRORS");
-        // [TIMER] FORCE_TGT → ksTimerForceTGT: the Windows timer source; no
-        // counterpart here.
-        if (acIni->hasSection("TIMER")) verboseInt(*acIni, "TIMER", "FORCE_TGT");
+    if (const auto acIni = ks::INIReader::open((opt.root / "system" / "cfg" / "assetto_corsa.ini").string())) {
+        // wWinMain's reader in verbose mode.
+        ks::INIReader verbose = *acIni;
+        verbose.setVerboseMode(true);
+        sleepTime = verbose.getInt("ASSETTO_CORSA", "SLEEP_TIME");
+        verbose.getInt("ASSETTO_CORSA", "WARNINGS_AS_ERRORS");
+        // [TIMER] FORCE_TGT → ksTimerForceTGT: how wWinMain passes the value
+        // is not read; the key is read for its log line only.
+        if (acIni->hasSection("TIMER")) verbose.getInt("TIMER", "FORCE_TGT");
         // OptionsManager's [OPTIONS] (its reader is not read; log.txt prints
         // the keys as a verbose getFloat): DISABLE_SHOW_MODE decides the
         // ESC menu after loading (Sim::Sim, 0x140194b03).
-        disableShowMode = acIni->getFloat("OPTIONS", "DISABLE_SHOW_MODE").value_or(0.0f);
+        disableShowMode = acIni->getFloat("OPTIONS", "DISABLE_SHOW_MODE");
         std::printf("[OPTIONS] DISABLE_SHOW_MODE: %f\n", static_cast<double>(disableShowMode));
         // RaceManager::RaceManager (0x140132db0): [RACE] OVER_TIME_MULT when
         // the section exists (else the ctor's 1.5).
-        if (acIni->hasSection("RACE")) overTimeMult = acIni->getFloat("RACE", "OVER_TIME_MULT").value_or(0.0f);
+        if (acIni->hasSection("RACE")) overTimeMult = acIni->getFloat("RACE", "OVER_TIME_MULT");
     }
 
     // 14. The SplashScreen, then Game::run.
@@ -359,10 +359,10 @@ int main(int argc, char** argv) {
     splashInit.aaSamples = video.aaSamples;
     splashInit.changelogFirstLine = changelog;
     float escMenuFadeMS = 0.0f;
-    if (const auto fades = config::Ini::load((opt.root / "system" / "cfg" / "fades.ini").string())) {
+    if (const auto fades = ks::INIReader::open((opt.root / "system" / "cfg" / "fades.ini").string())) {
         splashInit.haveFades = true;
-        splashInit.fadeOutLoadingMS = fades->getFloat("FADE_OUT_LOADING", "MS").value_or(0.0f);
-        escMenuFadeMS = fades->getFloat("ESC_MENU_FADE", "MS").value_or(0.0f);
+        splashInit.fadeOutLoadingMS = fades->getFloat("FADE_OUT_LOADING", "MS");
+        escMenuFadeMS = fades->getFloat("ESC_MENU_FADE", "MS");
     }
     auto loadImage = [&](const fs::path& relative) -> std::optional<app::SplashImage> {
         if (!fs::exists(opt.root / relative)) return std::nullopt;
@@ -376,7 +376,7 @@ int main(int argc, char** argv) {
     if (!bench) {
         splashInit.car = car;
         splashInit.carLogo = loadImage("content/cars/" + car + "/logo.png");
-        splashInit.hints = app::loadCarHints(opt.root, car, documents / "cfg" / "assists.ini", dlcKeys);
+        splashInit.hints = app::loadCarHints(opt.root, car, documents / "cfg" / "assists.ini");
     }
     app::SplashScreen splash(splashInit);
 

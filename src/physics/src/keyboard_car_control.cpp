@@ -10,16 +10,7 @@
 
 namespace oac::physics {
 
-int iniGetHex(const config::Ini& ini, const std::string& section, const std::string& key) {
-    const std::string s = ini.getString(section, key);
-    if (s.empty()) return -1;
-    std::istringstream is(s);
-    int v = 0;
-    is >> std::hex >> v;
-    return v;
-}
-
-KeyboardCarControl::KeyboardCarControl(Car& car, const AISpline& aiSpline, const config::Ini* controlsIni, KeyDown kd)
+KeyboardCarControl::KeyboardCarControl(Car& car, const AISpline& aiSpline, const ks::INIReader* controlsIni, KeyDown kd)
     : car_(car), aiSpline_(aiSpline), keyDown(std::move(kd)) {
     // The ctor (0x14010f0e0): the base's fields (car_controls.h), the
     // mouse off, mouseSpeed 1000, validated = false then validate():
@@ -35,36 +26,31 @@ KeyboardCarControl::KeyboardCarControl(Car& car, const AISpline& aiSpline, const
     if (controlsIni) readFromIni(*controlsIni);
 }
 
-void KeyboardCarControl::readFromIni(const config::Ini& ini) {
+void KeyboardCarControl::readFromIni(const ks::INIReader& ini) {
     // readFromIni (0x14010ff60) on INIReaderDocuments("cfg/controls.ini"),
-    // only when it opened (`ready`). getFloat / getInt: a missing key
-    // throws in the original (std::stof("")); here the field is kept.
-    auto f = [&](const char* k, float& out) {
-        if (const auto v = ini.getFloat("KEYBOARD", k)) out = *v;
-    };
-    f("STEERING_SPEED", steerSpeed);
-    f("STEERING_OPPOSITE_DIRECTION_SPEED", steerOppositeDirectionFactor);
-    f("STEER_GAIN", steerGain);
-    f("STEER_RESET_SPEED", steerResetFactor);
-    f("LOOKAHEAD_POINTS", lookAhead);
-    if (const auto v = ini.getInt("KEYBOARD", "MOUSE_STEER")) mouseSteering = 0 < *v;
+    // only when it opened (`ready`). getFloat / getInt of a missing key give
+    // 0 (INIReader: an empty value is 0, ksCommon.md "Getters").
+    steerSpeed = ini.getFloat("KEYBOARD", "STEERING_SPEED");
+    steerOppositeDirectionFactor = ini.getFloat("KEYBOARD", "STEERING_OPPOSITE_DIRECTION_SPEED");
+    steerGain = ini.getFloat("KEYBOARD", "STEER_GAIN");
+    steerResetFactor = ini.getFloat("KEYBOARD", "STEER_RESET_SPEED");
+    lookAhead = ini.getFloat("KEYBOARD", "LOOKAHEAD_POINTS");
+    mouseSteering = 0 < ini.getInt("KEYBOARD", "MOUSE_STEER");
     // MOUSE_SPEED · 10000 (0x461c4000); 0 → 1000.
-    if (const auto v = ini.getFloat("KEYBOARD", "MOUSE_SPEED")) {
-        mouseSpeed = *v * 10000.0f;
-        if (mouseSpeed == 0.0f) mouseSpeed = 1000.0f;
-    }
-    if (const auto v = ini.getInt("KEYBOARD", "MOUSE_ACCELERATOR_BRAKE")) mouseAcceleratorBrake = 0 < *v;
-    keyGas = iniGetHex(ini, "KEYBOARD", "GAS");
-    keyBrake = iniGetHex(ini, "KEYBOARD", "BRAKE");
-    keyLeft = iniGetHex(ini, "KEYBOARD", "LEFT");
-    keyRight = iniGetHex(ini, "KEYBOARD", "RIGHT");
+    mouseSpeed = ini.getFloat("KEYBOARD", "MOUSE_SPEED") * 10000.0f;
+    if (mouseSpeed == 0.0f) mouseSpeed = 1000.0f;
+    mouseAcceleratorBrake = 0 < ini.getInt("KEYBOARD", "MOUSE_ACCELERATOR_BRAKE");
+    keyGas = ini.getHex("KEYBOARD", "GAS");
+    keyBrake = ini.getHex("KEYBOARD", "BRAKE");
+    keyLeft = ini.getHex("KEYBOARD", "LEFT");
+    keyRight = ini.getHex("KEYBOARD", "RIGHT");
     // [GEARUP] and [GEARDN] KEY unconditionally; [HANDBRAKE] KEY when ≥ 0;
     // every other action when ≠ −1.
-    keyGearUp = iniGetHex(ini, "GEARUP", "KEY");
-    keyGearDown = iniGetHex(ini, "GEARDN", "KEY");
-    if (const int v = iniGetHex(ini, "HANDBRAKE", "KEY"); -1 < v) keyHandbrake = v;
+    keyGearUp = ini.getHex("GEARUP", "KEY");
+    keyGearDown = ini.getHex("GEARDN", "KEY");
+    if (const int v = ini.getHex("HANDBRAKE", "KEY"); -1 < v) keyHandbrake = v;
     auto k = [&](const char* section, int& out) {
-        if (const int v = iniGetHex(ini, section, "KEY"); v != -1) out = v;
+        if (const int v = ini.getHex(section, "KEY"); v != -1) out = v;
     };
     k("KERS", keyKers);
     k("DRS", keyDrs);

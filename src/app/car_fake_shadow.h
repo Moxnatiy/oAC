@@ -4,7 +4,7 @@
 // shadows"): the dark quads under a car's body and wheels, drawn from the
 // Sim's CAR_SHADOWS NodeEvent in the opaque pass.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "render/resource_store.h"
 #include "render/scene.h"
 
@@ -36,7 +36,7 @@ public:
     // physicsState and must outlive this object.
     CarFakeShadow(const std::filesystem::path& root, const std::string& carName, render::GraphicsManager& graphics,
                   render::NodeEvent& carFakeShadowsNode, const render::Node& carNode, const render::Node& bodyTransform,
-                  const physics::CarPhysicsState& physicsState, const config::Ini* ambientShadows);
+                  const physics::CarPhysicsState& physicsState, const ks::INIReader* ambientShadows);
 
     float width = 2.0f, length = 4.0f;   // 0x58, 0x5c
     float tyreSideSize = 0.300000012f;   // 0x138

@@ -5,7 +5,7 @@
 // spring, packer, damper and bump stops as forces between the two.
 // docs/functions/ksPhysicsAC.md, "Suspension".
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "core/random.h"
 #include "physics/joints.h"
@@ -44,7 +44,7 @@ public:
     // attach, the joints' ERP/CFM.
     // `random` is the main thread's CRT rand state (the ctor draws the
     // damage direction from it); null draws nothing (damageDirection 0).
-    Suspension(PhysicsCore& core, RigidBody& carBody, const config::Ini& suspensionsIni, int index,
+    Suspension(PhysicsCore& core, RigidBody& carBody, const ks::INIReader& suspensionsIni, int index,
                core::CrtRandom* random = nullptr);
     // SusDamageDef::damageDirection (Suspension +0x1f4): ±1, drawn in the
     // ctor (0x1402c08d6). The damage itself is not ported.
@@ -112,7 +112,7 @@ public:
     static inline std::function<void(Suspension&, bool after)> constructionHook;
 
 private:
-    void loadINI(const config::Ini& ini, int index); // 0x1402c1d90
+    void loadINI(const ks::INIReader& ini, int index); // 0x1402c1d90
     void attach(PhysicsCore& core);                  // 0x1402c0fb0
 
     PhysicsCore& core_;

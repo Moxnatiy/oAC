@@ -25,13 +25,13 @@ void SunAnimator::update(render::GraphicsManager& g, float dt, bool paused, rend
     g.updateLightingSetttings();
 }
 
-std::optional<SunAnimator> initLighting(const config::Ini& race, render::GraphicsManager& g) {
+std::optional<SunAnimator> initLighting(const ks::INIReader& race, render::GraphicsManager& g) {
     if (!race.hasSection("LIGHTING")) return std::nullopt;
-    const float sunAngle = race.getFloat("LIGHTING", "SUN_ANGLE").value_or(0.0f);
+    const float sunAngle = race.getFloat("LIGHTING", "SUN_ANGLE");
     float timeMult = 1.0f;
-    const float t = race.getFloat("LIGHTING", "TIME_MULT").value_or(0.0f);
+    const float t = race.getFloat("LIGHTING", "TIME_MULT");
     if (1.0f <= t) timeMult = t;
-    const float cloudSpeed = race.getFloat("LIGHTING", "CLOUD_SPEED").value_or(0.0f);
+    const float cloudSpeed = race.getFloat("LIGHTING", "CLOUD_SPEED");
     SunAnimator sun(sunAngle, timeMult, cloudSpeed);
     g.lightingSettings.angle = sunAngle;
     g.updateLightingSetttings();
@@ -39,10 +39,10 @@ std::optional<SunAnimator> initLighting(const config::Ini& race, render::Graphic
 }
 
 void loadTrackLighting(const std::string& dataFolder, render::GraphicsManager& g) {
-    const auto ini = config::Ini::load((g.resourceStore->root() / (dataFolder + "/data/lighting.ini")).string());
+    const auto ini = ks::INIReader::open((g.resourceStore->root() / (dataFolder + "/data/lighting.ini")).string());
     if (!ini) return;
-    g.lightingSettings.pitchAngle = ini->getFloat("LIGHTING", "SUN_PITCH_ANGLE").value_or(0.0f);
-    g.lightingSettings.headingAngle = ini->getFloat("LIGHTING", "SUN_HEADING_ANGLE").value_or(0.0f);
+    g.lightingSettings.pitchAngle = ini->getFloat("LIGHTING", "SUN_PITCH_ANGLE");
+    g.lightingSettings.headingAngle = ini->getFloat("LIGHTING", "SUN_HEADING_ANGLE");
     g.updateLightingSetttings();
 }
 

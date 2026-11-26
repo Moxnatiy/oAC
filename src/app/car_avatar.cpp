@@ -16,13 +16,13 @@
 
 namespace oac::app {
 
-void CarAvatar::readVideoIni(const config::Ini* vi) {
+void CarAvatar::readVideoIni(const ks::INIReader* vi) {
     lockVirtualSteer = false;
     hideArmsInCockpit = false;
     if (!vi || !vi->hasSection("ASSETTOCORSA")) return;
-    lockVirtualSteer = vi->getInt("ASSETTOCORSA", "LOCK_STEER").value_or(0) != 0;
-    hideArmsInCockpit = vi->getInt("ASSETTOCORSA", "HIDE_ARMS").value_or(0) != 0;
-    hideSteer = vi->getInt("ASSETTOCORSA", "HIDE_STEER").value_or(0) != 0;
+    lockVirtualSteer = vi->getInt("ASSETTOCORSA", "LOCK_STEER") != 0;
+    hideArmsInCockpit = vi->getInt("ASSETTOCORSA", "HIDE_ARMS") != 0;
+    hideSteer = vi->getInt("ASSETTOCORSA", "HIDE_STEER") != 0;
 }
 
 void CarAvatar::initPhysicsInfo(physics::Car& car) {
@@ -438,14 +438,14 @@ void CarAvatar::setVisible(bool v) {
     }
 }
 
-void CarAvatar::readGraphicsOffset(const config::Ini& carIni) {
-    graphicsOffset = carIni.getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{});
-    graphicsPitchRotation = carIni.getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f;
+void CarAvatar::readGraphicsOffset(const ks::INIReader& carIni) {
+    graphicsOffset = carIni.getFloat3("BASIC", "GRAPHICS_OFFSET");
+    graphicsPitchRotation = carIni.getFloat("BASIC", "GRAPHICS_PITCH_ROTATION") * 0.017453f;
 }
 
-void CarAvatar::initMirrorPosition(const config::Ini& carIni) {
-    mirrorPosition = carIni.getVector3("GRAPHICS", "MIRROR_POSITION").value_or(core::vec3f{});
-    driverEyesPosition = carIni.getVector3("GRAPHICS", "DRIVEREYES").value_or(core::vec3f{});
+void CarAvatar::initMirrorPosition(const ks::INIReader& carIni) {
+    mirrorPosition = carIni.getFloat3("GRAPHICS", "MIRROR_POSITION");
+    driverEyesPosition = carIni.getFloat3("GRAPHICS", "DRIVEREYES");
     mirrorPosition.y = driverEyesPosition.y;
     mirrorPosition.z = driverEyesPosition.z;
 }
@@ -454,10 +454,10 @@ core::mat44f CarAvatar::bodyMatrix() const {
     return core::makeBodyMatrix(physicsState.worldMatrix, graphicsOffset, graphicsPitchRotation);
 }
 
-void CarAvatar::initGraphicSteerLock(const config::Ini* gp) {
+void CarAvatar::initGraphicSteerLock(const ks::INIReader* gp) {
     graphicSteerLockDegrees = physics ? physicsInfo.steerLock : 0.0f;
     if (!gp) return;
-    const float maxDeg = gp->getFloat("STEER_ANIMATION", "MAX_DEGREES").value_or(0.0f);
+    const float maxDeg = gp->getFloat("STEER_ANIMATION", "MAX_DEGREES");
     if (maxDeg != 0.0f && maxDeg < graphicSteerLockDegrees) graphicSteerLockDegrees = maxDeg;
 }
 

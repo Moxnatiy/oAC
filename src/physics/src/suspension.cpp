@@ -13,15 +13,6 @@ core::vec3f add(core::vec3f a, core::vec3f b) { return {a.x + b.x, a.y + b.y, a.
 core::vec3f scale(core::vec3f a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 core::vec3f neg(core::vec3f a) { return {-a.x, -a.y, -a.z}; }
 
-core::vec3f float3(const config::Ini& ini, const std::string& section, const char* key) {
-    const auto v = ini.getVector3(section, key); // INIReader::getFloat3: zeros on failure
-    return v ? *v : core::vec3f{};
-}
-
-float getFloat(const config::Ini& ini, const std::string& section, const char* key) {
-    return ini.getFloat(section, key).value_or(0.0f);
-}
-
 // mat44f::createFromAxisAngle (0x1400571a0), in its operation order.
 core::mat44f axisAngle(const core::vec3f& axis, float angle) {
     const float c = crt::cosf(angle); // cosf, 0x1400571c6
@@ -60,31 +51,31 @@ float Damper::getForce(float v) const {
     return -(v * bumpSlow);
 }
 
-void Suspension::loadINI(const config::Ini& ini, int index) {
+void Suspension::loadINI(const ks::INIReader& ini, int index) {
     // Suspension::loadINI (0x1402c1d90); destinations from its disassembly.
-    const int version = ini.getInt("HEADER", "VERSION").value_or(0);
-    const float wheelbase = getFloat(ini, "BASIC", "WHEELBASE");
-    const float cg = getFloat(ini, "BASIC", "CG_LOCATION");
-    const float baseYF = getFloat(ini, "FRONT", "BASEY");
-    const float trackF = getFloat(ini, "FRONT", "TRACK") * 0.5f;
-    const float baseYR = getFloat(ini, "REAR", "BASEY");
-    const float trackR = getFloat(ini, "REAR", "TRACK") * 0.5f;
+    const int version = ini.getInt("HEADER", "VERSION");
+    const float wheelbase = ini.getFloat("BASIC", "WHEELBASE");
+    const float cg = ini.getFloat("BASIC", "CG_LOCATION");
+    const float baseYF = ini.getFloat("FRONT", "BASEY");
+    const float trackF = ini.getFloat("FRONT", "TRACK") * 0.5f;
+    const float baseYR = ini.getFloat("REAR", "BASEY");
+    const float trackR = ini.getFloat("REAR", "TRACK") * 0.5f;
     const float front = (1.0f - cg) * wheelbase;
     const float rear = -(cg * wheelbase);
     const core::vec3f refs[4] = {{trackF, baseYF, front}, {-trackF, baseYF, front}, {trackR, baseYR, rear}, {-trackR, baseYR, rear}};
     auto& d = dataRelToWheel_;
     d.refPoint = refs[index];
     const std::string s = index < 2 ? "FRONT" : "REAR";
-    d.carTopWB_F = float3(ini, s, "WBCAR_TOP_FRONT");
-    d.carTopWB_R = float3(ini, s, "WBCAR_TOP_REAR");
-    d.carBottomWB_F = float3(ini, s, "WBCAR_BOTTOM_FRONT");
-    d.carBottomWB_R = float3(ini, s, "WBCAR_BOTTOM_REAR");
-    d.tyreTopWB = float3(ini, s, "WBTYRE_TOP");
-    d.tyreBottomWB = float3(ini, s, "WBTYRE_BOTTOM");
-    d.tyreSteer = float3(ini, s, "WBTYRE_STEER");
-    d.carSteer = float3(ini, s, "WBCAR_STEER");
+    d.carTopWB_F = ini.getFloat3(s, "WBCAR_TOP_FRONT");
+    d.carTopWB_R = ini.getFloat3(s, "WBCAR_TOP_REAR");
+    d.carBottomWB_F = ini.getFloat3(s, "WBCAR_BOTTOM_FRONT");
+    d.carBottomWB_R = ini.getFloat3(s, "WBCAR_BOTTOM_REAR");
+    d.tyreTopWB = ini.getFloat3(s, "WBTYRE_TOP");
+    d.tyreBottomWB = ini.getFloat3(s, "WBTYRE_BOTTOM");
+    d.tyreSteer = ini.getFloat3(s, "WBTYRE_STEER");
+    d.carSteer = ini.getFloat3(s, "WBCAR_STEER");
     if (1 < version) {
-        const float rim = -getFloat(ini, s, "RIM_OFFSET");
+        const float rim = -ini.getFloat(s, "RIM_OFFSET");
         if (rim != 0.0f) {
             for (core::vec3f* p : {&d.carTopWB_F, &d.carTopWB_R, &d.carBottomWB_F, &d.carBottomWB_R, &d.tyreTopWB, &d.tyreBottomWB,
                                    &d.tyreSteer, &d.carSteer}) {
@@ -92,37 +83,37 @@ void Suspension::loadINI(const config::Ini& ini, int index) {
             }
         }
     }
-    d.hubMass = getFloat(ini, s, "HUB_MASS");
-    bumpStopUp_ = getFloat(ini, s, "BUMPSTOP_UP");
-    bumpStopDn_ = -getFloat(ini, s, "BUMPSTOP_DN");
-    rodLength_ = getFloat(ini, s, "ROD_LENGTH");
-    toeOutLinear_ = getFloat(ini, s, "TOE_OUT");
-    k_ = getFloat(ini, s, "SPRING_RATE");
-    progressiveK_ = getFloat(ini, s, "PROGRESSIVE_SPRING_RATE");
-    damper_.bumpSlow = getFloat(ini, s, "DAMP_BUMP");
-    damper_.reboundSlow = getFloat(ini, s, "DAMP_REBOUND");
-    damper_.bumpFast = getFloat(ini, s, "DAMP_FAST_BUMP");
-    damper_.reboundFast = getFloat(ini, s, "DAMP_FAST_REBOUND");
-    damper_.fastThresholdBump = getFloat(ini, s, "DAMP_FAST_BUMPTHRESHOLD");
-    damper_.fastThresholdRebound = getFloat(ini, s, "DAMP_FAST_REBOUNDTHRESHOLD");
+    d.hubMass = ini.getFloat(s, "HUB_MASS");
+    bumpStopUp_ = ini.getFloat(s, "BUMPSTOP_UP");
+    bumpStopDn_ = -ini.getFloat(s, "BUMPSTOP_DN");
+    rodLength_ = ini.getFloat(s, "ROD_LENGTH");
+    toeOutLinear_ = ini.getFloat(s, "TOE_OUT");
+    k_ = ini.getFloat(s, "SPRING_RATE");
+    progressiveK_ = ini.getFloat(s, "PROGRESSIVE_SPRING_RATE");
+    damper_.bumpSlow = ini.getFloat(s, "DAMP_BUMP");
+    damper_.reboundSlow = ini.getFloat(s, "DAMP_REBOUND");
+    damper_.bumpFast = ini.getFloat(s, "DAMP_FAST_BUMP");
+    damper_.reboundFast = ini.getFloat(s, "DAMP_FAST_REBOUND");
+    damper_.fastThresholdBump = ini.getFloat(s, "DAMP_FAST_BUMPTHRESHOLD");
+    damper_.fastThresholdRebound = ini.getFloat(s, "DAMP_FAST_REBOUNDTHRESHOLD");
     if (damper_.fastThresholdBump == 0.0f) damper_.fastThresholdBump = 0.2f;
     if (damper_.fastThresholdRebound == 0.0f) damper_.fastThresholdRebound = 0.2f;
     if (damper_.bumpFast == 0.0f) damper_.bumpFast = damper_.bumpSlow;
     if (damper_.reboundFast == 0.0f) damper_.reboundFast = damper_.reboundSlow;
-    bumpStopRate_ = getFloat(ini, s, "BUMP_STOP_RATE");
+    bumpStopRate_ = ini.getFloat(s, "BUMP_STOP_RATE");
     if (bumpStopRate_ == 0.0f) bumpStopRate_ = 500000.0f; // 0x48f42400
     if (ini.hasKey(s, "BUMP_STOP_PROGRESSIVE")) {
-        bumpStopProgressive_ = getFloat(ini, s, "BUMP_STOP_PROGRESSIVE");
+        bumpStopProgressive_ = ini.getFloat(s, "BUMP_STOP_PROGRESSIVE");
         std::printf("Using progressive bump rate %f for %s\n", bumpStopProgressive_, s.c_str());
     }
     // deg → rad with acs.exe's constant 0.017453f (__real@3c8ef998), not π/180.
-    staticCamber_ = -(getFloat(ini, s, "STATIC_CAMBER") * 0.017453f);
+    staticCamber_ = -(ini.getFloat(s, "STATIC_CAMBER") * 0.017453f);
     if (index % 2 != 0) staticCamber_ = -staticCamber_;
-    packerRange_ = getFloat(ini, s, "PACKER_RANGE");
+    packerRange_ = ini.getFloat(s, "PACKER_RANGE");
     // [DAMAGE] keys and [RIGIDITY] are read too (damage only) — not used yet.
 }
 
-Suspension::Suspension(PhysicsCore& core, RigidBody& carBody, const config::Ini& ini, int index,
+Suspension::Suspension(PhysicsCore& core, RigidBody& carBody, const ks::INIReader& ini, int index,
                        core::CrtRandom* random)
     : core_(core), carBody_(carBody), index_(index) {
     // Before loadINI (0x1402c08d6..0x1402c0910): ((float)rand() · 3.0518509e-5f)

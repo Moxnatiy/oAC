@@ -9,7 +9,7 @@ using namespace oac;
 using namespace oac::physics;
 
 int main() {
-    const auto brakes = config::Ini::parse("[DATA]\nMAX_TORQUE=2400\nFRONT_SHARE=0.72\nHANDBRAKE_TORQUE=1600\n"
+    const auto brakes = ks::INIReader::fromText("[DATA]\nMAX_TORQUE=2400\nFRONT_SHARE=0.72\nHANDBRAKE_TORQUE=1600\n"
                                            "COCKPIT_ADJUSTABLE=0\nADJUST_STEP=0.5\n");
     {
         BrakeSystem b(brakes, nullptr);
@@ -26,17 +26,17 @@ int main() {
 
     // [EBB]: the multiplier is at least 1.1.
     {
-        const auto ebb = config::Ini::parse("[DATA]\nMAX_TORQUE=1000\n[EBB]\nFRONT_SHARE_MULTIPLIER=1.05\n");
+        const auto ebb = ks::INIReader::fromText("[DATA]\nMAX_TORQUE=1000\n[EBB]\nFRONT_SHARE_MULTIPLIER=1.05\n");
         BrakeSystem b(ebb, nullptr);
         CHECK(b.ebbMode == EBBMode::Internal);
         CHECK(b.ebbFrontMultiplier == 1.1f);
-        const auto ebb2 = config::Ini::parse("[DATA]\nMAX_TORQUE=1000\n[EBB]\nFRONT_SHARE_MULTIPLIER=1.3\n");
+        const auto ebb2 = ks::INIReader::fromText("[DATA]\nMAX_TORQUE=1000\n[EBB]\nFRONT_SHARE_MULTIPLIER=1.3\n");
         CHECK(BrakeSystem(ebb2, nullptr).ebbFrontMultiplier == 1.3f);
     }
 
     // setup.ini [FRONT_BIAS] MIN/MAX in percent.
     {
-        const auto setup = config::Ini::parse("[FRONT_BIAS]\nMIN=55\nMAX=80\n");
+        const auto setup = ks::INIReader::fromText("[FRONT_BIAS]\nMIN=55\nMAX=80\n");
         BrakeSystem b(brakes, &setup);
         CHECK(b.limitDown == 55.0f * 0.01f);
         CHECK(b.limitUp == 80.0f * 0.01f);
@@ -66,7 +66,7 @@ int main() {
     // EBB: the front's share of the load × the multiplier above 10 km/h,
     // frontBias below.
     {
-        const auto ebb = config::Ini::parse("[DATA]\nMAX_TORQUE=1000\nFRONT_SHARE=0.6\n[EBB]\nFRONT_SHARE_MULTIPLIER=1.2\n");
+        const auto ebb = ks::INIReader::fromText("[DATA]\nMAX_TORQUE=1000\nFRONT_SHARE=0.6\n[EBB]\nFRONT_SHARE_MULTIPLIER=1.2\n");
         BrakeSystem b(ebb, nullptr);
         const float loads[4] = {1000, 1000, 1500, 1500};
         b.torques(loads, {1.0f, 0.0f, 20.0f});

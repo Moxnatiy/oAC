@@ -63,10 +63,10 @@ SuspensionAvatar::SuspensionAvatar(render::Node& carNode) : carNode_(carNode) {
     }
 }
 
-void SuspensionAvatar::addModel(render::Node& model, const config::Ini* ini) {
+void SuspensionAvatar::addModel(render::Node& model, const ks::INIReader* ini) {
     // getFloat: a missing key (or file) is 0.
     auto offset = [&](const char* key) {
-        return ini ? ini->getFloat("GRAPHICS_OFFSETS", key).value_or(0.0f) : 0.0f;
+        return ini ? ini->getFloat("GRAPHICS_OFFSETS", key) : 0.0f;
     };
     for (int i = 0; i < 4; ++i) {
         if (render::Node* n = model.findChildByName(kWheelNames[i], true)) {

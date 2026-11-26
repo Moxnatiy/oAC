@@ -7,7 +7,7 @@
 // camera_car_manager until its batch moves it).
 
 #include "camera_car_manager.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "driver_model.h"
 #include "physics/car.h"
@@ -194,7 +194,7 @@ public:
     // and GRAPHICS_PITCH_ROTATION · 0.017453f (0x1400d5c5e), and
     // CarAvatar::update's body matrix: makeBodyMatrix(physicsState.
     // worldMatrix, graphicsOffset, graphicsPitchRotation).
-    void readGraphicsOffset(const config::Ini& carIni);
+    void readGraphicsOffset(const ks::INIReader& carIni);
     core::mat44f bodyMatrix() const;
 
     // The tyre compound channel: CarAvatar's handler on Car::
@@ -266,16 +266,16 @@ public:
     // CarAvatar::initCommonPostPhysics (0x1400d6190), the part read so far:
     // Documents' cfg/video.ini [ASSETTOCORSA] LOCK_STEER, HIDE_ARMS,
     // HIDE_STEER, all three when the section exists.
-    void readVideoIni(const config::Ini* videoIni);
+    void readVideoIni(const ks::INIReader* videoIni);
     // CarAvatar::initPhysics (0x1400d7660), its graphicSteerLockDegrees:
     // physics->steerLock, replaced by Documents' cfg/gameplay.ini
     // [STEER_ANIMATION] MAX_DEGREES when that is non-zero and smaller.
-    void initGraphicSteerLock(const config::Ini* gameplayIni);
+    void initGraphicSteerLock(const ks::INIReader* gameplayIni);
     // CarAvatar::initCommon's mirror position: car.ini [GRAPHICS]
     // MIRROR_POSITION (getFloat3), then DRIVEREYES into driverEyesPosition,
     // then mirrorPosition.y, .z = driverEyesPosition.y, .z — only
     // MIRROR_POSITION's x stays (acs.md "The mirrors").
-    void initMirrorPosition(const config::Ini& carIni);
+    void initMirrorPosition(const ks::INIReader& carIni);
     // getGraphicSteerDeg (0x1400d34b0): (physicsState.steer /
     // physics->steerLock) · graphicSteerLockDegrees.
     float getGraphicSteerDeg() const;

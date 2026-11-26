@@ -26,7 +26,7 @@ bool Sim::load(SimContext& c) {
     const std::string& skin = c.skin;
     const std::filesystem::path& documents = c.documents;
     const std::optional<BenchmarkView>& bench = c.bench;
-    const std::optional<config::Ini>& raceIniData = c.raceIniData;
+    const std::optional<ks::INIReader>& raceIniData = c.raceIniData;
     const std::set<std::int32_t>& dlcKeys = c.dlcKeys;
     const std::vector<Session>& raceSessions = c.raceSessions;
     const VideoSettings& video = c.video;
@@ -55,6 +55,9 @@ bool Sim::load(SimContext& c) {
     double& initDoneMs = c.initDoneMs;
     std::string& error = c.error;
 
+    // Sim::Sim's INIReader::clearCache (0x14019233f), right after the
+    // fields' initialisation: every file read again from here.
+    ks::INIReader::clearCache();
     const double t0 = nowMS();
     app::SessionRequest request;
     request.root = opt.root;
@@ -85,9 +88,9 @@ bool Sim::load(SimContext& c) {
     // SIZE ≠ 0, the MirrorTextureRenderer (its camera takes the scene
     // camera's SkyBox).
     if (!bench && screen.graphics()) {
-        const auto videoIni = config::Ini::load((documents / "cfg" / "video.ini").string());
-        if (videoIni && videoIni->getInt("MIRROR", "SIZE").value_or(0) != 0) {
-            const auto acIni = config::Ini::load((opt.root / "system" / "cfg" / "assetto_corsa.ini").string());
+        const auto videoIni = ks::INIReader::open((documents / "cfg" / "video.ini").string());
+        if (videoIni && videoIni->getInt("MIRROR", "SIZE") != 0) {
+            const auto acIni = ks::INIReader::open((opt.root / "system" / "cfg" / "assetto_corsa.ini").string());
             std::function<void(const render::RenderContext&)> sky;
             if (skyBox) sky = [this](const render::RenderContext& ctx) { skyBox->render(ctx); };
             mirrorTextureRenderer = std::make_unique<MirrorTextureRenderer>(*screen.graphics(), &*videoIni,
@@ -164,7 +167,7 @@ bool Sim::load(SimContext& c) {
     // the model is built, so the log lines come later than the original's.
     if (physicsSession && session->carRootNode) {
         const auto carIni = physicsSession->carDataIni("car.ini");
-        if ((carIni ? carIni->getInt("GRAPHICS", "USE_ANIMATED_SUSPENSIONS").value_or(0) : 0) == 0) {
+        if ((carIni ? carIni->getInt("GRAPHICS", "USE_ANIMATED_SUSPENSIONS") : 0) == 0) {
             std::printf("USING PHYSICS DRIVEN SUSPENSIONS\n");
             suspensionAvatar.emplace(*session->carRootNode);
             const auto susIni = physicsSession->carDataIni("suspensions.ini");
@@ -189,10 +192,10 @@ bool Sim::load(SimContext& c) {
     if (physicsSession) carCameras = app::initCameraCar(physicsSession->carDataIni("cameras.ini"));
     if (physicsSession) {
         // ACCameraManager's ctor: CameraOnBoard (0x1400c84e0) for car 0.
-        const auto onboardIni = config::Ini::load((documents / "cfg" / "camera_onboard.ini").string());
-        const auto managerIni = config::Ini::load((documents / "cfg" / "camera_manager.ini").string());
+        const auto onboardIni = ks::INIReader::open((documents / "cfg" / "camera_onboard.ini").string());
+        const auto managerIni = ks::INIReader::open((documents / "cfg" / "camera_manager.ini").string());
         const auto carIniData = physicsSession->carDataIni("car.ini");
-        const auto viewIni = config::Ini::load((documents / "cfg" / "cars" / car / "view.ini").string());
+        const auto viewIni = ks::INIReader::open((documents / "cfg" / "cars" / car / "view.ini").string());
         // CarAvatar::modelBoundaries (initPhysics: computeAAModelBoundaries
         // over collider.kn5's root).
         app::ModelBoundariesCoordinates bounds;
@@ -201,8 +204,8 @@ bool Sim::load(SimContext& c) {
         onBoardCamera.emplace(onboardIni ? &*onboardIni : nullptr, managerIni ? &*managerIni : nullptr,
                               carIniData ? &*carIniData : nullptr, viewIni ? &*viewIni : nullptr, bounds);
         // ACCameraManager's ctor: CameraDrivableManager (0x1400c4a80).
-        const auto drivableIni = config::Ini::load((opt.root / "system" / "cfg" / "camera_drivable.ini").string());
-        const auto chaseIni = config::Ini::load((opt.root / "system" / "cfg" / "chase_cam.ini").string());
+        const auto drivableIni = ks::INIReader::open((opt.root / "system" / "cfg" / "camera_drivable.ini").string());
+        const auto chaseIni = ks::INIReader::open((opt.root / "system" / "cfg" / "chase_cam.ini").string());
         const auto dashIni = physicsSession->carDataIni("dash_cam.ini");
         drivableCamera.emplace(drivableIni ? &*drivableIni : nullptr, managerIni ? &*managerIni : nullptr,
                                onboardIni ? &*onboardIni : nullptr, carIniData ? &*carIniData : nullptr,
@@ -228,9 +231,9 @@ bool Sim::load(SimContext& c) {
         carAvatar.orgSteerMatrix = session->orgSteerMatrix;
         carAvatar.driverModel_HR = session->driverHR.get();
         carAvatar.driverModel_LR = session->driverLR.get();
-        const auto gameplayIni = config::Ini::load((documents / "cfg" / "gameplay.ini").string());
+        const auto gameplayIni = ks::INIReader::open((documents / "cfg" / "gameplay.ini").string());
         carAvatar.initGraphicSteerLock(gameplayIni ? &*gameplayIni : nullptr);
-        const auto videoIni = config::Ini::load((documents / "cfg" / "video.ini").string());
+        const auto videoIni = ks::INIReader::open((documents / "cfg" / "video.ini").string());
         carAvatar.readVideoIni(videoIni ? &*videoIni : nullptr);
         if (carIniData) carAvatar.initMirrorPosition(*carIniData);
         // CarAvatar::init3D → initMirrorMaterials (0x1400d75f0): with the
@@ -241,12 +244,12 @@ bool Sim::load(SimContext& c) {
                                      mirrorTextureRenderer->texture);
         }
     }
-    if (const auto li = config::Ini::load((opt.root / "system" / "cfg" / "lighting.ini").string())) {
-        hdrMinExposure = li->getFloat("HDR", "MIN_EXPOSURE").value_or(0.0f);
-        hdrMaxExposure = li->getFloat("HDR", "MAX_EXPOSURE").value_or(0.0f);
+    if (const auto li = ks::INIReader::open((opt.root / "system" / "cfg" / "lighting.ini").string())) {
+        hdrMinExposure = li->getFloat("HDR", "MIN_EXPOSURE");
+        hdrMaxExposure = li->getFloat("HDR", "MAX_EXPOSURE");
     }
-    if (const auto fi = config::Ini::load((opt.root / "system" / "cfg" / "fades.ini").string()))
-        cameraFadeTime = fi->getFloat("CHANGE_CAMERA_FADE", "MS").value_or(0.0f) * 0.00100000005f;
+    if (const auto fi = ks::INIReader::open((opt.root / "system" / "cfg" / "fades.ini").string()))
+        cameraFadeTime = fi->getFloat("CHANGE_CAMERA_FADE", "MS") * 0.00100000005f;
     // Sim::Sim: the scene camera (CameraForward: its CubeMapRenderer and
     // a 512 cube), then Sim::initCubemaps (0x14019451d).
     if (session->scene && screen.graphics()) {
@@ -261,8 +264,8 @@ bool Sim::load(SimContext& c) {
                                       physicsSession->trackSurfaces(), *session->trackNode);
     // DrivingAssistManager (0x1400fbd90): Documents' cfg/assists.ini
     // [ASSISTS] IDEAL_LINE ≠ 0 (getInt: a missing key is 0).
-    if (const auto assists = config::Ini::load((documents / "cfg" / "assists.ini").string()))
-        assistIdealLine = assists->getInt("ASSISTS", "IDEAL_LINE").value_or(0) != 0;
+    if (const auto assists = ks::INIReader::open((documents / "cfg" / "assists.ini").string()))
+        assistIdealLine = assists->getInt("ASSISTS", "IDEAL_LINE") != 0;
     // CarAvatar::initCommonPostPhysics: CarAnimations on the car's body
     // node.
     if (physicsSession) {
@@ -284,7 +287,7 @@ bool Sim::load(SimContext& c) {
         // Sim::Sim's PitStop (0x140194818): the pit indicator at car
         // 0's PIT spawn (getSpawnPositionIndex: the map's default 0 →
         // AC_PIT_0) under the track node.
-        const auto gameplayIni = config::Ini::load((documents / "cfg" / "gameplay.ini").string());
+        const auto gameplayIni = ks::INIReader::open((documents / "cfg" / "gameplay.ini").string());
         pitStop.emplace(opt.root, *screen.graphics(), *session->trackNode, physicsSession->pitPosition(),
                         gameplayIni ? &*gameplayIni : nullptr);
         carAvatar.pitStop = &*pitStop; // sim->pitStop
@@ -403,9 +406,9 @@ bool Sim::load(SimContext& c) {
         // ported: another mode is reported and eCar stands in for it.
         calls.loadPreviousSessionUserCamera = [this, docs] {
             int mode = 0, drivableMode = 0; // the ctor's {eCockpit, eChase}
-            if (const auto cm = config::Ini::load((docs / "cfg" / "camera_manager.ini").string())) {
-                mode = cm->getInt("LAST_CAMERA", "MODE").value_or(0);
-                drivableMode = cm->getInt("LAST_CAMERA", "DRIVABLE_MODE").value_or(0);
+            if (const auto cm = ks::INIReader::open((docs / "cfg" / "camera_manager.ini").string())) {
+                mode = cm->getInt("LAST_CAMERA", "MODE");
+                drivableMode = cm->getInt("LAST_CAMERA", "DRIVABLE_MODE");
             }
             // CameraDrivableManager::setCurrentCamera(lastDrivableCameraMode),
             // then the mode with setMode's per-mode work. eCockpit,
@@ -438,7 +441,7 @@ bool Sim::load(SimContext& c) {
     // VirtualMirrorRenderer (no VR, no server's useMousePitstop here) and
     // its evOnPreGUI handler.
     if (mirrorTextureRenderer && session->scene) {
-        const auto gameplayIni = config::Ini::load((documents / "cfg" / "gameplay.ini").string());
+        const auto gameplayIni = ks::INIReader::open((documents / "cfg" / "gameplay.ini").string());
         virtualMirrorRenderer = std::make_unique<VirtualMirrorRenderer>(*session->scene, gameplayIni ? &*gameplayIni : nullptr,
                                                                         false, false);
         screen.setPreGui([this](render::GraphicsManager& g) {

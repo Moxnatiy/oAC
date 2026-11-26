@@ -26,15 +26,14 @@
 // So the comparison shows how long our car follows the recorded one, not a
 // bit-exact match.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "model/kn5.h"
 #include "physics/car.h"
 #include "physics/core.h"
 #include "physics/engine.h"
+#include "physics/session.h"
 #include "physics/track_surfaces.h"
 #include "replay/acr.h"
-#include "vfs/car_data.h"
-#include "vfs/dlc.h"
 
 #include <cmath>
 #include <cstdio>
@@ -54,12 +53,6 @@ namespace fs = std::filesystem;
 using namespace oac;
 
 namespace {
-
-std::optional<config::Ini> carIni(const vfs::CarData& d, const char* name) {
-    const auto b = d.read(name);
-    if (!b) return std::nullopt;
-    return config::Ini::parse(std::string(b->begin(), b->end()), name);
-}
 
 std::optional<model::Kn5File> kn5(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
@@ -264,52 +257,44 @@ int main(int argc, char** argv) {
     physics::PhysicsCore core;
     physics::PhysicsEngine engine(core);
     const fs::path trackDir = root / "content" / "tracks" / rp.track;
-    const auto systemSurfaces = config::Ini::load((root / "system" / "data" / "surfaces.ini").string());
-    const auto surfaces = config::Ini::load((trackDir / "data" / "surfaces.ini").string());
-    const auto models = config::Ini::load((trackDir / "models.ini").string());
-    if (!systemSurfaces || !surfaces || !models) return 1;
-    physics::TrackSurfaces track(core, *systemSurfaces, *surfaces);
-    for (int n = 0; models->hasSection("MODEL_" + std::to_string(n)); ++n) {
-        auto file = kn5(trackDir / models->getString("MODEL_" + std::to_string(n), "FILE"));
+    const ks::INIReader systemSurfaces((root / "system" / "data" / "surfaces.ini").string());
+    const ks::INIReader surfaces((trackDir / "data" / "surfaces.ini").string());
+    const ks::INIReader models((trackDir / "models.ini").string());
+    if (!systemSurfaces.ready || !surfaces.ready || !models.ready) return 1;
+    physics::TrackSurfaces track(core, systemSurfaces, surfaces);
+    for (int n = 0; models.hasSection("MODEL_" + std::to_string(n)); ++n) {
+        auto file = kn5(trackDir / models.getString("MODEL_" + std::to_string(n), "FILE"));
         if (!file) return 1;
         track.addModel(*file);
     }
     std::printf("track: %zu physics meshes (%zu without a surface)\n", track.meshCount(), track.unmatched());
 
-    const auto keys = vfs::installedDlcKeys(vfs::appManifestFor(root));
-    const auto data = vfs::CarData::open(root / "content" / "cars" / rc.model, keys);
-    const auto ci = carIni(data, "car.ini"), si = carIni(data, "suspensions.ini"), ti = carIni(data, "tyres.ini"),
-               di = carIni(data, "drivetrain.ini"), bi = carIni(data, "brakes.ini"), ei = carIni(data, "engine.ini");
-    const auto setupIni = carIni(data, "setup.ini");
-    const auto aeroIni = carIni(data, "aero.ini");
+    // The car's files as the session loads them (physics::loadCarFiles).
     // electronics.ini: the car's TC as the file sets it (PRESENT / ACTIVE) —
     // which assists the recorded session ran is not in the replay (the
-    // frame's status bits carry the lights and the DRS, not TC/ABS).
-    const auto electronicsIni = carIni(data, "electronics.ini");
-    if (!ci || !si || !ti || !di || !bi || !ei) {
-        std::fprintf(stderr, "car data missing\n");
+    // frame's status bits carry the lights and the DRS, not TC/ABS). No
+    // collider manager: colliders.ini left out, as before.
+    std::string carError;
+    const auto carFiles = physics::loadCarFiles(root, rc.model, &carError);
+    if (!carFiles) {
+        std::fprintf(stderr, "%s\n", carError.c_str());
         return 1;
     }
-    const physics::CurveReader curves = [&data](const std::string& name) -> std::optional<config::Curve> {
-        const auto b = data.read(name);
-        if (!b) return std::nullopt;
-        const std::string text(b->begin(), b->end());
-        return data.fromArchive() ? config::Curve::parseDecrypted(text) : config::Curve::parseFile(text);
-    };
+    physics::CarFiles files = carFiles->files(nullptr, rc.model);
+    files.colliders = nullptr;
+    const ks::INIReader& ci = *carFiles->car;
     // Not in the replay: the session's temperatures. Those of the measured
     // rest runs (26 / 32) — not the benchmark session's (not measured).
     engine.ambientTemperature = 26.0f;
     engine.roadTemperature = 32.0f;
     engine.allowTyreBlankets = blankets;
-    physics::Car c(core, engine, track,
-                   {&*ci, &*si, &*ti, &*di, &*bi, setupIni ? &*setupIni : nullptr, &*ei, curves, aeroIni ? &*aeroIni : nullptr,
-                    electronicsIni ? &*electronicsIni : nullptr, nullptr, nullptr, nullptr, rc.model});
+    physics::Car c(core, engine, track, files);
     c.setupManager().carName = rc.model;
     // The recorded fuel: the frame's byte is (char)(255 · fuel / maxFuel)
     // (recordFrame), so fuel ≈ byte / 255 · [FUEL] MAX_FUEL — to 1/255 of
     // the tank (0.47 l for 120 l): an approximation of the recorded mass.
     {
-        const float maxFuel = ci->getFloat("FUEL", "MAX_FUEL").value_or(0.0f);
+        const float maxFuel = ci.getFloat("FUEL", "MAX_FUEL");
         const std::uint8_t fb = rc.frames[static_cast<std::size_t>(std::max(startFrame, 0))].fuel;
         if (maxFuel > 0.0f) c.setRequestedFuel(fb / 255.0f * maxFuel, true);
     }
@@ -348,7 +333,7 @@ int main(int argc, char** argv) {
     // recorded car had its setup from the start.
     if (!setupValues.empty()) c.setupManager().step();
     engine.addCar(&c);
-    const float steerLock = ci->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
+    const float steerLock = ci.getFloat("CONTROLS", "STEER_LOCK");
 
     // The injected start (see the top of the file).
     if (startFrame < 0 || static_cast<std::size_t>(startFrame) + 1 >= rc.frames.size()) return 2;

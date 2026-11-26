@@ -11,30 +11,30 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     // Car::initCarData (0x140272b30): the body and its mass.
     body_ = std::make_unique<RigidBody>(core);
     mass_ = initBodyMass(*files.car, *body_);
-    if (files.car->hasSection("FUEL_EXT")) fuelKG_ = files.car->getFloat("FUEL_EXT", "KG_PER_LITER").value_or(0.0f);
-    fuel_ = files.car->getFloat("FUEL", "FUEL").value_or(0.0f);
+    if (files.car->hasSection("FUEL_EXT")) fuelKG_ = files.car->getFloat("FUEL_EXT", "KG_PER_LITER");
+    fuel_ = files.car->getFloat("FUEL", "FUEL");
     if (fuel_ == 0.0) fuel_ = 30.0;
     // [FUEL] CONSUMPTION, a float widened to double (initCarData; Car +0x3dc0).
-    fuelConsumptionK_ = static_cast<double>(files.car->getFloat("FUEL", "CONSUMPTION").value_or(0.0f));
+    fuelConsumptionK_ = static_cast<double>(files.car->getFloat("FUEL", "CONSUMPTION"));
     requestedFuel_ = static_cast<float>(fuel_);
-    steerLock_ = files.car->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
-    steerRatio_ = files.car->getFloat("CONTROLS", "STEER_RATIO").value_or(0.0f);
+    steerLock_ = files.car->getFloat("CONTROLS", "STEER_LOCK");
+    steerRatio_ = files.car->getFloat("CONTROLS", "STEER_RATIO");
     // Car::initCarData (car_initdata.c): [INFO] SCREEN_NAME into screenName.
     screenName = files.car->getString("INFO", "SCREEN_NAME");
     // Car::initCarData: [CONTROLS] FFMULT · 0.001f (0x3a83126f) into ffMult.
-    ffMult = files.car->getFloat("CONTROLS", "FFMULT").value_or(0.0f) * 0.00100000005f;
+    ffMult = files.car->getFloat("CONTROLS", "FFMULT") * 0.00100000005f;
     // Car::steerLinearRatio (+0x17c): [CONTROLS] LINEAR_STEER_ROD_RATIO, 0
     // (or missing) → 0.003f (initCarData, 0x14027…; physics_all.c 17036..17047).
     // Car::Car copies it into SteeringSystem::linearRatio right after
     // SteeringSystem::init (Car::Car, the write after 0x1402b80d0's call) —
     // measured: the original's 0.00215 for lotus_elise_sc (tools/ac_car_dump).
     {
-        const float r = files.car->getFloat("CONTROLS", "LINEAR_STEER_ROD_RATIO").value_or(0.0f);
+        const float r = files.car->getFloat("CONTROLS", "LINEAR_STEER_ROD_RATIO");
         steering_.linearRatio = r == 0.0f ? 0.003f : r;
     }
     // The fuel tank: a 1 kg box of 0.5 m at [FUELTANK] POSITION (given as a
     // world position while the car is still at the origin), on a fixed joint.
-    const auto tank = files.car->getVector3("FUELTANK", "POSITION").value_or(core::vec3f{});
+    const auto tank = files.car->getFloat3("FUELTANK", "POSITION");
     fuelTankBody_ = std::make_unique<RigidBody>(core);
     fuelTankBody_->setMassBox(1.0f, 0.5f, 0.5f, 0.5f);
     fuelTankBody_->setPosition(tank);
@@ -97,8 +97,8 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     // controllers are not ported.
     antirollBars_[0].init(*body_, *suspensions_[0], *suspensions_[1]);
     antirollBars_[1].init(*body_, *suspensions_[2], *suspensions_[3]);
-    antirollBars_[0].k = files.suspensions->getFloat("ARB", "FRONT").value_or(0.0f);
-    antirollBars_[1].k = files.suspensions->getFloat("ARB", "REAR").value_or(0.0f);
+    antirollBars_[0].k = files.suspensions->getFloat("ARB", "FRONT");
+    antirollBars_[1].k = files.suspensions->getFloat("ARB", "REAR");
     // ABS::init (not ported), TractionControl::init (electronics.ini),
     // LapInvalidator init (not ported), then updateBodyMass: with
     // lastBodyMassUpdateTime at −1e8 it runs now — the body takes its sprung
@@ -115,8 +115,8 @@ Car::Car(PhysicsCore& core, PhysicsEngine& engine, const TrackSurfaces& track, c
     if (files.colliders) {
         for (int n = 0; files.colliders->hasSection("COLLIDER_" + std::to_string(n)); ++n) {
             const std::string s = "COLLIDER_" + std::to_string(n);
-            const core::vec3f size = files.colliders->getVector3(s, "SIZE").value_or(core::vec3f{});
-            const core::vec3f centre = files.colliders->getVector3(s, "CENTRE").value_or(core::vec3f{});
+            const core::vec3f size = files.colliders->getFloat3(s, "SIZE");
+            const core::vec3f centre = files.colliders->getFloat3(s, "CENTRE");
             body_->addBoxCollider(centre, size, 4, 1, physicsGUID_ + 1);
         }
     }
@@ -190,7 +190,7 @@ float Car::getTotalMass(bool withFuel) const {
     return m;
 }
 
-void Car::applySetupScreen(const config::Ini& setupIni, const config::Ini& tyresIni) {
+void Car::applySetupScreen(const ks::INIReader& setupIni, const ks::INIReader& tyresIni) {
     Tyre* t[4] = {tyres_[0].get(), tyres_[1].get(), tyres_[2].get(), tyres_[3].get()};
     applySetupScreenAtSessionStart(*setupManager_, setupIni, tyresIni, t);
 }

@@ -8,7 +8,7 @@
 namespace oac::app {
 
 std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::path& root, const std::string& track,
-                                                       const std::string& car, const config::Ini& race,
+                                                       const std::string& car, const ks::INIReader& race,
                                                        const std::filesystem::path& documentsCfg, core::CrtRandom& mainRandom,
                                                        const std::function<void()>& beforeCar,
                                                        physics::KeyboardCarControl::KeyDown keyDown) {
@@ -25,6 +25,7 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     physics::initTrackAI(s->engine_, root / physics::trackDataFolder(track, config));
     physics::initTimeLines(s->engine_.trackTiming, s->engine_.trackAI.bestLapSpline, s->track_->modelPointers());
     s->files_ = physics::loadCarFiles(root, car, &error);
+    s->carDir_ = root / "content" / "cars" / car;
     if (!s->files_) {
         std::printf("ERROR: %s\n", error.c_str());
         return nullptr;
@@ -41,7 +42,7 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     // (JoypadCarControl), KEYBOARD (KeyboardCarControl), AI (AIDriver) —
     // into Car::setControllerProvider, directly (not queued). Only the
     // keyboard is ported.
-    const auto controls = config::Ini::load((documentsCfg / "controls.ini").string());
+    const auto controls = ks::INIReader::open((documentsCfg / "controls.ini").string());
     if (keyDown) {
         const std::string method = controls ? controls->getString("HEADER", "INPUT_METHOD") : std::string();
         if (method == "KEYBOARD") {
@@ -57,7 +58,7 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     s->car_->setupManager().carName = car;
     // DrivingAssistManager's ctor on car 0: Documents' cfg/assists.ini and
     // cfg/controls.ini.
-    const auto assists = config::Ini::load((documentsCfg / "assists.ini").string());
+    const auto assists = ks::INIReader::open((documentsCfg / "assists.ini").string());
     physics::DrivingAssists::read(assists ? &*assists : nullptr, controls ? &*controls : nullptr).apply(*s->car_, s->engine_);
     physics::loadColliderMesh(*s->car_, root, car, *s->files_->car);
     // Without a provider the caller drives car().controls: brake 1, the
@@ -74,9 +75,9 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
         return nullptr;
     }
     physics::SessionInfo session;
-    session.type = race.getInt("SESSION_0", "TYPE").value_or(0);
-    session.laps = race.getInt("SESSION_0", "LAPS").value_or(0);
-    session.timeSecs = static_cast<double>(race.getFloat("SESSION_0", "DURATION_MINUTES").value_or(0.0f) * 60.0f);
+    session.type = race.getInt("SESSION_0", "TYPE");
+    session.laps = race.getInt("SESSION_0", "LAPS");
+    session.timeSecs = static_cast<double>(race.getFloat("SESSION_0", "DURATION_MINUTES") * 60.0f);
     // PhysicsAvatar's lambda 910a5785 copies startTimeMS = session.
     // startTime: an offline race's is DBL_MAX until RaceManager::startRace
     // (setCurrentSession, 0x140140df0), so the lap clock stands until the
@@ -95,7 +96,7 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
     s->engine_.onNewSession(session);
     physics::goToSpawnPosition(*s->car_, spawnSet, second[0]);
     if (s->files_->setup) s->car_->applySetupScreen(*s->files_->setup, *s->files_->tyres);
-    s->driverEyes_ = s->files_->car->getVector3("GRAPHICS", "DRIVEREYES").value_or(core::vec3f{});
+    s->driverEyes_ = s->files_->car->getFloat3("GRAPHICS", "DRIVEREYES");
     s->pitPosition_ = pits[0];
     // CarAvatar's handlers on the Car's evOnLapCompleted / evOnSectorSplit:
     // into the queues (BufferedChannel).
@@ -113,10 +114,8 @@ std::unique_ptr<PhysicsSession> PhysicsSession::create(const std::filesystem::pa
 
 std::vector<core::mat44f> PhysicsSession::spawnSet(const std::string& set) const { return track_->spawnSet(set); }
 
-std::optional<config::Ini> PhysicsSession::carDataIni(const std::string& name) const {
-    const auto b = files_->data.read(name);
-    if (!b) return std::nullopt;
-    return config::Ini::parse(std::string(b->begin(), b->end()), name);
+std::optional<ks::INIReader> PhysicsSession::carDataIni(const std::string& name) const {
+    return physics::carDataIni(carDir_, name);
 }
 
 } // namespace oac::app

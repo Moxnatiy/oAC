@@ -9,7 +9,7 @@
 // the class keeps their data), the temperature run file.
 
 #include "config/curve.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 
 #include <optional>
 
@@ -39,7 +39,7 @@ class BrakeSystem {
 public:
     // BrakeSystem::init (0x14028d690) → loadINI (0x14028d870). setupIni may be
     // absent ([FRONT_BIAS] MIN/MAX are the bias limits when present).
-    BrakeSystem(const config::Ini& brakesIni, const config::Ini* setupIni);
+    BrakeSystem(const ks::INIReader& brakesIni, const ks::INIReader* setupIni);
 
     // BrakeSystem::step (0x14028e640): the torques into tyres[0..3], then
     // electronicOverride = 0.

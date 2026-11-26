@@ -5,7 +5,7 @@
 // wheel's high/low variants and CarAvatar::isDriverHR by the camera's
 // distance (docs/functions/acs.md, "CarLodManager").
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "render/scene.h"
 
@@ -35,7 +35,7 @@ public:
     // DISTANCE_SWITCH when the key exists (else 15.0), [LOD_0], [LOD_1], …
     // while the section exists. Then the caller loads each (loadLod) — the
     // original does it at the ctor's end.
-    explicit CarLodManager(const config::Ini* lodsIni);
+    explicit CarLodManager(const ks::INIReader* lodsIni);
 
     // loadLod (0x1400e4370) after KN5IO::load of `content/cars/<car>/<FILE>`
     // (the skin's folder added): `model` into def.nodes and under

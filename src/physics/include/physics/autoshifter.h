@@ -6,7 +6,7 @@
 // controls in stepComponents, before GearChanger.
 
 #include "config/curve.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 
 namespace oac::physics {
 
@@ -35,7 +35,7 @@ public:
     // 0.5, changeUpRpm 0, inactive, gasCutoff 0; loadINI (0x1402ba050):
     // drivetrain.ini [AUTO_SHIFTER] when it exists, else ai.ini [GEARS] — UP,
     // DOWN, SLIP_THRESHOLD, GAS_CUTOFF_TIME.
-    void init(const config::Ini* drivetrainIni, const config::Ini* aiIni);
+    void init(const ks::INIReader* drivetrainIni, const ks::INIReader* aiIni);
     void step(float dt, const AutoShifterInputs& in, AutoShifterControls c); // 0x1402ba7f0
 
     bool isActive = false;        // +0x0: the AUTO_SHIFTER assist (DrivingAssistManager); the AI turns it off

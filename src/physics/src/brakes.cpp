@@ -6,7 +6,7 @@
 
 namespace oac::physics {
 
-BrakeSystem::BrakeSystem(const config::Ini& ini, const config::Ini* setupIni) {
+BrakeSystem::BrakeSystem(const ks::INIReader& ini, const ks::INIReader* setupIni) {
     // init (0x14028d690): set before loadINI.
     brakePower = 2000.0f;
     frontBias = 0.7f;
@@ -14,15 +14,15 @@ BrakeSystem::BrakeSystem(const config::Ini& ini, const config::Ini* setupIni) {
     electronicOverride = 0.0f;
 
     // loadINI (0x14028d870).
-    brakePower = ini.getFloat("DATA", "MAX_TORQUE").value_or(0.0f);
-    frontBias = ini.getFloat("DATA", "FRONT_SHARE").value_or(0.0f);
-    handBrakeTorque = ini.getFloat("DATA", "HANDBRAKE_TORQUE").value_or(0.0f);
-    hasCockpitBias = ini.getInt("DATA", "COCKPIT_ADJUSTABLE").value_or(0) != 0;
-    biasStep = ini.getFloat("DATA", "ADJUST_STEP").value_or(0.0f) * 0.01f; // 0x3c23d70a
+    brakePower = ini.getFloat("DATA", "MAX_TORQUE");
+    frontBias = ini.getFloat("DATA", "FRONT_SHARE");
+    handBrakeTorque = ini.getFloat("DATA", "HANDBRAKE_TORQUE");
+    hasCockpitBias = ini.getInt("DATA", "COCKPIT_ADJUSTABLE") != 0;
+    biasStep = ini.getFloat("DATA", "ADJUST_STEP") * 0.01f; // 0x3c23d70a
     if (ini.hasSection("EBB")) {
         ebbMode = EBBMode::Internal;
         // At least 1.1f (0x3f8ccccd): a smaller value keeps the default.
-        const float m = ini.getFloat("EBB", "FRONT_SHARE_MULTIPLIER").value_or(0.0f);
+        const float m = ini.getFloat("EBB", "FRONT_SHARE_MULTIPLIER");
         ebbFrontMultiplier = 1.1f <= m ? m : 1.1f;
     }
     // steer_brake_controller.ini and ctrl_ebb.ini (DynamicController): not
@@ -35,9 +35,9 @@ BrakeSystem::BrakeSystem(const config::Ini& ini, const config::Ini* setupIni) {
     for (int s = 0; s < 2; ++s) {
         if (ini.hasSection(sections[s])) {
             for (int d = s * 2; d < s * 2 + 2; ++d) {
-                discs[d].torqueK = ini.getFloat(sections[s], "TORQUE_K").value_or(0.0f);
-                discs[d].coolTransfer = ini.getFloat(sections[s], "COOL_TRANSFER").value_or(0.0f);
-                discs[d].coolSpeedFactor = ini.getFloat(sections[s], "COOL_SPEED_FACTOR").value_or(0.0f);
+                discs[d].torqueK = ini.getFloat(sections[s], "TORQUE_K");
+                discs[d].coolTransfer = ini.getFloat(sections[s], "COOL_TRANSFER");
+                discs[d].coolSpeedFactor = ini.getFloat(sections[s], "COOL_SPEED_FACTOR");
             }
             hasBrakeTempsData = true;
         } else {
@@ -47,8 +47,8 @@ BrakeSystem::BrakeSystem(const config::Ini& ini, const config::Ini* setupIni) {
     if (hasBrakeTempsData) std::printf("WARNING: brake temperatures are not ported; the discs stay cold\n");
 
     if (setupIni && setupIni->hasSection("FRONT_BIAS")) {
-        limitDown = setupIni->getFloat("FRONT_BIAS", "MIN").value_or(0.0f) * 0.01f;
-        limitUp = setupIni->getFloat("FRONT_BIAS", "MAX").value_or(0.0f) * 0.01f;
+        limitDown = setupIni->getFloat("FRONT_BIAS", "MIN") * 0.01f;
+        limitUp = setupIni->getFloat("FRONT_BIAS", "MAX") * 0.01f;
         std::printf("Brake bias limits set to (%f , %f)\n", static_cast<double>(limitDown), static_cast<double>(limitUp));
     }
 }

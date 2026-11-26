@@ -4,7 +4,7 @@
 // the hubs' local positions, and a bar with k = 0 does nothing.
 
 #include "check.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "physics/antiroll_bar.h"
 #include "physics/core.h"
 #include "physics/rigid_body.h"
@@ -24,7 +24,7 @@ int main() {
     PhysicsCore core;
     RigidBody body(core);
     body.setMassBox(1000.0f, 1.0f, 1.0f, 1.0f);
-    const auto ini = oac::config::Ini::parse("[HEADER]\nVERSION=3\n[BASIC]\nWHEELBASE=2\nCG_LOCATION=0.5\n"
+    const auto ini = oac::ks::INIReader::fromText("[HEADER]\nVERSION=3\n[BASIC]\nWHEELBASE=2\nCG_LOCATION=0.5\n"
                                              "[FRONT]\nTYPE=DWB\nBASEY=0\nTRACK=1.5\nHUB_MASS=20\nSPRING_RATE=50000\n"
                                              "[REAR]\nTYPE=DWB\nBASEY=0\nTRACK=1.5\nHUB_MASS=20\nSPRING_RATE=50000\n");
     Suspension left(core, body, ini, 0);

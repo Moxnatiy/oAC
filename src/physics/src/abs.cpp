@@ -4,7 +4,7 @@
 
 namespace oac::physics {
 
-void ABS::init(const config::Ini* ini, const CurveReader& curves) {
+void ABS::init(const ks::INIReader* ini, const CurveReader& curves) {
     // ABS::init (0x14028ec50): currentMode 0, slipRatioLimit 0.2 (0x3e4ccccd),
     // present, active, timeAccumulator 0, frequency 0.05 (0x3d4ccccd).
     currentMode = 0;
@@ -17,9 +17,9 @@ void ABS::init(const config::Ini* ini, const CurveReader& curves) {
     // [ABS_V2] when it exists (version 2), else [ABS] (version 1).
     const bool v2 = ini->hasSection("ABS_V2");
     const char* s = v2 ? "ABS_V2" : "ABS";
-    slipRatioLimit = ini->getFloat(s, "SLIP_RATIO_LIMIT").value_or(0.0f);
-    isPresent = ini->getInt(s, "PRESENT").value_or(0) != 0;
-    isActive = ini->getInt(s, "ACTIVE").value_or(0) != 0;
+    slipRatioLimit = ini->getFloat(s, "SLIP_RATIO_LIMIT");
+    isPresent = ini->getInt(s, "PRESENT") != 0;
+    isActive = ini->getInt(s, "ACTIVE") != 0;
     // CURVE: tested in the chosen section, but the file name is read from
     // [ABS] CURVE in both versions (the code's own quirk). currentMode = the
     // first point index whose value equals SLIP_RATIO_LIMIT.
@@ -34,10 +34,10 @@ void ABS::init(const config::Ini* ini, const CurveReader& curves) {
             }
         }
     }
-    const float hz = ini->getFloat(s, "RATE_HZ").value_or(0.0f);
+    const float hz = ini->getFloat(s, "RATE_HZ");
     if (hz != 0.0f) frequency = 1.0f / hz; // 1.0f (0x3f800000) / RATE_HZ
     if (v2) {
-        channels = ini->getInt(s, "CHANNELS").value_or(0);
+        channels = ini->getInt(s, "CHANNELS");
         if (channels < 1 || channels > 4 || channels == 3) {
             std::printf("Kunos Simulazioni: CRITICAL ERROR\nERROR: [ABS_V2] CHANNELS value %d is not valid, only 1, 2 "
                         "and 4 supported\n",

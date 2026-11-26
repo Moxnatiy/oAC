@@ -5,7 +5,7 @@
 // driver's eyes in the body frame, moved by the g-forces and the speed's
 // shake, turned by the glance keys and car.ini's pitch.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "model_boundaries.h"
 #include "core/math.h"
 #include "core/random.h"
@@ -61,8 +61,8 @@ public:
     // The ctor (0x1400c84e0) for car 0: Documents' cfg/camera_onboard.ini
     // and cfg/camera_manager.ini, the car's data/car.ini, Documents'
     // cfg/cars/<car>/view.ini (null: not opened).
-    CameraOnBoard(const config::Ini* cameraOnboardIni, const config::Ini* cameraManagerIni, const config::Ini* carIni,
-                  const config::Ini* viewIni, const ModelBoundariesCoordinates& bounds);
+    CameraOnBoard(const ks::INIReader* cameraOnboardIni, const ks::INIReader* cameraManagerIni, const ks::INIReader* carIni,
+                  const ks::INIReader* viewIni, const ModelBoundariesCoordinates& bounds);
     // update (0x1400c9ea0) into `camera` (its matrix, fov, far, near).
     void update(float dt, const OnBoardCar& car, render::Camera& camera, core::CrtRandom& rng);
 

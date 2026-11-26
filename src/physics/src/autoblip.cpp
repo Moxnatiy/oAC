@@ -2,18 +2,18 @@
 
 namespace oac::physics {
 
-void AutoBlip::init(const config::Ini* ini) {
+void AutoBlip::init(const ks::INIReader* ini) {
     blipStartTime = 0.0;
     isActive = true;
     if (!ini) return;
-    const float level = ini->getFloat("AUTOBLIP", "LEVEL").value_or(0.0f);
+    const float level = ini->getFloat("AUTOBLIP", "LEVEL");
     blipProfile = config::Curve{};
     blipProfile.addValue(0.0f, 0.0f);
-    blipProfile.addValue(ini->getFloat("AUTOBLIP", "POINT_0").value_or(0.0f), level);
-    blipProfile.addValue(ini->getFloat("AUTOBLIP", "POINT_1").value_or(0.0f), level);
-    blipProfile.addValue(ini->getFloat("AUTOBLIP", "POINT_2").value_or(0.0f), 0.0f);
+    blipProfile.addValue(ini->getFloat("AUTOBLIP", "POINT_0"), level);
+    blipProfile.addValue(ini->getFloat("AUTOBLIP", "POINT_1"), level);
+    blipProfile.addValue(ini->getFloat("AUTOBLIP", "POINT_2"), 0.0f);
     blipPerformTime = static_cast<double>(blipProfile.getMaxReference());
-    isElectronic = ini->getFloat("AUTOBLIP", "ELECTRONIC").value_or(0.0f) != 0.0f;
+    isElectronic = ini->getFloat("AUTOBLIP", "ELECTRONIC") != 0.0f;
 }
 
 void AutoBlip::onGearRequest(bool up, float clutch, double physicsTime) {

@@ -78,7 +78,7 @@ struct SimContext {
     const std::string& skin;
     const std::filesystem::path& documents;
     const std::optional<BenchmarkView>& bench;
-    const std::optional<config::Ini>& raceIniData;
+    const std::optional<ks::INIReader>& raceIniData;
     const std::set<std::int32_t>& dlcKeys;
     const std::vector<Session>& raceSessions;
     const VideoSettings& video;

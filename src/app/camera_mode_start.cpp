@@ -1,6 +1,6 @@
 #include "camera_mode_start.h"
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 
 #include <cmath>
 
@@ -25,8 +25,8 @@ bool isInPit(const core::mat44f& w, const core::mat44f& p) {
 
 CameraModeStart::CameraModeStart(const std::filesystem::path& root, const std::string& track, const std::string& layout) {
     const std::string dir = layout.empty() ? "content/tracks/" + track : "content/tracks/" + track + "/" + layout;
-    if (const auto ini = config::Ini::load((root / dir / "data" / "crew.ini").string())) {
-        crewSide_ = -ini->getFloat("HEADER", "SIDE").value_or(0.0f);
+    if (const auto ini = ks::INIReader::open((root / dir / "data" / "crew.ini").string())) {
+        crewSide_ = -ini->getFloat("HEADER", "SIDE");
     }
 }
 

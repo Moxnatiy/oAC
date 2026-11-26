@@ -5,7 +5,7 @@
 // connects a float of the car to a value in setup units; SetupManager::step
 // writes the value back into the car every physics step when it differs.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 
 #include <functional>
 #include <string>
@@ -58,7 +58,7 @@ public:
     // (read through data.acd) with [RULES] → checkRules = true and
     // MIN_HEIGHT read; only when it is > 0 is it (read again) stored in
     // minimumHeight_m.
-    void initRules(const config::Ini& carIni);
+    void initRules(const ks::INIReader& carIni);
     // SetupManager::checkRules (acs.pdb): false from the ctor; the check
     // that uses it (SetupManager::step, waitTime, setupState) is not ported.
     bool checkRules = false;

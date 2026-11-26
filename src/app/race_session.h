@@ -6,7 +6,7 @@
 // And timeToWString (0x1400b34c0), the minutes-and-seconds text the race
 // control screen prints.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 
 #include <string>
 #include <vector>
@@ -35,7 +35,7 @@ struct Session {
 
 // The [SESSION_0], [SESSION_1] … sections until the first missing one,
 // with initOffline's keys and branches.
-std::vector<Session> readSessions(const config::Ini& raceIni);
+std::vector<Session> readSessions(const ks::INIReader& raceIni);
 
 // timeToWString(ms, ticks, hours): ms ≤ 0 → 0'00" (ticks) or 0:00; under
 // an hour %i'%02i" or %i:%02i (minutes, seconds); else, with `hours`,

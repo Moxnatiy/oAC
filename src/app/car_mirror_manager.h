@@ -6,7 +6,7 @@
 // cockpit, a reflective one from outside. docs/functions/acs.md "The
 // mirrors".
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "render/resource_store.h"
 #include "render/scene.h"
 
@@ -34,7 +34,7 @@ public:
     // CarMirrorManager(car, texture) (0x1400e5f20). `mirrorsIni`: the car's
     // data/mirrors.ini through CarAvatar::openINI (data.acd first); null
     // when not ready. `bodyTransform`: car->bodyTransform.
-    CarMirrorManager(const config::Ini* mirrorsIni, render::Node& bodyTransform, render::GraphicsManager& graphics,
+    CarMirrorManager(const ks::INIReader* mirrorsIni, render::Node& bodyTransform, render::GraphicsManager& graphics,
                      const render::Texture& texture);
     // update(dt) (0x1400e6fc0): each mesh's material = inMaterial when
     // ACCameraManager::isCameraOnBoard(car), else outMaterial.

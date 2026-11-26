@@ -52,7 +52,7 @@ void rayNear(void* data, dGeomID g1, dGeomID g2) {
 
 } // namespace
 
-TrackSurfaces::TrackSurfaces(PhysicsCore& core, const config::Ini& systemSurfacesIni, const config::Ini& trackSurfacesIni)
+TrackSurfaces::TrackSurfaces(PhysicsCore& core, const ks::INIReader& systemSurfacesIni, const ks::INIReader& trackSurfacesIni)
     : core_(core) {
     // The built-in WALL (SurfacesManager::SurfacesManager, 0x1401ae9b0): its
     // SurfaceDef is built on the stack before the files are read — no wav,
@@ -72,23 +72,23 @@ TrackSurfaces::TrackSurfaces(PhysicsCore& core, const config::Ini& systemSurface
     dGeomRaySetBackfaceCull(ray_, 1);
 }
 
-void TrackSurfaces::loadSurfaceDefinitions(const config::Ini& ini) {
+void TrackSurfaces::loadSurfaceDefinitions(const ks::INIReader& ini) {
     // [SURFACE_n] from 0 while present; each replaces the whole entry of its
     // KEY (`surfaces[key] = def`).
     for (int n = 0; ini.hasSection("SURFACE_" + std::to_string(n)); ++n) {
         const std::string s = "SURFACE_" + std::to_string(n);
         SurfaceDef d;
         d.key = ini.getString(s, "KEY");
-        d.dirtAdditiveK = ini.getFloat(s, "DIRT_ADDITIVE").value_or(0.0f);
-        d.gripMod = ini.getFloat(s, "FRICTION").value_or(0.0f);
-        d.blackFlagTime = ini.getFloat(s, "BLACK_FLAG_TIME").value_or(0.0f);
-        d.isValidTrack = ini.getInt(s, "IS_VALID_TRACK").value_or(0) != 0;
-        d.sinHeight = ini.getFloat(s, "SIN_HEIGHT").value_or(0.0f);
-        d.sinLength = ini.getFloat(s, "SIN_LENGTH").value_or(0.0f);
-        d.isPitlane = ini.getInt(s, "IS_PITLANE").value_or(0) != 0;
-        d.damping = ini.getFloat(s, "DAMPING").value_or(0.0f);
-        d.vibrationGain = ini.getFloat(s, "VIBRATION_GAIN").value_or(0.0f);
-        d.vibrationLength = ini.getFloat(s, "VIBRATION_LENGTH").value_or(0.0f);
+        d.dirtAdditiveK = ini.getFloat(s, "DIRT_ADDITIVE");
+        d.gripMod = ini.getFloat(s, "FRICTION");
+        d.blackFlagTime = ini.getFloat(s, "BLACK_FLAG_TIME");
+        d.isValidTrack = ini.getInt(s, "IS_VALID_TRACK") != 0;
+        d.sinHeight = ini.getFloat(s, "SIN_HEIGHT");
+        d.sinLength = ini.getFloat(s, "SIN_LENGTH");
+        d.isPitlane = ini.getInt(s, "IS_PITLANE") != 0;
+        d.damping = ini.getFloat(s, "DAMPING");
+        d.vibrationGain = ini.getFloat(s, "VIBRATION_GAIN");
+        d.vibrationLength = ini.getFloat(s, "VIBRATION_LENGTH");
         surfaces_[d.key] = d;
     }
 }

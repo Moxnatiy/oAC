@@ -16,7 +16,7 @@
 | 0x140234790 | 97 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::_Destroy_if_not_nil` |  |  |  |
 | 0x140234800 | 98 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::_Destroy_if_not_nil` |  |  |  |
 | 0x140234870 | 155 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::_Erase` |  |  |  |
-| 0x140234910 | 75 | `INIReader::clearCache` | x | x | src/kscommon/include/kscommon/ini_reader.h |
+| 0x140234910 | 75 | `INIReader::clearCache` | x | x | src/app/sim.cpp, src/kscommon/include/kscommon/ini_reader.h |
 | 0x140234960 | 250 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::erase` |  |  |  |
 | 0x140234a60 | 1036 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::?$_Tree::erase` |  |  |  |
 | 0x140234e70 | 300 | `INIReader::errorReport` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
@@ -24,28 +24,28 @@
 | 0x140235040 | 1752 | `INIReader::getCurve` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
 | 0x140235720 | 1 | `INIReader::getFileName` |  |  |  |
 | 0x140235720 | 58 | `PyModule::getName` | x | x | src/kscommon/include/kscommon/ini_reader.h |
-| 0x140235760 | 53 | `INIReader::getFloat2` | x | x | src/config/include/config/ini.h, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
-| 0x1402357a0 | 192 | `INIReader::getFloat3` | x | x | src/app/car_brake_lights.cpp, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp, src/physics/src/car_body.cpp, src/physics/src/suspension.cpp, src/render/src/weather_generator.cpp |
-| 0x140235860 | 96 | `INIReader::getFloat4` | x | x | src/config/include/config/ini.h, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
-| 0x1402358c0 | 431 | `INIReader::getFloat` | x | x | src/app/mirror_texture_renderer.cpp, src/config/include/config/ini.h, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp, src/physics/src/car.cpp |
-| 0x140235a70 | 507 | `INIReader::getHex` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp, src/physics/include/physics/keyboard_car_control.h |
-| 0x140235c70 | 411 | `INIReader::getInt` | x | x | src/app/car_hints.cpp, src/app/debug_log.cpp, src/app/main.cpp, src/app/physics_drive_thread.cpp, src/app/race_session.cpp, src/app/video_settings.cpp, src/config/include/config/ini.h, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp, src/physics/include/physics/driving_assists.h |
+| 0x140235760 | 53 | `INIReader::getFloat2` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
+| 0x1402357a0 | 192 | `INIReader::getFloat3` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
+| 0x140235860 | 96 | `INIReader::getFloat4` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
+| 0x1402358c0 | 431 | `INIReader::getFloat` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp, src/physics/src/car.cpp |
+| 0x140235a70 | 507 | `INIReader::getHex` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
+| 0x140235c70 | 411 | `INIReader::getInt` | x | x | src/app/debug_log.cpp, src/app/race_session.cpp, src/app/video_settings.cpp, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp, src/physics/include/physics/driving_assists.h |
 | 0x140235e10 | 419 | `INIReader::getKeyes` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
 | 0x140235fc0 | 300 | `INIReader::getSections` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
-| 0x1402360f0 | 527 | `INIReader::getString` | x | x | src/app/documents.cpp, src/config/include/config/ini.h, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
-| 0x140236300 | 570 | `INIReader::getVector2` | x | x | src/config/include/config/ini.h, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
-| 0x140236540 | 1423 | `INIReader::getVector3` | x | x | src/config/include/config/ini.h, src/config/src/ini.cpp, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
-| 0x140236ad0 | 1065 | `INIReader::getVector4` | x | x | src/config/include/config/ini.h, src/config/src/ini.cpp, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
+| 0x1402360f0 | 527 | `INIReader::getString` | x | x | src/app/documents.cpp, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
+| 0x140236300 | 570 | `INIReader::getVector2` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
+| 0x140236540 | 1423 | `INIReader::getVector3` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
+| 0x140236ad0 | 1065 | `INIReader::getVector4` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
 | 0x140236f00 | 313 | `INIReader::hasKey` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
 | 0x140237040 | 105 | `INISection::hasKey` | x | x | src/kscommon/include/kscommon/ini_reader.h |
 | 0x1402370b0 | 110 | `INIReader::hasSection` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/physics/src/setup.cpp |
-| 0x140237120 | 18 | `std::hex` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp, src/physics/src/keyboard_car_control.cpp |
+| 0x140237120 | 18 | `std::hex` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
 | 0x140237140 | 1058 | `INIReader::load` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
-| 0x140237570 | 271 | `INIReader::loadEncrypt` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
-| 0x140237680 | 3021 | `INIReader::parse` | x | x | src/config/include/config/ini.h, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
+| 0x140237570 | 271 | `INIReader::loadEncrypt` | x | x | src/app/race_ini_check.cpp, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
+| 0x140237680 | 3021 | `INIReader::parse` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
 | 0x140238250 | 28 | `INIReader::printCode` | x | x | src/app/video_settings.cpp, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp |
 | 0x140238270 | 20 | `INIReader::setVerboseMode` | x | x | src/kscommon/include/kscommon/ini_reader.h |
-| 0x140238290 | 191 | `trim2` | x | x | src/config/src/ini.cpp, src/kscommon/src/ini_reader.cpp |
+| 0x140238290 | 191 | `trim2` | x | x | src/kscommon/src/ini_reader.cpp |
 
 ## Path.obj — 16 functions, 7703 bytes
 
@@ -54,15 +54,15 @@
 | 0x1402304b0 | 67 | `Path::createFolder` | x | x | src/app/debug_log.cpp, src/kscommon/include/kscommon/path.h |
 | 0x140230500 | 17 | `Path::deleteFile` | x | x | src/kscommon/include/kscommon/path.h |
 | 0x140230520 | 181 | `Path::doesFilenameContainsIllegalChar` | x | x | src/kscommon/include/kscommon/path.h |
-| 0x1402305e0 | 633 | `Path::fileExists` | x | x | src/app/car_animations.cpp, src/app/sim_cubemaps.h, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/include/kscommon/path.h, src/kscommon/include/kscommon/simple_file_encrypter.h, src/kscommon/include/kscommon/tag_document_reader.h, src/kscommon/src/ini_reader.cpp, src/kscommon/src/simple_file_encrypter.cpp, src/kscommon/src/tag_document_reader.cpp, src/physics/src/aero.cpp, src/render/include/render/resource_store.h, src/render/src/scene_kn5.cpp |
-| 0x140230860 | 43 | `Path::folderExists` | x | x | src/app/skin_choice.h, src/kscommon/include/kscommon/path.h |
+| 0x1402305e0 | 633 | `Path::fileExists` | x | x | src/app/driver_model.cpp, src/app/sim_cubemaps.h, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/include/kscommon/path.h, src/kscommon/include/kscommon/simple_file_encrypter.h, src/kscommon/include/kscommon/tag_document_reader.h, src/kscommon/src/ini_reader.cpp, src/kscommon/src/simple_file_encrypter.cpp, src/kscommon/src/tag_document_reader.cpp, src/physics/src/aero.cpp, src/render/include/render/resource_store.h, src/render/src/scene_kn5.cpp |
+| 0x140230860 | 43 | `Path::folderExists` | x | x | src/app/driver_model.cpp, src/app/skin_choice.h, src/kscommon/include/kscommon/path.h |
 | 0x140230890 | 126 | `Path::getDocumentPath` | x | x | src/core/include/core/paths.h, src/kscommon/include/kscommon/path.h |
-| 0x140230910 | 155 | `Path::getFileName` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/include/kscommon/path.h, src/kscommon/src/folder_encrypter.cpp, src/kscommon/src/ini_reader.cpp, src/kscommon/src/path.cpp, src/render/include/render/resource_store.h, src/render/src/scene_kn5.cpp |
+| 0x140230910 | 155 | `Path::getFileName` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/include/kscommon/path.h, src/kscommon/src/folder_encrypter.cpp, src/kscommon/src/ini_reader.cpp, src/kscommon/src/path.cpp, src/render/src/scene_kn5.cpp |
 | 0x1402309b0 | 333 | `Path::getFileNameWithoutExtension` | x | x | src/kscommon/include/kscommon/path.h, src/render/src/shader.cpp |
 | 0x140230b00 | 1885 | `Path::getFiles` | x | x | src/app/car_avatar.h, src/kscommon/include/kscommon/md5_checksum.h, src/kscommon/include/kscommon/path.h, src/kscommon/src/md5_checksum.cpp, src/render/include/render/sky_box.h, src/render/src/sky_box.cpp |
 | 0x140231260 | 2265 | `Path::getFolders` | x | x | src/app/skin_choice.h, src/kscommon/include/kscommon/path.h |
 | 0x140231b40 | 121 | `Path::getLastModificationTime` | x | x | src/kscommon/include/kscommon/path.h |
-| 0x140231bc0 | 140 | `Path::getPath` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/include/kscommon/path.h, src/kscommon/src/folder_encrypter.cpp, src/kscommon/src/ini_reader.cpp, src/render/include/render/resource_store.h, src/render/include/render/scene_kn5.h, src/render/src/scene_kn5.cpp |
+| 0x140231bc0 | 140 | `Path::getPath` | x | x | src/kscommon/include/kscommon/ini_reader.h, src/kscommon/include/kscommon/path.h, src/kscommon/src/folder_encrypter.cpp, src/kscommon/src/ini_reader.cpp, src/render/include/render/scene_kn5.h, src/render/src/scene_kn5.cpp |
 | 0x140231c50 | 51 | `Path::getPlatformSpecificPath` | x | x | src/kscommon/include/kscommon/path.h |
 | 0x140231c90 | 1012 | `Path::readAllText` | x | x | src/kscommon/include/kscommon/folder_encrypter.h, src/kscommon/include/kscommon/path.h, src/kscommon/src/folder_encrypter.cpp, src/kscommon/src/ini_reader.cpp, src/kscommon/src/tag_document_reader.cpp |
 | 0x140232090 | 278 | `string2wstring` | x | x | src/kscommon/include/kscommon/string_utility.h |
@@ -160,7 +160,7 @@
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
 | 0x140238dc0 | 41 | `ksDecodeUtf8` | x | x | src/kscommon/include/kscommon/string_utility.h |
-| 0x140238df0 | 288 | `ksDecodeUtf8` | x | x | src/core/include/core/utf8.h, src/kscommon/include/kscommon/string_utility.h |
+| 0x140238df0 | 288 | `ksDecodeUtf8` | x | x | src/kscommon/include/kscommon/string_utility.h |
 | 0x140238f10 | 48 | `ksEncodeUtf8` | x | x | src/kscommon/include/kscommon/string_utility.h |
 | 0x140238f40 | 240 | `ksEncodeUtf8` | x | x | src/kscommon/include/kscommon/string_utility.h |
 | 0x140239030 | 649 | `ksEscapeJsonDoubleQuotesAndBackslash` | x | x | src/kscommon/include/kscommon/string_utility.h |
@@ -215,8 +215,8 @@
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
 | 0x1402389d0 | 64 | `ksGetQPTTime` | x | x | src/kscommon/include/kscommon/ks_timer.h |
-| 0x140238a10 | 25 | `ksGetSystemTime` | x | x | src/app/physics_drive_thread.cpp, src/kscommon/include/kscommon/ks_timer.h |
-| 0x140238a30 | 98 | `ksGetTime` | x | x | src/kscommon/include/kscommon/ks_timer.h |
+| 0x140238a10 | 25 | `ksGetSystemTime` | x | x | src/kscommon/include/kscommon/ks_timer.h |
+| 0x140238a30 | 98 | `ksGetTime` | x | x | src/app/app_options.h, src/kscommon/include/kscommon/ks_timer.h |
 | 0x140238aa0 | 108 | `ksInitTimer` | x | x | src/kscommon/include/kscommon/ks_timer.h |
 | 0x140238b10 | 12 | `ksShutdownTimer` | x | x | src/kscommon/include/kscommon/ks_timer.h |
 | 0x140238b20 | 7 | `ksSleep` | x | x | src/kscommon/include/kscommon/ks_timer.h |

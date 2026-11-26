@@ -12,7 +12,7 @@
 // changes (gearUp/gearDown, the shift windows, auto cut-off), KERS/ERS
 // torque generators, the AXLE reaction torques.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "physics/ac_engine.h"
 
 #include <functional>
@@ -47,7 +47,7 @@ class Drivetrain {
 public:
     // Drivetrain::Drivetrain (0x14026d870), init (0x140266dc0) → loadINI
     // (0x140267440). tyres: the car's four; their angular inertia is taken now.
-    Drivetrain(const PhysicsEngine& physics, const config::Ini& drivetrainIni, const config::Ini& engineIni,
+    Drivetrain(const PhysicsEngine& physics, const ks::INIReader& drivetrainIni, const ks::INIReader& engineIni,
                const CurveReader& curves, Tyre* const tyres[4]);
 
     void step(float dt, const DrivetrainInputs& in); // 0x14026b130
@@ -115,7 +115,7 @@ public:
     float clutchInertia = 1.0f, locClutch = 1.0f;
 
 private:
-    void loadINI(const config::Ini& ini, Tyre* const tyres[4]); // 0x140267440
+    void loadINI(const ks::INIReader& ini, Tyre* const tyres[4]); // 0x140267440
     void step2WD(float dt, const DrivetrainInputs& in);        // 0x1402694e0
     void reallignSpeeds(float dt);                              // 0x140269100
     void accelerateDrivetrainBlock(double a, bool useShare);    // 0x1402664c0

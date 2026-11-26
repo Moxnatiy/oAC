@@ -7,11 +7,11 @@
 // Today: the body's LOCAL INERTIA (Car::initCarData). The original's line for
 // lotus_elise_sc is "LOCAL INERTIA: 974.122742 1087.072754 315.423370".
 
-#include "config/ini.h"
+#include "kscommon/folder_encrypter.h"
+#include "kscommon/ini_reader.h"
 #include "physics/car_body.h"
 #include "physics/core.h"
 #include "physics/rigid_body.h"
-#include "vfs/car_data.h"
 #include "vfs/dlc.h"
 
 #include <algorithm>
@@ -26,13 +26,14 @@ using namespace oac;
 namespace {
 
 bool probe(const fs::path& carDir, const std::set<std::int32_t>& keys, physics::PhysicsCore& core) {
-    const auto data = vfs::CarData::open(carDir, keys);
-    const auto bytes = data.read("car.ini");
-    if (!bytes || bytes->empty()) {
+    // Car::initCarData's INIReader(carDataPath + "car.ini"): data.acd when
+    // the archive exists (with FolderEncrypter::keys = the installed DLCs').
+    ks::FolderEncrypter::keys.assign(keys.begin(), keys.end());
+    const ks::INIReader ini((carDir / "data" / "car.ini").string());
+    if (!ini.ready || ini.sections.empty()) {
         std::printf("%s: no car.ini\n", carDir.filename().string().c_str());
         return false;
     }
-    const auto ini = config::Ini::parse(std::string(bytes->begin(), bytes->end()), "car.ini");
     physics::RigidBody body(core);
     std::printf("%s: ", carDir.filename().string().c_str());
     physics::initBodyMass(ini, body);

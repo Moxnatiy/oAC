@@ -3,7 +3,7 @@
 // a check every 1/RATE_HZ s, and the cut held between checks while in action.
 
 #include "check.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "physics/traction_control.h"
 
 #include <optional>
@@ -12,9 +12,8 @@ using namespace oac;
 using namespace oac::physics;
 
 int main() {
-    const auto ini = config::Ini::parse("[TRACTION_CONTROL]\nSLIP_RATIO_LIMIT=0.10\nPRESENT=1\nACTIVE=1\nRATE_HZ=100\n"
-                                        "MIN_SPEED_KMH=36\n",
-                                        "electronics.ini");
+    const auto ini = ks::INIReader::fromText("[TRACTION_CONTROL]\nSLIP_RATIO_LIMIT=0.10\nPRESENT=1\nACTIVE=1\nRATE_HZ=100\n"
+                                        "MIN_SPEED_KMH=36\n");
     const CurveReader none = [](const std::string&) -> std::optional<config::Curve> { return std::nullopt; };
     TractionControl tc;
     tc.init(&ini, none);

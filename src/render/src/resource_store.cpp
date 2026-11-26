@@ -1,26 +1,15 @@
 #include "render/resource_store.h"
 
-#include <fstream>
+#include "kscommon/path.h"
 
 namespace oac::render {
-
-std::string pathGetPath(const std::string& p) {
-    const std::size_t i = p.find_last_of("/\\");
-    return i == std::string::npos ? p : p.substr(0, i);
-}
-
-std::string pathGetFileName(const std::string& p) {
-    const std::size_t i = p.find_last_of("/\\");
-    return i == std::string::npos ? p : p.substr(i + 1);
-}
 
 ResourceStore::~ResourceStore() {
     for (auto& [key, t] : store_) kgl::kglDestroyTexture(t.kid);
 }
 
 bool ResourceStore::fileExists(const std::string& path) const {
-    std::ifstream f(root_ / path, std::ios::binary);
-    return f.good();
+    return ks::Path::fileExists((root_ / path).string(), false);
 }
 
 Texture ResourceStore::getTexture(const std::string& path, bool noLoad) {

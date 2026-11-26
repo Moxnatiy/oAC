@@ -33,8 +33,8 @@ model::Kn5Node quad(const std::string& name, float x0, float size) {
 } // namespace
 
 int main() {
-    const auto system = config::Ini::parse("[SURFACE_0]\nKEY=ROAD\nFRICTION=0.99\n[SURFACE_1]\nKEY=GRASS\nFRICTION=0.6\n");
-    const auto track = config::Ini::parse("[SURFACE_0]\nKEY=ROAD\nFRICTION=0.97\n[SURFACE_1]\nKEY=KERB\nFRICTION=0.92\n");
+    const auto system = ks::INIReader::fromText("[SURFACE_0]\nKEY=ROAD\nFRICTION=0.99\n[SURFACE_1]\nKEY=GRASS\nFRICTION=0.6\n");
+    const auto track = ks::INIReader::fromText("[SURFACE_0]\nKEY=ROAD\nFRICTION=0.97\n[SURFACE_1]\nKEY=KERB\nFRICTION=0.92\n");
 
     PhysicsCore core;
     TrackSurfaces s(core, system, track);

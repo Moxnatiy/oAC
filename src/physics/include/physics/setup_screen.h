@@ -7,7 +7,7 @@
 // item of the car's data/setup.ini goes through an integer spinner and back,
 // and the tyre compound becomes tyres.ini [COMPOUND_DEFAULT] INDEX.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "physics/setup.h"
 
 namespace oac::physics {
@@ -42,7 +42,7 @@ void writeBack(const SetupItemDef& def, int value);
 // newValue through its spinner. The writes are queued onto the physics
 // thread in the original; here they are made at once — on which physics step
 // they land is not read yet. The next SetupManager::step applies them.
-void applySetupScreenAtSessionStart(SetupManager& setup, const config::Ini& setupIni, const config::Ini& tyresIni,
+void applySetupScreenAtSessionStart(SetupManager& setup, const ks::INIReader& setupIni, const ks::INIReader& tyresIni,
                                     Tyre* const tyres[4]);
 
 } // namespace oac::physics

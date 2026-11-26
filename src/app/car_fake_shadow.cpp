@@ -42,7 +42,7 @@ float onGround(const physics::Plane4f& g, const core::vec3f& p) {
 CarFakeShadow::CarFakeShadow(const std::filesystem::path& root, const std::string& carName, render::GraphicsManager& graphics,
                              render::NodeEvent& carFakeShadowsNode, const render::Node& carNode,
                              const render::Node& bodyTransform, const physics::CarPhysicsState& physicsState,
-                             const config::Ini* ini)
+                             const ks::INIReader* ini)
     : graphics_(graphics), carNode_(carNode), bodyTransform_(bodyTransform), physicsState_(physicsState) {
     localGL_ = graphics_.createGLRenderer(6);
     carFakeShadowsNode.evOnRender.push_back([this](const render::RenderContext& ctx) { onNodeRenderEvent(ctx); });
@@ -51,8 +51,8 @@ CarFakeShadow::CarFakeShadow(const std::filesystem::path& root, const std::strin
         width = 2.0f;
         length = 4.0f;
     } else {
-        width = ini->getFloat("SETTINGS", "WIDTH").value_or(0.0f);
-        length = ini->getFloat("SETTINGS", "LENGTH").value_or(0.0f);
+        width = ini->getFloat("SETTINGS", "WIDTH");
+        length = ini->getFloat("SETTINGS", "LENGTH");
     }
     std::error_code ec;
     if (std::filesystem::is_regular_file(root / ("content/cars/" + carName + "/body_shadow.png"), ec)) {

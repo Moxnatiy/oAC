@@ -300,7 +300,7 @@
 | 0x140206930 | 10 | `Curve::getMaxReference` | x | x | src/config/include/config/curve.h, src/config/src/curve.cpp |
 | 0x140206940 | 79 | `Curve::getPairAtIndex` | x | x | src/config/include/config/curve.h, src/config/src/curve.cpp |
 | 0x140206990 | 186 | `Curve::getValue` | x | x | src/config/include/config/curve.h, src/config/src/curve.cpp |
-| 0x140206a50 | 1276 | `Curve::load` | x | x | src/config/include/config/curve.h, src/physics/src/aero.cpp, src/vfs/include/vfs/car_data.h |
+| 0x140206a50 | 1276 | `Curve::load` | x | x | src/config/include/config/curve.h, src/kscommon/include/kscommon/ini_reader.h, src/kscommon/src/ini_reader.cpp, src/physics/src/aero.cpp, src/vfs/include/vfs/car_data.h |
 | 0x140206f50 | 1013 | `Curve::loadEncrypted` | x | x | src/config/include/config/curve.h, src/physics/src/session.cpp |
 | 0x140207350 | 137 | `Curve::print` | x |  |  |
 | 0x1402073e0 | 39 | `Curve::scale` | x | x | src/config/include/config/curve.h, src/config/src/curve.cpp, src/physics/include/physics/tyre.h |

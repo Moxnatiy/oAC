@@ -10,19 +10,19 @@ namespace {
 // A profile: (0, 1), (POINT_0 · 0.001f, 0), (POINT_1 · 0.001f, 0), (POINT_2 ·
 // 0.001f, 1) — milliseconds to seconds (0x3a83126f) — from the section the
 // profile's name gives; "NONE" or empty: no profile.
-config::Curve readProfile(const config::Ini& ini, const std::string& name) {
+config::Curve readProfile(const ks::INIReader& ini, const std::string& name) {
     config::Curve c;
     if (name.empty() || name == "NONE") return c;
     c.addValue(0.0f, 1.0f);
-    c.addValue(ini.getFloat(name, "POINT_0").value_or(0.0f) * 0.001f, 0.0f);
-    c.addValue(ini.getFloat(name, "POINT_1").value_or(0.0f) * 0.001f, 0.0f);
-    c.addValue(ini.getFloat(name, "POINT_2").value_or(0.0f) * 0.001f, 1.0f);
+    c.addValue(ini.getFloat(name, "POINT_0") * 0.001f, 0.0f);
+    c.addValue(ini.getFloat(name, "POINT_1") * 0.001f, 0.0f);
+    c.addValue(ini.getFloat(name, "POINT_2") * 0.001f, 1.0f);
     return c;
 }
 
 } // namespace
 
-void Autoclutch::init(const config::Ini* ini) {
+void Autoclutch::init(const ks::INIReader* ini) {
     clutchSpeed = 1.0f;
     rpmMin = 1500.0f;
     rpmMax = 2500.0f;
@@ -31,15 +31,15 @@ void Autoclutch::init(const config::Ini* ini) {
     useAutoOnChange = true;
     if (!ini) return;
     // loadINI (0x1402b8890): [HEADER] VERSION > 2 → [AUTOCLUTCH] FORCED_ON.
-    if (ini->hasSection("HEADER") && ini->getInt("HEADER", "VERSION").value_or(0) > 2)
-        isForced = ini->getInt("AUTOCLUTCH", "FORCED_ON").value_or(0) != 0;
+    if (ini->hasSection("HEADER") && ini->getInt("HEADER", "VERSION") > 2)
+        isForced = ini->getInt("AUTOCLUTCH", "FORCED_ON") != 0;
     const std::string up = ini->getString("AUTOCLUTCH", "UPSHIFT_PROFILE");
     const std::string down = ini->getString("AUTOCLUTCH", "DOWNSHIFT_PROFILE");
-    useAutoOnChange = ini->getInt("AUTOCLUTCH", "USE_ON_CHANGES").value_or(0) != 0;
+    useAutoOnChange = ini->getInt("AUTOCLUTCH", "USE_ON_CHANGES") != 0;
     upshiftProfile = readProfile(*ini, up);
     downshiftProfile = readProfile(*ini, down);
-    rpmMin = static_cast<float>(ini->getInt("AUTOCLUTCH", "MIN_RPM").value_or(0));
-    rpmMax = static_cast<float>(ini->getInt("AUTOCLUTCH", "MAX_RPM").value_or(0));
+    rpmMin = static_cast<float>(ini->getInt("AUTOCLUTCH", "MIN_RPM"));
+    rpmMax = static_cast<float>(ini->getInt("AUTOCLUTCH", "MAX_RPM"));
     if (rpmMin == 0.0f || rpmMax == 0.0f) {
         rpmMin = 1500.0f;
         rpmMax = 2500.0f;

@@ -8,7 +8,7 @@
 // before (moved, not rewritten); the spawn sequence and the stepping stay
 // the callers'.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "model/kn5.h"
 #include "physics/car.h"
 #include "physics/core.h"
@@ -33,7 +33,7 @@ std::optional<model::Kn5File> loadKn5File(const std::filesystem::path& path);
 struct TrackPhysics {
     TrackSurfaces surfaces;
     std::vector<model::Kn5File> models;
-    TrackPhysics(PhysicsCore& core, const config::Ini& systemSurfaces, const config::Ini& trackSurfaces)
+    TrackPhysics(PhysicsCore& core, const ks::INIReader& systemSurfaces, const ks::INIReader& trackSurfaces)
         : surfaces(core, systemSurfaces, trackSurfaces) {}
     std::vector<const model::Kn5File*> modelPointers() const;
     // TrackAvatar::initRespawnPositionSet (track_surfaces.h).
@@ -74,18 +74,25 @@ void initTrackAI(PhysicsEngine& engine, const std::filesystem::path& trackDir);
 struct CarFilesOwned {
     explicit CarFilesOwned(vfs::CarData d) : data(std::move(d)) {}
     vfs::CarData data;
-    std::optional<config::Ini> car, suspensions, tyres, drivetrain, brakes, engine, setup, aero, electronics, colliders;
+    std::optional<ks::INIReader> car, suspensions, tyres, drivetrain, brakes, engine, setup, aero, electronics, colliders;
     CurveReader curves;
     // CarFiles over these (setup/aero/electronics/colliders null when absent).
     CarFiles files(core::CrtRandom* mainRandom, const std::string& unixName) const;
 };
 std::unique_ptr<CarFilesOwned> loadCarFiles(const std::filesystem::path& root, const std::string& car, std::string* error);
 
+// INIReader(carDataPath + name), carDataPath = content/cars/<car>/data/
+// (Car::initCarData 0x1402739c0): data.acd's entry when the archive exists,
+// else the file (ksCommon.md "data.acd wins"); a reader that is not ready
+// (no file, no entry) is none. ks::FolderEncrypter::keys must hold the
+// installed DLCs' keys (SteamInit's; main.cpp, loadCarFiles).
+std::optional<ks::INIReader> carDataIni(const std::filesystem::path& carDir, const std::string& name);
+
 // CarAvatar::initPhysics: content/cars/<car>/collider.kn5 when it exists
 // ("LOADING COLLIDER MESH FILE: %S"), its root->children[0]->children[0]
 // and makeBodyMatrix(identity, GRAPHICS_OFFSET, GRAPHICS_PITCH_ROTATION ·
 // 0.017453) → Car::initColliderMesh.
-void loadColliderMesh(Car& car, const std::filesystem::path& root, const std::string& carName, const config::Ini& carIni);
+void loadColliderMesh(Car& car, const std::filesystem::path& root, const std::string& carName, const ks::INIReader& carIni);
 
 // goToSpawnPosition(set) as CarAvatar::forcePosition's physics-thread
 // lambda does it: prints "goToSpawnPosition %s", forceRotation(−row 3 of

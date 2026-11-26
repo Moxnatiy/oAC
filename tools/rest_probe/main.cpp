@@ -15,7 +15,7 @@
 // computes today; packetId is the step number. Compare with the original's
 // log: telemetry_diff / shm_log_info.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/crt.h"
 #include "core/transform.h"
 #include "model/kn5.h"
@@ -290,14 +290,14 @@ int main(int argc, char** argv) {
     physicsRandom.srand(seedPhysics);
     physics::WindSettings wind;
     if (!raceIniPath.empty()) {
-        const auto race = config::Ini::load(raceIniPath);
-        if (!race) {
+        const ks::INIReader race(raceIniPath);
+        if (!race.ready) {
             std::fprintf(stderr, "cannot read %s\n", raceIniPath.c_str());
             return 1;
         }
         engine.ambientTemperature = 26.0f; // the engine's own values before initOffline (0x140262430)
         engine.roadTemperature = 30.0f;
-        wind = physics::applyRaceIni(*race, engine, mainRandom).wind;
+        wind = physics::applyRaceIni(race, engine, mainRandom).wind;
         std::printf("race.ini: ambient %.1f, road %.1f\n", static_cast<double>(engine.ambientTemperature),
                     static_cast<double>(engine.roadTemperature));
     }
@@ -360,13 +360,13 @@ int main(int argc, char** argv) {
     c.setupManager().carName = car;
     // DrivingAssistManager's ctor (0x1400fbd90) on car 0 and the engine.
     {
-        const auto assistsIni = config::Ini::load(assistsIniPath);
-        const auto controlsIni = config::Ini::load(controlsIniPath);
-        if (!assistsIni || !controlsIni) {
+        const ks::INIReader assistsIni(assistsIniPath);
+        const ks::INIReader controlsIni(controlsIniPath);
+        if (!assistsIni.ready || !controlsIni.ready) {
             std::fprintf(stderr, "cannot read %s or %s\n", assistsIniPath.c_str(), controlsIniPath.c_str());
             return 1;
         }
-        physics::DrivingAssists::read(&*assistsIni, &*controlsIni).apply(c, engine);
+        physics::DrivingAssists::read(&assistsIni, &controlsIni).apply(c, engine);
     }
     // CarAvatar::initPhysics: the collider mesh (physics/session.h).
     physics::loadColliderMesh(c, root, car, *ci);
@@ -396,11 +396,11 @@ int main(int argc, char** argv) {
     physics::SessionInfo session;
     std::string spawnSet = "PIT";
     if (!raceIniPath.empty()) {
-        if (const auto race = config::Ini::load(raceIniPath)) {
-            session.type = race->getInt("SESSION_0", "TYPE").value_or(0);
-            session.laps = race->getInt("SESSION_0", "LAPS").value_or(0);
-            session.timeSecs = static_cast<double>(race->getFloat("SESSION_0", "DURATION_MINUTES").value_or(0.0f) * 60.0f);
-            const std::string s = race->getString("SESSION_0", "SPAWN_SET");
+        if (const ks::INIReader race(raceIniPath); race.ready) {
+            session.type = race.getInt("SESSION_0", "TYPE");
+            session.laps = race.getInt("SESSION_0", "LAPS");
+            session.timeSecs = static_cast<double>(race.getFloat("SESSION_0", "DURATION_MINUTES") * 60.0f);
+            const std::string s = race.getString("SESSION_0", "SPAWN_SET");
             if (!s.empty()) spawnSet = s;
         }
     }

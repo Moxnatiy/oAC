@@ -8,7 +8,7 @@
 // reaction torques (torqueModeEx is taken as `original`).
 
 #include "config/curve.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "physics/curve_reader.h"
 #include "physics/engine.h"
@@ -129,7 +129,7 @@ public:
     // (valueCache.speed); null builds the tyre without a car (the thermal
     // model's no-car branch). `carBody` is Tyre::car->body (+0x640, +0x118):
     // the surface damping's force goes on it; null without a car.
-    Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& tyresIni, int index, bool driven,
+    Tyre(Suspension& hub, const TrackSurfaces& track, const ks::INIReader& tyresIni, int index, bool driven,
          const PhysicsEngine& physics, const CurveReader& curves, const float* carSpeed = nullptr,
          RigidBody* carBody = nullptr);
 

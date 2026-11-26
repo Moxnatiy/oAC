@@ -4,7 +4,7 @@
 // "AutoShifter and AutoBlip"): the throttle blip on downshifts.
 
 #include "config/curve.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 
 namespace oac::physics {
 
@@ -15,7 +15,7 @@ public:
     // drivetrain.ini [AUTOBLIP] — the profile (0, 0), (POINT_0, LEVEL),
     // (POINT_1, LEVEL), (POINT_2, 0) (ms), blipPerformTime = its last
     // reference, ELECTRONIC ≠ 0 → isElectronic.
-    void init(const config::Ini* drivetrainIni);
+    void init(const ks::INIReader* drivetrainIni);
     // The evOnGearRequest handler (lambda a8ef7489, 0x1402b9880): a change
     // down with controls.clutch > 0.1f (0x3dcccccd) starts a blip now.
     void onGearRequest(bool up, float clutch, double physicsTime);

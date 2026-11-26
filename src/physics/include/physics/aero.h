@@ -12,7 +12,7 @@
 // damage branch then leaves cd and cl unchanged, bit for bit).
 
 #include "config/curve.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "physics/curve_reader.h"
 
@@ -61,7 +61,7 @@ struct DynamicWingController {
     // (content/cars/<car>/data/<LUT>), FILTER → filter = ((1 − FILTER) ·
     // 1.3333334f (0x3faaaaab)) · 333.33334f (0x43a6aaab), UP_LIMIT,
     // DOWN_LIMIT; outputAngle 0.
-    DynamicWingController(const AeroCar& car, const config::Ini& ini, const std::string& section,
+    DynamicWingController(const AeroCar& car, const ks::INIReader& ini, const std::string& section,
                           const CurveReader& curves);
     float getInput() const; // 0x1402a9ef0
     void step();            // 0x1402aaa70
@@ -123,7 +123,7 @@ class Wing {
 public:
     // Wing::Wing (0x1402b1340): section "WING_<index>", or "FIN_<index>"
     // when `vertical`.
-    Wing(const AeroCar& car, const AeroMap& map, const config::Ini& aeroIni, int index, bool vertical,
+    Wing(const AeroCar& car, const AeroMap& map, const ks::INIReader& aeroIni, int index, bool vertical,
          const CurveReader& curves);
 
     void step(float dt);                      // 0x1402b2bc0
@@ -160,7 +160,7 @@ public:
     // (0x140272a80) passes the front and rear suspensions' base positions with
     // x = y = 0, but init stores neither: frontApplicationPoint and
     // rearApplicationPoint stay (0,0,0) from Car's ctor.
-    void init(const AeroCar& car, const config::Ini& aeroIni, const CurveReader& curves);
+    void init(const AeroCar& car, const ks::INIReader& aeroIni, const CurveReader& curves);
     AeroMap() = default;
     AeroMap(const AeroMap&) = delete;
     AeroMap& operator=(const AeroMap&) = delete;

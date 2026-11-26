@@ -5,7 +5,7 @@
 // camera manager's eCar mode) puts the scene camera on the focused car's
 // current one (docs/functions/ksACCamera.md, "CameraCarManager").
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 
 #include <optional>
@@ -47,7 +47,7 @@ struct CameraCarDefinition {
 // 1); EXTERNAL_SOUND (getInt ≠ 0) when the key is there. A missing
 // section (not reachable: the count stops at the first): the default's
 // translation (−index, 4, −4).
-std::vector<CameraCarDefinition> initCameraCar(const std::optional<config::Ini>& camerasIni);
+std::vector<CameraCarDefinition> initCameraCar(const std::optional<ks::INIReader>& camerasIni);
 
 // What CameraCarManager::update writes into the scene camera
 // (CameraForward).

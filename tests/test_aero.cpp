@@ -5,7 +5,7 @@
 // 0x1402b5a90).
 
 #include "check.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "physics/aero.h"
 #include "physics/core.h"
 #include "physics/rigid_body.h"
@@ -29,7 +29,7 @@ int main() {
         RigidBody body(core);
         body.setMassBox(1000.0f, 1.0f, 1.0f, 1.0f);
         dBodySetLinearVel(body.id(), 0.0f, 0.0f, 10.0f);
-        const auto ini = oac::config::Ini::parse("[HEADER]\nVERSION=1\n[DATA]\nREFERENCE_AREA=2\nCD=0.5\nCL=-1\n"
+        const auto ini = oac::ks::INIReader::fromText("[HEADER]\nVERSION=1\n[DATA]\nREFERENCE_AREA=2\nCD=0.5\nCL=-1\n"
                                                  "FRONT_SHARE=0.5\nCDX=0\nCDY=0\n");
         AeroCar car;
         car.body = &body;
@@ -51,9 +51,8 @@ int main() {
         // DynamicWingController (0x1402aa0d0, 0x1402aaa70): SPEED_KMH through
         // a lut, ADD, the filter's first-order approach, the 0.001 snap, and
         // Wing::stepDynamicControllers' clamp (0x1402b2dd0).
-        const auto ini = oac::config::Ini::parse(
-            "[DYNAMIC_CONTROLLER_0]\nWING=0\nCOMBINATOR=ADD\nINPUT=SPEED_KMH\nLUT=w.lut\nFILTER=0.8\nUP_LIMIT=14\nDOWN_LIMIT=0\n",
-            "aero.ini");
+        const auto ini = oac::ks::INIReader::fromText(
+            "[DYNAMIC_CONTROLLER_0]\nWING=0\nCOMBINATOR=ADD\nINPUT=SPEED_KMH\nLUT=w.lut\nFILTER=0.8\nUP_LIMIT=14\nDOWN_LIMIT=0\n");
         const CurveReader curves = [](const std::string& n) -> std::optional<oac::config::Curve> {
             if (n != "w.lut") return std::nullopt;
             return oac::config::Curve::parseFile("0|12\n60|12\n85|0\n200|0\n");

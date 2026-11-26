@@ -9,8 +9,8 @@
 // no sections. Nothing is written anywhere; only counts and names are printed.
 
 #include "config/curve.h"
-#include "core/utf8.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
+#include "kscommon/string_utility.h"
 #include "vfs/car_data.h"
 #include "vfs/dlc.h"
 
@@ -109,21 +109,22 @@ void checkCar(const fs::path& carDir, const std::set<std::int32_t>& keys, Totals
         }
         // What the original's readers see: the valid UTF-8 prefix (ksDecodeUtf8).
         const std::string raw(bytes->begin(), bytes->end());
-        const std::string text(core::utf8ValidPrefix(raw));
+        const ks::wstring decoded = ks::ksDecodeUtf8(raw);
+        const std::string text = ks::narrow(decoded);
         const bool isText = ext == ".ini" || ext == ".lut" || ext == ".rto";
-        if (isText && text.size() != raw.size()) {
-            t.problems.push_back(car + "/" + name + ": decoded text stops at byte " + std::to_string(text.size()) + " of " +
-                                 std::to_string(raw.size()) + " (invalid UTF-8)");
+        if (isText && text != raw) {
+            t.problems.push_back(car + "/" + name + ": decoded text is " + std::to_string(text.size()) + " bytes again, of " +
+                                 std::to_string(raw.size()) + " (ksDecodeUtf8 stopped or re-encodes differently)");
         }
         std::string detail;
         if (ext == ".ini") {
             ++t.ini;
-            const auto ini = config::Ini::parse(text, name);
-            if (ini.sections().empty()) {
+            const auto ini = ks::INIReader::fromText(decoded);
+            if (ini.sections.empty()) {
                 ++t.iniEmpty;
                 t.problems.push_back(car + "/" + name + ": ini with no sections");
             }
-            detail = std::to_string(ini.sections().size()) + " sections";
+            detail = std::to_string(ini.sections.size()) + " sections";
         } else if (ext == ".lut" || ext == ".rto") {
             ++t.lut;
             std::string err;

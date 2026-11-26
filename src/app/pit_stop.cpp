@@ -13,7 +13,7 @@
 namespace oac::app {
 
 PitStop::PitStop(const std::filesystem::path& root, render::GraphicsManager& graphics, render::Node& trackNode,
-                 const core::mat44f& pitSpawn, const config::Ini* gameplayIni) {
+                 const core::mat44f& pitSpawn, const ks::INIReader* gameplayIni) {
     // new Model("PIT_INDICATOR"), Model::load with a fresh KN5IO,
     // GraphicsManager::compile, trackNode->addChild.
     auto model = std::make_unique<render::Model>("PIT_INDICATOR");
@@ -39,7 +39,7 @@ PitStop::PitStop(const std::filesystem::path& root, render::GraphicsManager& gra
     // gameplay.ini [PIT_INDICATOR] ONLY_IN_PITLINE: 0 < value, when the key
     // exists.
     if (gameplayIni && gameplayIni->hasKey("PIT_INDICATOR", "ONLY_IN_PITLINE"))
-        indicatorOnlyInPitline = 0 < gameplayIni->getInt("PIT_INDICATOR", "ONLY_IN_PITLINE").value_or(0);
+        indicatorOnlyInPitline = 0 < gameplayIni->getInt("PIT_INDICATOR", "ONLY_IN_PITLINE");
 }
 
 bool PitStop::isInsidePitArea(const core::vec3f& car) const {

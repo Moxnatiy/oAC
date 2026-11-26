@@ -14,7 +14,7 @@
 // CarAvatar::physicsState and queues work with executeOnPhysicsThread. Not
 // ported: AI cars, the other race.ini cars.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/random.h"
 #include "physics_avatar.h"
 #include "physics/keyboard_car_control.h"
@@ -40,7 +40,7 @@ public:
     // provider (controls.ini [HEADER] INPUT_METHOD=KEYBOARD); null: no
     // provider (the caller sets car().controls itself — --drive).
     static std::unique_ptr<PhysicsSession> create(const std::filesystem::path& root, const std::string& track,
-                                                  const std::string& car, const config::Ini& raceIni,
+                                                  const std::string& car, const ks::INIReader& raceIni,
                                                   const std::filesystem::path& documentsCfg, core::CrtRandom& mainRandom,
                                                   const std::function<void()>& beforeCar,
                                                   physics::KeyboardCarControl::KeyDown keyDown = {});
@@ -66,7 +66,7 @@ public:
     core::vec3f driverEyesPosition() const { return driverEyes_; }
     // CarAvatar::openINI: one of the car's data files (data.acd first);
     // nullopt when it is absent.
-    std::optional<config::Ini> carDataIni(const std::string& name) const;
+    std::optional<ks::INIReader> carDataIni(const std::string& name) const;
     physics::PhysicsEngine& engine() { return engine_; }
     // CarAvatar::lapQueue (+0x11f8) and splitQueue (+0x1220), BufferedChannels:
     // the transponder's events pushed on the physics thread; CarAvatar::
@@ -86,6 +86,7 @@ private:
     physics::PhysicsEngine engine_;
     std::unique_ptr<physics::TrackPhysics> track_;
     std::unique_ptr<physics::CarFilesOwned> files_;
+    std::filesystem::path carDir_; // content/cars/<car>
     std::unique_ptr<physics::Car> car_;
     core::CrtRandom physicsRandom_;
     PhysicsAvatar* avatar_ = nullptr;

@@ -1,6 +1,6 @@
 #include "video_settings.h"
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 
 #include <cstdio>
 #include <fstream>
@@ -14,10 +14,10 @@ VideoSettings parseVideoSettings(std::string_view text) {
     std::printf("%.*s\n", static_cast<int>(text.size()), text.data());
     std::printf("-----------END VIDEO INI-----------\n");
 
-    const config::Ini ini = config::Ini::parse(text, "cfg/video.ini");
+    const ks::INIReader ini = ks::INIReader::fromText(text);
     // INIReader::getInt / getFloat: an empty value (a missing key) is 0.
-    auto i = [&](const char* s, const char* k) { return ini.getInt(s, k).value_or(0); };
-    auto f = [&](const char* s, const char* k) { return ini.getFloat(s, k).value_or(0.0f); };
+    auto i = [&](const char* s, const char* k) { return ini.getInt(s, k); };
+    auto f = [&](const char* s, const char* k) { return ini.getFloat(s, k); };
 
     VideoSettings v;
     // The order of the getters is the original's (0x1400c18d0).

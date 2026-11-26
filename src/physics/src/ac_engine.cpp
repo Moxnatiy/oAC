@@ -33,7 +33,7 @@ void Engine::precalculatePowerAndTorque() {
     }
 }
 
-Engine::Engine(const PhysicsEngine& physics, const config::Ini& ini, const CurveReader& curves) : physics_(physics) {
+Engine::Engine(const PhysicsEngine& physics, const ks::INIReader& ini, const CurveReader& curves) : physics_(physics) {
     // init (0x140285e10): set before loadINI.
     isEngineStallEnabled = false;
     limiterMultiplier = 1.0f;
@@ -46,25 +46,25 @@ Engine::Engine(const PhysicsEngine& physics, const config::Ini& ini, const Curve
     restrictor = 0.0f;
 }
 
-void Engine::loadINI(const config::Ini& ini, const CurveReader& curves) {
+void Engine::loadINI(const ks::INIReader& ini, const CurveReader& curves) {
     // Engine::loadINI (0x140286100).
-    const int version = ini.getInt("HEADER", "VERSION").value_or(0);
+    const int version = ini.getInt("HEADER", "VERSION");
     std::printf("VERSION=%d\n", version);
     const std::string powerCurve = ini.getString("HEADER", "POWER_CURVE");
     if (!powerCurve.empty()) {
         if (auto c = curves(powerCurve)) data.powerCurve = *c;
         else std::printf("WARNING: power curve %s not found\n", powerCurve.c_str());
     }
-    data.minimum = ini.getInt("ENGINE_DATA", "MINIMUM").value_or(0);
+    data.minimum = ini.getInt("ENGINE_DATA", "MINIMUM");
     if (data.minimum == 0) data.minimum = 1000;
 
     const std::string coast = ini.getString("HEADER", "COAST_CURVE");
     if (coast == "FROM_COAST_REF") {
         // loadCoastSettings (0x140285ea0) over [COAST_REF].
         std::printf("GENERATING COAST CURVE PARAMETERS for section COAST_REF\n");
-        const float rpm = ini.getFloat("COAST_REF", "RPM").value_or(0.0f);
-        const float torque = ini.getFloat("COAST_REF", "TORQUE").value_or(0.0f);
-        const float n = ini.getFloat("COAST_REF", "NON_LINEARITY").value_or(0.0f);
+        const float rpm = ini.getFloat("COAST_REF", "RPM");
+        const float torque = ini.getFloat("COAST_REF", "TORQUE");
+        const float n = ini.getFloat("COAST_REF", "NON_LINEARITY");
         const float linear = (1.0f - n) * rpm - static_cast<float>(data.minimum);
         const float quad = n * rpm;
         data.coast1 = linear == 0.0f ? 0.0f : -(torque / linear);
@@ -73,19 +73,19 @@ void Engine::loadINI(const config::Ini& ini, const CurveReader& curves) {
         std::printf("WARNING: COAST_CURVE=%s is not ported (only FROM_COAST_REF)\n", coast.c_str());
     }
 
-    inertia = ini.getFloat("ENGINE_DATA", "INERTIA").value_or(0.0f);
-    defaultEngineLimiter = ini.getInt("ENGINE_DATA", "LIMITER").value_or(0);
-    data.limiter = ini.getInt("ENGINE_DATA", "LIMITER").value_or(0);
-    const int hz = ini.getInt("ENGINE_DATA", "LIMITER_HZ").value_or(0);
+    inertia = ini.getFloat("ENGINE_DATA", "INERTIA");
+    defaultEngineLimiter = ini.getInt("ENGINE_DATA", "LIMITER");
+    data.limiter = ini.getInt("ENGINE_DATA", "LIMITER");
+    const int hz = ini.getInt("ENGINE_DATA", "LIMITER_HZ");
     // (1000 / hz) / 3 in integer division; 0 → 50 (0x32).
     data.limiterCycles = hz == 0 ? 50 : (1000 / hz) / 3;
 
     if (ini.hasSection("COAST_SETTINGS")) std::printf("WARNING: [COAST_SETTINGS] is not ported\n");
     if (ini.hasSection("TURBO_0")) std::printf("WARNING: turbos are not ported; turboBoost stays 0\n");
     if (ini.hasSection("OVERLAP")) {
-        data.overlapFreq = ini.getFloat("OVERLAP", "FREQUENCY").value_or(0.0f);
-        data.overlapGain = ini.getFloat("OVERLAP", "GAIN").value_or(0.0f);
-        data.overlapIdealRPM = ini.getFloat("OVERLAP", "IDEAL_RPM").value_or(0.0f);
+        data.overlapFreq = ini.getFloat("OVERLAP", "FREQUENCY");
+        data.overlapGain = ini.getFloat("OVERLAP", "GAIN");
+        data.overlapIdealRPM = ini.getFloat("OVERLAP", "IDEAL_RPM");
     }
     if (auto c = curves("throttle.lut")) {
         std::printf("LOADING THROTTLE LUT\n");
@@ -96,12 +96,12 @@ void Engine::loadINI(const config::Ini& ini, const CurveReader& curves) {
         rpmDamageK = 10.0f;
     }
     if (ini.hasSection("DAMAGE")) {
-        turboBoostDamageThreshold = ini.getFloat("DAMAGE", "TURBO_BOOST_THRESHOLD").value_or(0.0f);
-        turboBoostDamageK = ini.getFloat("DAMAGE", "TURBO_DAMAGE_K").value_or(0.0f);
-        rpmDamageThreshold = ini.getFloat("DAMAGE", "RPM_THRESHOLD").value_or(0.0f);
-        rpmDamageK = ini.getFloat("DAMAGE", "RPM_DAMAGE_K").value_or(0.0f);
+        turboBoostDamageThreshold = ini.getFloat("DAMAGE", "TURBO_BOOST_THRESHOLD");
+        turboBoostDamageK = ini.getFloat("DAMAGE", "TURBO_DAMAGE_K");
+        rpmDamageThreshold = ini.getFloat("DAMAGE", "RPM_THRESHOLD");
+        rpmDamageK = ini.getFloat("DAMAGE", "RPM_DAMAGE_K");
     }
-    if (ini.hasSection("BOV")) bovThreshold = ini.getFloat("BOV", "PRESSURE_THRESHOLD").value_or(0.0f);
+    if (ini.hasSection("BOV")) bovThreshold = ini.getFloat("BOV", "PRESSURE_THRESHOLD");
     if (ini.hasSection("PUSH_TO_PASS")) std::printf("WARNING: [PUSH_TO_PASS] is not ported\n");
     if (ini.hasSection("THROTTLE_RESPONSE")) std::printf("WARNING: [THROTTLE_RESPONSE] is not ported\n");
 }

@@ -16,19 +16,19 @@ int main() {
     // getHex: "" (missing) → −1; "0x20 ; comment" → 0x20; "-1" → −1;
     // a value with no hex digits → the failed extraction's 0.
     {
-        const auto ini = config::Ini::parse("[GEARUP]\nKEY=0x20 ; SPACE KEY\n[GEARDN]\nKEY=0xA2; LeftCtrl\n"
+        const auto ini = ks::INIReader::fromText("[GEARUP]\nKEY=0x20 ; SPACE KEY\n[GEARDN]\nKEY=0xA2; LeftCtrl\n"
                                             "[KERS]\nKEY=-1\n[TCUP]\nKEY=\n[X]\nKEY=zz\n");
-        CHECK(physics::iniGetHex(ini, "GEARUP", "KEY") == 0x20);
-        CHECK(physics::iniGetHex(ini, "GEARDN", "KEY") == 0xa2);
-        CHECK(physics::iniGetHex(ini, "KERS", "KEY") == -1);
-        CHECK(physics::iniGetHex(ini, "TCUP", "KEY") == -1);
-        CHECK(physics::iniGetHex(ini, "NOPE", "KEY") == -1);
-        CHECK(physics::iniGetHex(ini, "X", "KEY") == 0);
+        CHECK(ini.getHex("GEARUP", "KEY") == 0x20);
+        CHECK(ini.getHex("GEARDN", "KEY") == 0xa2);
+        CHECK(ini.getHex("KERS", "KEY") == -1);
+        CHECK(ini.getHex("TCUP", "KEY") == -1);
+        CHECK(ini.getHex("NOPE", "KEY") == -1);
+        CHECK(ini.getHex("X", "KEY") == 0);
     }
     // initCameraCar: CAMERA_0..2 (a gap ends the count), defaults for FOV
     // and EXPOSURE ≤ 0, the matrix rows side, up, −forward, position.
     {
-        const auto ini = config::Ini::parse("[CAMERA_0]\nPOSITION=0,1,2\nFORWARD=0,0,2\nUP=0,3,0\nFOV=56\nEXPOSURE=35\n"
+        const auto ini = ks::INIReader::fromText("[CAMERA_0]\nPOSITION=0,1,2\nFORWARD=0,0,2\nUP=0,3,0\nFOV=56\nEXPOSURE=35\n"
                                             "[CAMERA_1]\nPOSITION=1,1,1\nFORWARD=0,0,1\nUP=0,1,0\nFOV=0\nEXPOSURE=-1\n"
                                             "EXTERNAL_SOUND=0\n"
                                             "[CAMERA_3]\nPOSITION=9,9,9\nFORWARD=0,0,1\nUP=0,1,0\n");
@@ -48,7 +48,7 @@ int main() {
         // At most 6.
         std::string many;
         for (int i = 0; i < 8; ++i) many += "[CAMERA_" + std::to_string(i) + "]\nPOSITION=0,0,0\nFORWARD=0,0,1\nUP=0,1,0\n";
-        CHECK(app::initCameraCar(config::Ini::parse(many)).size() == 6);
+        CHECK(app::initCameraCar(ks::INIReader::fromText(many)).size() == 6);
     }
     // CameraCarManager: nextCamera wraps, setCurrentCamera ignores an
     // index out of range, update = definition · body.

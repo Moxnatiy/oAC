@@ -16,7 +16,7 @@
 // dynamic wing controllers, the force feedback and vibrations of the controls
 // provider (physics/car_controls.h), electronics, the thermal model's heat flows, the fuel consumption.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "model/kn5.h"
 #include "physics/abs.h"
 #include "physics/autoblip.h"
@@ -50,21 +50,21 @@
 namespace oac::physics {
 
 struct CarFiles {
-    const config::Ini* car;          // car.ini
-    const config::Ini* suspensions;  // suspensions.ini
-    const config::Ini* tyres;        // tyres.ini
-    const config::Ini* drivetrain;   // drivetrain.ini
-    const config::Ini* brakes;       // brakes.ini
-    const config::Ini* setup;        // setup.ini, or null when the car has none
-    const config::Ini* engine;       // engine.ini
+    const ks::INIReader* car;          // car.ini
+    const ks::INIReader* suspensions;  // suspensions.ini
+    const ks::INIReader* tyres;        // tyres.ini
+    const ks::INIReader* drivetrain;   // drivetrain.ini
+    const ks::INIReader* brakes;       // brakes.ini
+    const ks::INIReader* setup;        // setup.ini, or null when the car has none
+    const ks::INIReader* engine;       // engine.ini
     CurveReader curves;              // the car's .lut files (data.acd or data/)
-    const config::Ini* aero = nullptr; // aero.ini
-    const config::Ini* electronics = nullptr; // electronics.ini (TractionControl, ABS)
-    const config::Ini* colliders = nullptr;   // colliders.ini (CarColliderManager)
+    const ks::INIReader* aero = nullptr; // aero.ini
+    const ks::INIReader* electronics = nullptr; // electronics.ini (TractionControl, ABS)
+    const ks::INIReader* colliders = nullptr;   // colliders.ini (CarColliderManager)
     // The main thread's CRT rand state (the suspensions draw from it while
     // the car is built); null draws nothing.
     core::CrtRandom* mainRandom = nullptr;
-    const config::Ini* ai = nullptr;          // ai.ini (AutoShifter's fallback [GEARS])
+    const ks::INIReader* ai = nullptr;          // ai.ini (AutoShifter's fallback [GEARS])
     std::string unixName;                     // Car::unixName: the car's folder (log prints)
 };
 
@@ -118,7 +118,7 @@ public:
     // What the setup screen does to the player's car when the session loads
     // (physics/setup_screen.h): the default compound and every setup.ini item
     // through its spinner. Applied by the next step's SetupManager::step.
-    void applySetupScreen(const config::Ini& setupIni, const config::Ini& tyresIni);
+    void applySetupScreen(const ks::INIReader& setupIni, const ks::INIReader& tyresIni);
     SetupManager& setupManager() { return *setupManager_; }
     BrakeSystem& brakeSystem() { return *brakeSystem_; }
     Drivetrain& drivetrain() { return *drivetrain_; }

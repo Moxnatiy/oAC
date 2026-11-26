@@ -1,8 +1,10 @@
 #include "benchmark.h"
 
-#include "config/ini.h"
 #include "core/file.h"
-#include "vfs/car_data.h"
+#include "kscommon/ini_reader.h"
+#include "physics/session.h"
+
+namespace fs = std::filesystem;
 
 #include <cmath>
 #include <cstdio>
@@ -13,12 +15,6 @@
 namespace oac::app {
 
 namespace {
-
-std::optional<config::Ini> readCarIni(const vfs::CarData& data, const char* name) {
-    const auto b = data.read(name);
-    if (!b) return std::nullopt;
-    return config::Ini::parse(std::string(b->begin(), b->end()), name);
-}
 
 // A frame's pose (ReplayRecorder::getPhysicsState 0x14015d850):
 // createFromEuler of worldOrientation / worldTranslation;
@@ -32,8 +28,7 @@ core::mat44f replayWorld(const replay::ReplayFrameV15& f) {
 } // namespace
 
 std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root, const std::filesystem::path& acr,
-                                               const std::filesystem::path& onboardIni,
-                                               const std::set<std::int32_t>& dlcKeys, std::string* error) {
+                                               const std::filesystem::path& onboardIni, std::string* error) {
     const std::vector<std::uint8_t> bytes = core::readFile(acr).value_or(std::vector<std::uint8_t>{});
     auto parsed = replay::parseAcr(bytes);
     if (!parsed.replay) {
@@ -51,19 +46,19 @@ std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root
     // non-zero and smaller (CarAvatar::initPhysics).
     float maxSteerDeg = 0.0f;
     if (!onboardIni.empty()) {
-        if (const auto gp = config::Ini::load((onboardIni.parent_path() / "gameplay.ini").string())) {
-            maxSteerDeg = gp->getFloat("STEER_ANIMATION", "MAX_DEGREES").value_or(0.0f);
+        if (const auto gp = ks::INIReader::open((onboardIni.parent_path() / "gameplay.ini").string())) {
+            maxSteerDeg = gp->getFloat("STEER_ANIMATION", "MAX_DEGREES");
         }
     }
 
-    std::optional<config::Ini> car0;
+    std::optional<ks::INIReader> car0;
     for (const replay::Car& c : v.replay.cars) {
         std::size_t index = 0;
         while (index < v.models.size() && v.models[index].name != c.model) ++index;
         if (index == v.models.size()) {
-            const auto data = vfs::CarData::open(root / "content" / "cars" / c.model, dlcKeys);
-            const auto car = readCarIni(data, "car.ini");
-            const auto lods = readCarIni(data, "lods.ini");
+            const fs::path carDir = root / "content" / "cars" / c.model;
+            const auto car = physics::carDataIni(carDir, "car.ini");
+            const auto lods = physics::carDataIni(carDir, "lods.ini");
             if (!car || !lods) {
                 *error = "no car.ini / lods.ini for " + c.model;
                 return std::nullopt;
@@ -73,15 +68,15 @@ std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root
             for (int n = 0; lods->hasSection("LOD_" + std::to_string(n)); ++n) {
                 const std::string s = "LOD_" + std::to_string(n);
                 m.lods.push_back({"content/cars/" + c.model + "/" + lods->getString(s, "FILE"),
-                                  lods->getFloat(s, "IN").value_or(0.0f), lods->getFloat(s, "OUT").value_or(0.0f)});
+                                  lods->getFloat(s, "IN"), lods->getFloat(s, "OUT")});
             }
-            m.hrSwitch = lods->getFloat("COCKPIT_HR", "DISTANCE_SWITCH").value_or(0.0f);
+            m.hrSwitch = lods->getFloat("COCKPIT_HR", "DISTANCE_SWITCH");
             // CarAvatar::makeBodyMatrix (0x1400d8ec0) with [BASIC]
             // GRAPHICS_OFFSET and GRAPHICS_PITCH_ROTATION (degrees · 0.017453f,
             // CarAvatar::initCommon 0x1400d5c5e, the float at 0x1414196dc).
-            m.graphicsOffset = car->getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{});
-            m.graphicsPitchRad = car->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f;
-            m.steerLock = car->getFloat("CONTROLS", "STEER_LOCK").value_or(0.0f);
+            m.graphicsOffset = car->getFloat3("BASIC", "GRAPHICS_OFFSET");
+            m.graphicsPitchRad = car->getFloat("BASIC", "GRAPHICS_PITCH_ROTATION") * 0.017453f;
+            m.steerLock = car->getFloat("CONTROLS", "STEER_LOCK");
             m.graphicSteerLock = m.steerLock;
             if (maxSteerDeg != 0.0f && maxSteerDeg < m.graphicSteerLock) m.graphicSteerLock = maxSteerDeg;
             v.models.push_back(std::move(m));
@@ -94,16 +89,16 @@ std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root
     // benchmark focuses is not read (the original's screenshot names
     // mercedes_sls_gt3, car 0's model).
     gfx::OnBoardInputs& in = v.onboard;
-    in.driverEyesPosition = car0->getVector3("GRAPHICS", "DRIVEREYES").value_or(core::vec3f{});
+    in.driverEyesPosition = car0->getFloat3("GRAPHICS", "DRIVEREYES");
     // ON_BOARD_PITCH_ANGLE in degrees · 0.017453292 (0x3c8ef998). The
     // user's cfg/cars/<car>/view.ini can override it and DRIVEREYES — absent
     // in the measured bottle.
-    in.pitchRad = car0->getFloat("GRAPHICS", "ON_BOARD_PITCH_ANGLE").value_or(0.0f) * 0.017453292f;
+    in.pitchRad = car0->getFloat("GRAPHICS", "ON_BOARD_PITCH_ANGLE") * 0.017453292f;
     if (!onboardIni.empty()) {
-        if (const auto ob = config::Ini::load(onboardIni.string())) {
-            const float fov = ob->getFloat("MODE", "FOV").value_or(0.0f);
+        if (const auto ob = ks::INIReader::open(onboardIni.string())) {
+            const float fov = ob->getFloat("MODE", "FOV");
             in.fov = fov == 0.0f ? 54.0f : fov;
-            in.worldAligned = ob->getInt("MODE", "IS_WORLD_ALIGNED").value_or(0) != 0;
+            in.worldAligned = ob->getInt("MODE", "IS_WORLD_ALIGNED") != 0;
         }
     }
     std::printf("benchmark: %zu cars of %zu models, %zu frames of car 0, fov %.1f, pitch %.4f rad\n",

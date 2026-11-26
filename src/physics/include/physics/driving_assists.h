@@ -6,7 +6,7 @@
 // and to the physics engine, offline (no ACClient: the server's overrides
 // are not ported).
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 
 #include <string>
 
@@ -34,7 +34,7 @@ struct DrivingAssists {
     float slipStream = 0.0f;       // SLIPSTREAM → setSlipStreamEffects (not ported)
 
     // assists may be null (all 0); controls null → no INPUT_METHOD.
-    static DrivingAssists read(const config::Ini* assists, const config::Ini* controls);
+    static DrivingAssists read(const ks::INIReader* assists, const ks::INIReader* controls);
     // What the constructor does with them to car 0 and the engine — the
     // CarAvatar setters' physics-thread lambdas, applied at once.
     void apply(Car& car, PhysicsEngine& engine) const;

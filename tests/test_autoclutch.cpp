@@ -9,10 +9,9 @@ using namespace oac;
 using namespace oac::physics;
 
 int main() {
-    const auto ini = config::Ini::parse("[HEADER]\nVERSION=3\n[AUTOCLUTCH]\nUPSHIFT_PROFILE=UP\nDOWNSHIFT_PROFILE=NONE\n"
+    const auto ini = ks::INIReader::fromText("[HEADER]\nVERSION=3\n[AUTOCLUTCH]\nUPSHIFT_PROFILE=UP\nDOWNSHIFT_PROFILE=NONE\n"
                                         "USE_ON_CHANGES=1\nMIN_RPM=2000\nMAX_RPM=3000\nFORCED_ON=0\n"
-                                        "[UP]\nPOINT_0=10\nPOINT_1=40\nPOINT_2=100\n",
-                                        "drivetrain.ini");
+                                        "[UP]\nPOINT_0=10\nPOINT_1=40\nPOINT_2=100\n");
     Autoclutch a;
     a.init(&ini);
     CHECK(a.rpmMin == 2000.0f && a.rpmMax == 3000.0f && a.useAutoOnChange && !a.isForced);

@@ -4,7 +4,7 @@
 #include "render/pvs_processor.h"
 #include "render/render_target.h"
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/crt.h"
 #include "core/transform.h"
 #include "core/xm_inverse.h"
@@ -150,11 +150,11 @@ void GraphicsManager::beginScene() {
 void GraphicsManager::loadLightingSettings() { loadLightingSettings("system/cfg/colorCurves.ini"); }
 
 void GraphicsManager::loadLightingSettings(const std::string& path) {
-    const auto ini = config::Ini::load((resourceStore->root() / path).string());
-    if (!ini) return;
-    const int version = ini->getInt("HEADER", "VERSION").value_or(0);
+    const ks::INIReader ini((resourceStore->root() / path).string());
+    if (!ini.ready) return;
+    const int version = ini.getInt("HEADER", "VERSION");
     float mult = 1.0f;
-    if (!videoSettings.ppHDREnabled) mult = ini->getFloat("HEADER", "HDR_OFF_MULT").value_or(0.0f);
+    if (!videoSettings.ppHDREnabled) mult = ini.getFloat("HEADER", "HDR_OFF_MULT");
     constexpr float k255 = 0.00392156886f; // 0x3b808081 (0x1404abae4)
     LightingSettings& l = lightingSettings;
     struct Entry {
@@ -169,16 +169,16 @@ void GraphicsManager::loadLightingSettings(const std::string& path) {
                              {"AMBIENT", "LOW", &l.ambientLow},   {"AMBIENT", "HIGH", &l.ambientHigh}};
     for (const Entry& e : entries) {
         if (version >= 2) {
-            const std::array<float, 4> v = ini->getFloat4(e.section, e.key).value_or(std::array<float, 4>{});
-            const float w = v[3];
-            *e.out = {w * v[0] * k255 * mult, w * v[1] * k255 * mult, w * v[2] * k255 * mult};
+            const core::vec4f v = ini.getFloat4(e.section, e.key);
+            const float w = v.w;
+            *e.out = {w * v.x * k255 * mult, w * v.y * k255 * mult, w * v.z * k255 * mult};
         } else {
-            const core::vec3f v = ini->getVector3(e.section, e.key).value_or(core::vec3f{});
+            const core::vec3f v = ini.getFloat3(e.section, e.key);
             const bool raw = e.out == &l.ambientHigh; // 0x1402041ef: copied unscaled
             *e.out = raw ? v : core::vec3f{v.x * k255, v.y * k255, v.z * k255};
         }
     }
-    l.sunAngleGamma = ini->getFloat("HEADER", "ANGLE_GAMMA").value_or(0.0f);
+    l.sunAngleGamma = ini.getFloat("HEADER", "ANGLE_GAMMA");
     updateLightingSetttings();
 }
 

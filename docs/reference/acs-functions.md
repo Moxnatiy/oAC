@@ -318,7 +318,7 @@
 | 0x140045e40 | 108 | `ACClient::getBestLap` |  |  |  |
 | 0x140045eb0 | 322 | `ACClient::getBestSplit` |  |  |  |
 | 0x140046000 | 107 | `ACClient::getCarAvatarFromSessionID` |  |  |  |
-| 0x140046070 | 322 | `ACClient::getCarMD5` |  |  |  |
+| 0x140046070 | 322 | `ACClient::getCarMD5` | x | x | src/kscommon/include/kscommon/md5_checksum.h |
 | 0x1400461c0 | 189 | `ACClient::getCarPosition` |  |  |  |
 | 0x140046280 | 273 | `ACClient::getCurrentLap` |  |  |  |
 | 0x1400463a0 | 41 | `ACClient::getCurrentSession` |  |  |  |
@@ -348,7 +348,7 @@
 | 0x140048640 | 13 | `ACClient::getVotingTimeLeft` |  |  |  |
 | 0x140048650 | 32 | `std::_W::?$numpunct::grouping` |  |  |  |
 | 0x140048670 | 1241 | `ACClient::handleLocalAdminMessages` |  |  |  |
-| 0x140048b50 | 8613 | `ACClient::handshakeTCP` |  |  |  |
+| 0x140048b50 | 8613 | `ACClient::handshakeTCP` | x | x | src/kscommon/include/kscommon/md5_checksum.h |
 | 0x14004ad00 | 12 | `ACClient::hasVoted` |  |  |  |
 | 0x14004ad10 | 80 | `std::_W::_WU?$char_traits::?$basic_filebuf::imbue` |  |  |  |
 | 0x14004ad60 | 327 | `std::_W::_WU?$char_traits::?$basic_string::insert` |  |  |  |
@@ -1483,7 +1483,7 @@
 | 0x1400d7380 | 399 | `CarAvatar::initDriver` | x | x | src/app/driver_model.cpp, src/app/driver_model.h, src/app/session_view.cpp |
 | 0x1400d7510 | 212 | `CarAvatar::initGhostCar` |  |  |  |
 | 0x1400d75f0 | 103 | `CarAvatar::initMirrorMaterials` | x | x | src/app/sim.cpp, src/app/sim.h |
-| 0x1400d7660 | 5154 | `CarAvatar::initPhysics` | x | x | src/app/benchmark.cpp, src/app/car_avatar.h, src/app/model_boundaries.h, src/app/physics_session.cpp, src/physics/include/physics/car.h, src/physics/include/physics/session.h |
+| 0x1400d7660 | 5154 | `CarAvatar::initPhysics` | x | x | src/app/benchmark.cpp, src/app/car_avatar.h, src/app/model_boundaries.h, src/app/physics_session.cpp, src/kscommon/include/kscommon/error_blob.h, src/physics/include/physics/car.h, src/physics/include/physics/session.h |
 | 0x1400d8a90 | 21 | `CarAvatar::isAbsAvailable` | x | x | src/app/car_avatar.h |
 | 0x1400d8ab0 | 40 | `CarAvatar::isAbsEnabled` | x | x | src/app/car_avatar.h |
 | 0x1400d8ae0 | 83 | `CarAvatar::isAbsInAction` | x | x | src/app/car_avatar.cpp, src/app/car_avatar.h |
@@ -1699,7 +1699,7 @@
 | 0x140138a00 | 173 | `RaceManager::getLeaderLapCount` | x | x | src/app/race_manager.h |
 | 0x140138ab0 | 210 | `RaceManager::getLeaderboard` | x | x | src/app/race_manager.h |
 | 0x140138b90 | 140 | `RaceManager::getLeaderboardFromSession` | x | x | src/app/race_manager.cpp, src/app/race_manager.h |
-| 0x140138c20 | 288 | `RaceManager::getModelSkins` | x | x | src/app/skin_choice.h |
+| 0x140138c20 | 288 | `RaceManager::getModelSkins` | x | x | src/app/skin_choice.h, src/kscommon/include/kscommon/path.h |
 | 0x140138d40 | 30 | `RaceManager::getPitWindowEnd` |  |  |  |
 | 0x140138d60 | 30 | `RaceManager::getPitWindowStart` |  |  |  |
 | 0x140138d80 | 969 | `RaceManager::getPracticeQualifyText` |  |  |  |
@@ -1717,7 +1717,7 @@
 | 0x14013a170 | 151 | `RaceManager::hasSessionStarted` | x | x | src/app/race_manager.h |
 | 0x14013a210 | 443 | `RaceManager::initGhostcar` |  |  |  |
 | 0x14013a3d0 | 749 | `RaceManager::initLighting` | x | x | src/app/race_control_state.h, src/app/sun_animator.h |
-| 0x14013a6c0 | 10903 | `RaceManager::initOffline` | x | x | src/app/main.cpp, src/app/physics_session.h, src/app/race_session.cpp, src/app/race_session.h, src/app/session_view.cpp, src/app/sim.cpp, src/app/sim.h, src/app/skin_choice.h, src/physics/include/physics/engine.h, src/physics/include/physics/session_setup.h, src/physics/src/session_setup.cpp |
+| 0x14013a6c0 | 10903 | `RaceManager::initOffline` | x | x | src/app/main.cpp, src/app/physics_session.h, src/app/race_session.cpp, src/app/race_session.h, src/app/session_view.cpp, src/app/sim.cpp, src/app/sim.h, src/app/skin_choice.h, src/kscommon/include/kscommon/simple_file_encrypter.h, src/physics/include/physics/engine.h, src/physics/include/physics/session_setup.h, src/physics/src/session_setup.cpp |
 | 0x14013d160 | 5810 | `RaceManager::initOnline` |  |  |  |
 | 0x14013e820 | 636 | `RaceManager::initReplay` | x |  |  |
 | 0x14013eaa0 | 52 | `RaceManager::isBestSplit` |  |  |  |
@@ -1758,7 +1758,7 @@
 | VA | size | function | read | ported | our file |
 |---|---|---|---|---|---|
 | 0x140191f80 | 232 | `std::_W::_WU?$char_traits::$$CBV?$basic_string::?$pair::?$pair` |  |  |  |
-| 0x140192070 | 13670 | `Sim::Sim` | x | x | src/app/main.cpp, src/app/session_view.h, src/app/sim.cpp, src/app/sim.h, src/app/sim_cubemaps.h, src/core/include/core/random.h |
+| 0x140192070 | 13670 | `Sim::Sim` | x | x | src/app/main.cpp, src/app/session_view.h, src/app/sim.cpp, src/app/sim.h, src/app/sim_cubemaps.h, src/core/include/core/random.h, src/kscommon/include/kscommon/ini_reader.h |
 | 0x1401955e0 | 5 | `std::$$A6AXXZ::V?$function::?$BufferedChannel::~?$BufferedChannel` |  |  |  |
 | 0x1401955f0 | 41 | `std::_W::_WU?$char_traits::V?$basic_string::?$map::~?$map` |  |  |  |
 | 0x140195620 | 163 | `NetCarStateProviderDef::~NetCarStateProviderDef` |  |  |  |
@@ -2301,7 +2301,7 @@
 | 0x1401a7930 | 11 | `VSteamInterface::?$CCallback::Run` |  |  |  |
 | 0x1401a7940 | 1 | `$0BA::?$CCallbackImpl::Run` |  |  |  |
 | 0x1401a7940 | 7 | `$0BI::?$CCallbackImpl::Run` |  |  |  |
-| 0x1401a7950 | 2596 | `SteamInit` | x | x | src/vfs/include/vfs/dlc.h, src/vfs/src/dlc.cpp |
+| 0x1401a7950 | 2596 | `SteamInit` | x | x | src/kscommon/include/kscommon/folder_encrypter.h, src/physics/src/session.cpp, src/vfs/include/vfs/dlc.h, src/vfs/src/dlc.cpp |
 | 0x1401a8380 | 7 | `SteamShutdown` |  |  |  |
 | 0x1401a8390 | 78 | `std::_W::_WU?$char_traits::$$CBV?$basic_string::U?$pair::U?$_Tree_base_types::$0A::?$_Tree_alloc::_Buyheadnode` |  |  |  |
 | 0x1401a83e0 | 93 | `std::_W::_WU?$char_traits::$$CBV?$basic_string::U?$pair::?$_Tree_buy::_Buynode0` |  |  |  |
@@ -3023,7 +3023,7 @@
 | 0x1400eb510 | 20458 | `DigitalInstruments::initInstruments` |  |  |  |
 | 0x1400f0500 | 5 | `DigitalLed::setTargetMesh` |  |  |  |
 | 0x1400f0510 | 5 | `DigitalLed::setVarEmissive` |  |  |  |
-| 0x1400f0520 | 282 | `DigitalInstruments::update` |  |  |  |
+| 0x1400f0520 | 282 | `DigitalInstruments::update` | x |  |  |
 
 ## DigitalItem.obj — 5 functions, 19788 bytes
 
@@ -3088,7 +3088,7 @@
 | 0x140104600 | 62 | `Flames::reset` |  |  |  |
 | 0x140104640 | 35 | `UFlameGroup::?$vector::size` |  |  |  |
 | 0x140104670 | 35 | `UFlameInstance::?$vector::size` |  |  |  |
-| 0x1401046a0 | 585 | `Flames::update` |  |  |  |
+| 0x1401046a0 | 585 | `Flames::update` | x |  |  |
 
 ## EscMenuTimeTable.obj — 37 functions, 19153 bytes
 
@@ -3366,7 +3366,7 @@
 | 0x1400584e0 | 1095 | `AnalogInstruments::initSpeed` |  |  |  |
 | 0x140058930 | 513 | `AnalogInstruments::initTurbo` |  |  |  |
 | 0x140058b40 | 1029 | `AnalogInstruments::initWater` |  |  |  |
-| 0x140058f50 | 13 | `Speed::kmh` | x | x | src/physics/include/physics/session_setup.h, src/physics/src/session_setup.cpp |
+| 0x140058f50 | 13 | `Speed::kmh` | x | x | src/kscommon/include/kscommon/speed.h, src/physics/include/physics/session_setup.h, src/physics/src/session_setup.cpp |
 | 0x140058f60 | 285 | `UAnalogNeedle::?$vector::push_back` |  |  |  |
 | 0x140059080 | 1765 | `AnalogInstruments::readTurboSection` |  |  |  |
 | 0x140059770 | 150 | `AnalogInstruments::update` |  |  |  |
@@ -3514,7 +3514,7 @@
 | 0x140173810 | 2955 | `SetupGearManager::populateSpinner` |  |  |  |
 | 0x1401743a0 | 1567 | `SetupGearManager::render` |  |  |  |
 | 0x1401749c0 | 166 | `SetupGearManager::resetToDefaultValues` |  |  |  |
-| 0x140174a70 | 148 | `std::stof` | x | x | src/config/include/config/curve.h, src/config/include/config/ini.h, src/config/src/curve.cpp, src/physics/include/physics/driving_assists.h, src/physics/src/keyboard_car_control.cpp |
+| 0x140174a70 | 148 | `std::stof` | x | x | src/config/include/config/curve.h, src/config/src/curve.cpp, src/core/include/core/crt_wcstod.h, src/kscommon/include/kscommon/ini_reader.h, src/physics/include/physics/driving_assists.h |
 
 ## CameraDrivableManager.obj — 188 functions, 13688 bytes
 
@@ -4241,7 +4241,7 @@
 | 0x14010d730 | 2679 | `JsonOutputFile::offlineEndSession` |  |  |  |
 | 0x14010e1b0 | 2553 | `JsonOutputFile::onlineEndSession` |  |  |  |
 | 0x14010ebb0 | 257 | `UJSONLap::?$vector::resize` |  |  |  |
-| 0x14010ecc0 | 231 | `JsonOutputFile::writeOutputFile` |  |  |  |
+| 0x14010ecc0 | 231 | `JsonOutputFile::writeOutputFile` | x |  |  |
 | 0x14010edb0 | 811 | `JsonOutputFile::writePlayers` |  |  |  |
 
 ## Console.obj — 39 functions, 12052 bytes
@@ -4738,7 +4738,7 @@
 | 0x1400bc700 | 120 | `std::_W::_WU?$char_traits::$$CBV?$basic_string::?$pair::?$pair` |  |  |  |
 | 0x1400bc780 | 132 | `GameMode::ConditionDef::ConditionDef` |  |  |  |
 | 0x1400bc810 | 3882 | `GameMode::GameMode` |  |  |  |
-| 0x1400bd740 | 185 | `INIReader::INIReader` | x | x | src/vfs/include/vfs/car_data.h |
+| 0x1400bd740 | 185 | `INIReader::INIReader` | x | x | src/kscommon/src/ini_reader.cpp, src/vfs/include/vfs/car_data.h |
 | 0x1400bd800 | 1 | `std::D::DU?$char_traits::V?$basic_string::V?$_Tmap_traits::$0A::?$_Tree_comp::~?$_Tree_comp` |  |  |  |
 | 0x1400bd800 | 1 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::$0A::?$_Tree_comp::~?$_Tree_comp` |  |  |  |
 | 0x1400bd800 | 8 | `std::_W::_WU?$char_traits::V?$basic_string::V?$_Tmap_traits::$0A::?$_Tree_comp::~?$_Tree_comp` |  |  |  |
@@ -4938,7 +4938,7 @@
 | 0x140083e60 | 1 | `PEAVDigitalLed::?$vector::push_back` |  |  |  |
 | 0x140083e60 | 144 | `PEAVDigitalLed::?$vector::push_back` |  |  |  |
 | 0x140083ef0 | 114 | `UDigitalPanelItem::?$vector::push_back` |  |  |  |
-| 0x140083f70 | 438 | `DigitalPanels::update` |  |  |  |
+| 0x140083f70 | 438 | `DigitalPanels::update` | x |  |  |
 
 ## CarFakeShadow.obj — 10 functions, 7916 bytes
 
@@ -5162,7 +5162,7 @@
 | 0x1401d6cb0 | 377 | `WarningReporter::checkAverage` |  |  |  |
 | 0x1401d6e30 | 321 | `WarningReporter::checkProblems` |  |  |  |
 | 0x1401d6f80 | 319 | `WarningReporter::UWarningEvent::?$vector::resize` |  |  |  |
-| 0x1401d70c0 | 3721 | `WarningReporter::shutdown` |  |  |  |
+| 0x1401d70c0 | 3721 | `WarningReporter::shutdown` | x |  |  |
 | 0x1401d7f50 | 193 | `WarningReporter::update` |  |  |  |
 
 ## ACChat.obj — 41 functions, 6779 bytes
@@ -6513,7 +6513,7 @@
 | 0x14018d260 | 14 | `NKUtils::NKUtils` |  |  |  |
 | 0x14018d270 | 11 | `NKUtils::~NKUtils` |  |  |  |
 | 0x14018d2b0 | 255 | `NKUtils::getSectorID` | x | x | src/physics/src/track_surfaces.cpp |
-| 0x14018d3b0 | 183 | `std::stoi` | x | x | src/config/include/config/ini.h, src/physics/include/physics/driving_assists.h, src/physics/src/track_surfaces.cpp |
+| 0x14018d3b0 | 183 | `std::stoi` | x | x | src/core/include/core/crt_wcstod.h, src/kscommon/include/kscommon/ini_reader.h, src/physics/include/physics/driving_assists.h, src/physics/src/track_surfaces.cpp |
 
 ## CameraHelicopter.obj — 2 functions, 437 bytes
 

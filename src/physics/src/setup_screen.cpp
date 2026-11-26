@@ -56,7 +56,7 @@ void writeBack(const SetupItemDef& def, int value) {
     }
 }
 
-void applySetupScreenAtSessionStart(SetupManager& setup, const config::Ini& setupIni, const config::Ini& tyresIni,
+void applySetupScreenAtSessionStart(SetupManager& setup, const ks::INIReader& setupIni, const ks::INIReader& tyresIni,
                                     Tyre* const tyres[4]) {
     // SetupScreen::loadINI (0x14017d950): every SetupManager item with a
     // section in setup.ini is attached and gets a spinner.
@@ -68,12 +68,12 @@ void applySetupScreenAtSessionStart(SetupManager& setup, const config::Ini& setu
         SetupItemDef def;
         def.connection = &item;
         const float lm = std::fabs(item.labelMultiplier);
-        def.minValue = static_cast<double>(setupIni.getFloat(item.name, "MIN").value_or(0.0f) / lm);
-        def.maxValue = static_cast<double>(setupIni.getFloat(item.name, "MAX").value_or(0.0f) / lm);
-        def.step = static_cast<double>(setupIni.getInt(item.name, "STEP").value_or(0));
+        def.minValue = static_cast<double>(setupIni.getFloat(item.name, "MIN") / lm);
+        def.maxValue = static_cast<double>(setupIni.getFloat(item.name, "MAX") / lm);
+        def.step = static_cast<double>(setupIni.getInt(item.name, "STEP"));
         // SHOW_CLICKS is read from the item's section, and only when the file
         // has a [DISPLAY_METHOD] section (0x14017e41d .. 0x14017e485).
-        def.showClicksMode = displayMethod ? static_cast<ShowClicks>(setupIni.getInt(item.name, "SHOW_CLICKS").value_or(0))
+        def.showClicksMode = displayMethod ? static_cast<ShowClicks>(setupIni.getInt(item.name, "SHOW_CLICKS"))
                                            : ShowClicks::None;
         def.defaultValue = makeSpinner(def).value;
         defs.push_back(def);
@@ -82,7 +82,7 @@ void applySetupScreenAtSessionStart(SetupManager& setup, const config::Ini& setu
     // What this port cannot apply yet: a section with no SetupManager item
     // here. In the original some are items of components not ported, others
     // belong to other tabs (FUEL — SetupFuelManager; the electronics).
-    for (const auto& name : setupIni.sections()) {
+    for (const auto& name : setupIni.getSections()) {
         if (name == "DISPLAY_METHOD" || setup.find(name)) continue;
         std::printf("WARNING: setup.ini [%s] is not applied (no ported setup item)\n", name.c_str());
     }
@@ -91,7 +91,7 @@ void applySetupScreenAtSessionStart(SetupManager& setup, const config::Ini& setu
     // (0x14016fa20) sets the compound spinner first: its handler
     // (0x140184bb0) sets the compound on the four wheels.
     int compound = 0;
-    if (tyresIni.hasSection("COMPOUND_DEFAULT")) compound = tyresIni.getInt("COMPOUND_DEFAULT", "INDEX").value_or(0);
+    if (tyresIni.hasSection("COMPOUND_DEFAULT")) compound = tyresIni.getInt("COMPOUND_DEFAULT", "INDEX");
     // CarAvatar::setTyreCompound (0x1400dabd0) finds the compound by name; the
     // spinner lists the names in compound order, so the index carries over.
     for (int i = 0; i < 4; ++i) tyres[i]->setCompound(compound);

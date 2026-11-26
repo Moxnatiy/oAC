@@ -4,10 +4,10 @@
 
 namespace oac::app {
 
-std::vector<Session> readSessions(const config::Ini& ini) {
+std::vector<Session> readSessions(const ks::INIReader& ini) {
     // RaceManager::initOffline (0x14013a6c0), the loop over SESSION_n:
     // getInt is 0 for a missing key (INIReader::getInt, ksCommon.md).
-    auto getInt = [&ini](const std::string& s, const std::string& k) { return ini.getInt(s, k).value_or(0); };
+    auto getInt = [&ini](const std::string& s, const std::string& k) { return ini.getInt(s, k); };
     std::vector<Session> sessions;
     for (int n = 0;; ++n) {
         const std::string sec = "SESSION_" + std::to_string(n);

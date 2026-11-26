@@ -4,14 +4,14 @@
 
 namespace oac::physics {
 
-void AutoShifter::init(const config::Ini* drivetrain, const config::Ini* ai) {
+void AutoShifter::init(const ks::INIReader* drivetrain, const ks::INIReader* ai) {
     changeDnRpm = 4000;
     slipThreshold = 0.8f;
     gasCutoffTime = 0.5f;
     changeUpRpm = 0;
     isActive = false;
     gasCutoff = 0.0f;
-    const config::Ini* ini = nullptr;
+    const ks::INIReader* ini = nullptr;
     const char* s = nullptr;
     if (drivetrain && drivetrain->hasSection("AUTO_SHIFTER")) {
         ini = drivetrain;
@@ -21,10 +21,10 @@ void AutoShifter::init(const config::Ini* drivetrain, const config::Ini* ai) {
         s = "GEARS";
     }
     if (!ini) return;
-    changeUpRpm = ini->getInt(s, "UP").value_or(0);
-    changeDnRpm = ini->getInt(s, "DOWN").value_or(0);
-    slipThreshold = ini->getFloat(s, "SLIP_THRESHOLD").value_or(0.0f);
-    gasCutoffTime = ini->getFloat(s, "GAS_CUTOFF_TIME").value_or(0.0f);
+    changeUpRpm = ini->getInt(s, "UP");
+    changeDnRpm = ini->getInt(s, "DOWN");
+    slipThreshold = ini->getFloat(s, "SLIP_THRESHOLD");
+    gasCutoffTime = ini->getFloat(s, "GAS_CUTOFF_TIME");
 }
 
 void AutoShifter::step(float dt, const AutoShifterInputs& in, AutoShifterControls c) {

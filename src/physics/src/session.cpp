@@ -2,6 +2,7 @@
 
 #include "core/file.h"
 #include "core/transform.h"
+#include "kscommon/folder_encrypter.h"
 #include "vfs/dlc.h"
 
 #include <cstdio>
@@ -10,15 +11,9 @@ namespace oac::physics {
 
 namespace fs = std::filesystem;
 
-namespace {
-
-std::optional<config::Ini> carIni(const vfs::CarData& d, const char* name) {
-    const auto b = d.read(name);
-    if (!b) return std::nullopt;
-    return config::Ini::parse(std::string(b->begin(), b->end()), name);
+std::optional<ks::INIReader> carDataIni(const fs::path& carDir, const std::string& name) {
+    return ks::INIReader::open((carDir / "data" / name).string());
 }
-
-} // namespace
 
 std::optional<model::Kn5File> loadKn5File(const fs::path& p) {
     const auto bytes = core::readFile(p);
@@ -45,8 +40,8 @@ void initTrackAI(PhysicsEngine& engine, const fs::path& trackDir) {
         std::printf("LOADING SPLINE: %s\n", fast.string().c_str());
         engine.trackAI.bestLapSpline.loadFast(fast, fast.string());
     }
-    const auto bounds = config::Ini::load((trackDir / "data" / "starting_bounds.ini").string());
-    initStartingBounds(engine.trackAI, bounds ? &*bounds : nullptr);
+    const ks::INIReader bounds((trackDir / "data" / "starting_bounds.ini").string());
+    initStartingBounds(engine.trackAI, bounds.ready ? &bounds : nullptr);
 }
 
 std::string trackDataFolder(const std::string& track, const std::string& config) {
@@ -61,8 +56,8 @@ std::optional<std::vector<TrackModelDef>> trackModelDefs(const fs::path& root, c
                                                          const std::string& config) {
     std::vector<TrackModelDef> defs;
     const std::string iniPath = trackModelsIni(track, config);
-    const auto models = config::Ini::load((root / iniPath).string());
-    if (!models) {
+    const ks::INIReader models((root / iniPath).string());
+    if (!models.ready) {
         if (!config.empty()) {
             std::printf("Kunos Simulazioni: CRITICAL ERROR\nERROR, models_[config].ini file is required and not found in:%s\n",
                         iniPath.c_str());
@@ -71,12 +66,12 @@ std::optional<std::vector<TrackModelDef>> trackModelDefs(const fs::path& root, c
         defs.push_back({"content/tracks/" + track + "/" + track + ".kn5", {}, {}});
         return defs;
     }
-    for (int n = 0; models->hasSection("MODEL_" + std::to_string(n)); ++n) {
+    for (int n = 0; models.hasSection("MODEL_" + std::to_string(n)); ++n) {
         const std::string s = "MODEL_" + std::to_string(n);
         TrackModelDef d;
-        d.file = "content/tracks/" + track + "/" + models->getString(s, "FILE");
-        d.position = models->getVector3(s, "POSITION").value_or(core::vec3f{});
-        d.rotationDeg = models->getVector3(s, "ROTATION").value_or(core::vec3f{});
+        d.file = "content/tracks/" + track + "/" + models.getString(s, "FILE");
+        d.position = models.getFloat3(s, "POSITION");
+        d.rotationDeg = models.getFloat3(s, "ROTATION");
         defs.push_back(std::move(d));
     }
     return defs;
@@ -86,14 +81,14 @@ std::unique_ptr<TrackPhysics> loadTrackPhysics(PhysicsCore& core, const fs::path
                                                std::string* error, const std::string& config) {
     std::printf("Creating physics track: %s [%s]\n", track.c_str(), config.c_str());
     const fs::path dataFolder = root / trackDataFolder(track, config);
-    const auto systemSurfaces = config::Ini::load((root / "system" / "data" / "surfaces.ini").string());
-    const auto surfaces = config::Ini::load((dataFolder / "data" / "surfaces.ini").string());
+    const ks::INIReader systemSurfaces((root / "system" / "data" / "surfaces.ini").string());
+    const ks::INIReader surfaces((dataFolder / "data" / "surfaces.ini").string());
     const auto models = trackModelDefs(root, track, config);
-    if (!systemSurfaces || !surfaces || !models) {
+    if (!systemSurfaces.ready || !surfaces.ready || !models) {
         if (error) *error = "no system surfaces.ini, or no surfaces.ini / models ini for " + dataFolder.string();
         return nullptr;
     }
-    auto t = std::make_unique<TrackPhysics>(core, *systemSurfaces, *surfaces);
+    auto t = std::make_unique<TrackPhysics>(core, systemSurfaces, surfaces);
     for (const TrackModelDef& d : *models) {
         // TrackAvatar::initPhysics → processPhysicsNode over the model:
         // the meshes' vertices as stored — the models.ini POSITION /
@@ -129,17 +124,21 @@ CarFiles CarFilesOwned::files(core::CrtRandom* mainRandom, const std::string& un
 
 std::unique_ptr<CarFilesOwned> loadCarFiles(const fs::path& root, const std::string& car, std::string* error) {
     const auto keys = vfs::installedDlcKeys(vfs::appManifestFor(root));
-    auto f = std::make_unique<CarFilesOwned>(vfs::CarData::open(root / "content" / "cars" / car, keys));
-    f->car = carIni(f->data, "car.ini");
-    f->suspensions = carIni(f->data, "suspensions.ini");
-    f->tyres = carIni(f->data, "tyres.ini");
-    f->drivetrain = carIni(f->data, "drivetrain.ini");
-    f->brakes = carIni(f->data, "brakes.ini");
-    f->engine = carIni(f->data, "engine.ini");
-    f->setup = carIni(f->data, "setup.ini");
-    f->aero = carIni(f->data, "aero.ini");
-    f->electronics = carIni(f->data, "electronics.ini");
-    f->colliders = carIni(f->data, "colliders.ini");
+    // SteamInit (0x1401a7950) pushes the installed DLCs' keys into
+    // FolderEncrypter::keys; ours fills them where it reads the manifest.
+    ks::FolderEncrypter::keys.assign(keys.begin(), keys.end());
+    const fs::path carDir = root / "content" / "cars" / car;
+    auto f = std::make_unique<CarFilesOwned>(vfs::CarData::open(carDir, keys));
+    f->car = carDataIni(carDir, "car.ini");
+    f->suspensions = carDataIni(carDir, "suspensions.ini");
+    f->tyres = carDataIni(carDir, "tyres.ini");
+    f->drivetrain = carDataIni(carDir, "drivetrain.ini");
+    f->brakes = carDataIni(carDir, "brakes.ini");
+    f->engine = carDataIni(carDir, "engine.ini");
+    f->setup = carDataIni(carDir, "setup.ini");
+    f->aero = carDataIni(carDir, "aero.ini");
+    f->electronics = carDataIni(carDir, "electronics.ini");
+    f->colliders = carDataIni(carDir, "colliders.ini");
     if (!f->car || !f->suspensions || !f->tyres || !f->drivetrain || !f->brakes || !f->engine) {
         if (error) *error = "car data missing";
         return nullptr;
@@ -155,14 +154,14 @@ std::unique_ptr<CarFilesOwned> loadCarFiles(const fs::path& root, const std::str
     return f;
 }
 
-void loadColliderMesh(Car& c, const fs::path& root, const std::string& carName, const config::Ini& ci) {
+void loadColliderMesh(Car& c, const fs::path& root, const std::string& carName, const ks::INIReader& ci) {
     if (const auto col = loadKn5File(root / "content" / "cars" / carName / "collider.kn5");
         col && !col->root.children.empty() && !col->root.children[0].children.empty()) {
         std::printf("LOADING COLLIDER MESH FILE: content/cars/%s/collider.kn5\n", carName.c_str());
         const core::mat44f m = core::makeBodyMatrix(
-            core::mat44f{}, ci.getVector3("BASIC", "GRAPHICS_OFFSET").value_or(core::vec3f{}),
+            core::mat44f{}, ci.getFloat3("BASIC", "GRAPHICS_OFFSET"),
             // degrees · 0.017453f (CarAvatar::initCommon 0x1400d5c5e; 0x1414196dc).
-            ci.getFloat("BASIC", "GRAPHICS_PITCH_ROTATION").value_or(0.0f) * 0.017453f);
+            ci.getFloat("BASIC", "GRAPHICS_PITCH_ROTATION") * 0.017453f);
         c.initColliderMesh(col->root.children[0].children[0], m);
     }
 }

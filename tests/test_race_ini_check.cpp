@@ -27,20 +27,19 @@ int main() {
     write(root / "content/tracks/t/t.kn5", "x");
     write(root / "content/cars/c/data/lods.ini", "[LOD_0]\nFILE=c.kn5\n[LOD_1]\nFILE=c_B.kn5\n");
     write(root / "content/cars/c/c.kn5", "x");
-    const std::set<std::int32_t> keys;
 
     std::string error;
-    auto race = config::Ini::parse("[RACE]\nTRACK=t\nMODEL=c\nCARS=2\n[CAR_1]\nMODEL=-\n");
-    CHECK(!app::checkRaceIni(root, race, keys, error));
+    auto race = ks::INIReader::fromText("[RACE]\nTRACK=t\nMODEL=c\nCARS=2\n[CAR_1]\nMODEL=-\n");
+    CHECK(!app::checkRaceIni(root, race, error));
     CHECK(error == "content/cars/c/c_B.kn5   NOT FOUND!!");
     write(root / "content/cars/c/c_B.kn5", "x");
     error.clear();
-    CHECK(app::checkRaceIni(root, race, keys, error) && error.empty());
+    CHECK(app::checkRaceIni(root, race, error) && error.empty());
 
-    race = config::Ini::parse("[RACE]\nTRACK=nope\nMODEL=c\n");
-    CHECK(!app::checkRaceIni(root, race, keys, error) && error == "nope : TRACK NOT FOUND \n");
-    race = config::Ini::parse("[RACE]\nTRACK=t\nMODEL=c\nCARS=2\n[CAR_1]\nMODEL=d\n");
-    CHECK(!app::checkRaceIni(root, race, keys, error) && error == "d : Error cannot find lods.ini for car d");
+    race = ks::INIReader::fromText("[RACE]\nTRACK=nope\nMODEL=c\n");
+    CHECK(!app::checkRaceIni(root, race, error) && error == "nope : TRACK NOT FOUND \n");
+    race = ks::INIReader::fromText("[RACE]\nTRACK=t\nMODEL=c\nCARS=2\n[CAR_1]\nMODEL=d\n");
+    CHECK(!app::checkRaceIni(root, race, error) && error == "d : Error cannot find lods.ini for car d");
 
     // Hints: tyres VERSION > 4, DRS, a cockpit turbo and push-to-pass, brake
     // balance, the cut-off (no auto-blip assist, no shifter), the kicker.
@@ -52,7 +51,7 @@ int main() {
     write(root / "content/cars/c/data/drivetrain.ini",
           "[GEARBOX]\nSUPPORTS_SHIFTER=0\nAUTO_CUTOFF_TIME=150\n[AUTOBLIP]\nELECTRONIC=1\n");
     write(root / "assists.ini", "[ASSISTS]\nAUTO_BLIP=0\n");
-    const auto h = app::loadCarHints(root, "c", root / "assists.ini", keys);
+    const auto h = app::loadCarHints(root, "c", root / "assists.ini");
     CHECK(h.carName == "Car C");
     CHECK(h.hints.size() == 7);
     if (h.hints.size() == 7) {
@@ -64,9 +63,11 @@ int main() {
         CHECK(h.hints[5] == "Automatic Engine Cut Off: No need to close the gas for upshifts");
         CHECK(h.hints[6] == "Electronic Kicker: No need to blip the gas for downshifts");
     }
-    // The auto-blip assist removes the cut-off line only.
+    // The auto-blip assist removes the cut-off line only. The file changed:
+    // INIReader's cache cleared first, as the original's readers do.
     write(root / "assists.ini", "[ASSISTS]\nAUTO_BLIP=1\n");
-    CHECK(app::loadCarHints(root, "c", root / "assists.ini", keys).hints.size() == 6);
+    ks::INIReader::clearCache();
+    CHECK(app::loadCarHints(root, "c", root / "assists.ini").hints.size() == 6);
     fs::remove_all(root);
     return CHECK_RESULT();
 }

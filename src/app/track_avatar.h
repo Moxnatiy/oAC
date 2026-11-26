@@ -15,7 +15,7 @@
 // DynamicTrackManager (setDynamicGrooveVisibility), TrackAudio,
 // CameraFacing, the online branches (ACClient).
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "core/random.h"
 #include "physics/session.h"

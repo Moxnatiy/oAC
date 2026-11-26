@@ -8,7 +8,7 @@
 
 namespace oac::app {
 
-VirtualMirrorRenderer::VirtualMirrorRenderer(render::Node& rootNode, const config::Ini* gameplayIni, bool useMousePitstop,
+VirtualMirrorRenderer::VirtualMirrorRenderer(render::Node& rootNode, const ks::INIReader* gameplayIni, bool useMousePitstop,
                                              bool isVrConnected) {
     auto node = std::make_unique<render::Node>("VIRTUAL_MIRROR");
     nodeVirtualMirror = node.get();
@@ -19,7 +19,7 @@ VirtualMirrorRenderer::VirtualMirrorRenderer(render::Node& rootNode, const confi
     }
     nodeVirtualMirror->isActive = false;
     if (gameplayIni && gameplayIni->hasSection("VIRTUAL_MIRROR"))
-        nodeVirtualMirror->isActive = gameplayIni->getInt("VIRTUAL_MIRROR", "ACTIVE").value_or(0) != 0;
+        nodeVirtualMirror->isActive = gameplayIni->getInt("VIRTUAL_MIRROR", "ACTIVE") != 0;
 }
 
 void VirtualMirrorRenderer::update(bool f11Down, bool useMousePitstop, bool isVrConnected) {

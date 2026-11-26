@@ -6,7 +6,7 @@
 // below −SLIP_RATIO_LIMIT, else 1 — Tyre's brake torque is multiplied by it.
 
 #include "config/curve.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "physics/curve_reader.h"
 
 #include <utility>
@@ -19,7 +19,7 @@ namespace oac::physics {
 class ABS {
 public:
     // ABS::init (0x14028ec50).
-    void init(const config::Ini* electronics, const CurveReader& curves);
+    void init(const ks::INIReader* electronics, const CurveReader& curves);
     // ABS::step (0x14028f610). `speed` is Car::getSpeed (m/s), `slipRatio`
     // each tyre's status.slipRatio; writes each tyre's absOverride.
     void step(float dt, float speed, const float slipRatio[4], float absOverride[4]);

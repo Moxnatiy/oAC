@@ -79,13 +79,13 @@ that are already written and wait only for code.
 ## Generated tables
 
 
-Regenerated 2026-11-26 with the command above (`--top 60`). Per-library class tables come from `--classes <library>`: the summary above quotes `KunosSim`, `acs`, `ksCameraYebis` and `ksACCamera`.
+Regenerated 2026-11-27 with the command above (`--top 60`). Per-library class tables come from `--classes <library>`: the summary above quotes `KunosSim`, `acs`, `ksCameraYebis` and `ksACCamera`.
 
 ## The engine's own code
 
 | library | functions | code | read | read, by size | ported | ported, by size |
 |---|---|---|---|---|---|---|
-| ksPhysicsAC | 1087 | 390 KB | 323 (29.7 %) | 53.5 % | 273 (25.1 %) | 47.5 % |
+| ksPhysicsAC | 1087 | 390 KB | 323 (29.7 %) | 53.5 % | 274 (25.2 %) | 47.6 % |
 | ksTyreModel | 7 | 2 KB | 4 (57.1 %) | 88.0 % | 4 (57.1 %) | 88.0 % |
 | ksPhysicsCoreODE | 114 | 11 KB | 46 (40.4 %) | 64.4 % | 40 (35.1 %) | 60.6 % |
 | KunosSim | 729 | 184 KB | 275 (37.7 %) | 54.9 % | 253 (34.7 %) | 52.4 % |
@@ -105,7 +105,7 @@ Regenerated 2026-11-26 with the command above (`--top 60`). Per-library class ta
 | ksCommon | 186 | 48 KB | 139 (74.7 %) | 91.3 % | 139 (74.7 %) | 91.3 % |
 | ksSecurity | 6 | 2 KB | 5 (83.3 %) | 99.2 % | 1 (16.7 %) | 38.6 % |
 | acs | 5724 | 1478 KB | 516 (9.0 %) | 28.3 % | 427 (7.5 %) | 25.0 % |
-| **all Kunos code** | 11304 | 2780 KB | 1475 (13.0 %) | 31.4 % | 1242 (11.0 %) | 26.7 % |
+| **all Kunos code** | 11304 | 2780 KB | 1475 (13.0 %) | 31.4 % | 1243 (11.0 %) | 26.7 % |
 
 ## Library code (identified, not reversed — rule 15)
 
@@ -128,7 +128,7 @@ Regenerated 2026-11-26 with the command above (`--top 60`). Per-library class ta
 
 | class | functions | code | read | read, by size | ported | ported, by size |
 |---|---|---|---|---|---|---|
-| Car | 72 | 37 KB | 52 (72.2 %) | 81.8 % | 42 (58.3 %) | 73.7 % |
+| Car | 72 | 37 KB | 52 (72.2 %) | 81.8 % | 43 (59.7 %) | 74.6 % |
 | AIDriver | 43 | 33 KB | 6 (14.0 %) | 48.8 % | 5 (11.6 %) | 45.7 % |
 | Tyre | 31 | 30 KB | 24 (77.4 %) | 74.6 % | 23 (74.2 %) | 74.1 % |
 | Drivetrain | 30 | 19 KB | 19 (63.3 %) | 72.2 % | 17 (56.7 %) | 71.4 % |

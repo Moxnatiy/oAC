@@ -8,7 +8,7 @@
 // timeMult, CLOUD_SPEED) added to the Sim's game objects;
 // graphics->lightingSettings.angle = SUN_ANGLE; updateLightingSetttings.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "render/graphics_manager.h"
 
 namespace oac::render {
@@ -51,7 +51,7 @@ private:
 
 // initLighting: the SunAnimator when [LIGHTING] exists, the angle set and
 // the lighting updated.
-std::optional<SunAnimator> initLighting(const config::Ini& race, render::GraphicsManager& graphics);
+std::optional<SunAnimator> initLighting(const ks::INIReader& race, render::GraphicsManager& graphics);
 
 // TrackAvatar::TrackAvatar's lighting (0x1401c5250): <data folder>/data/
 // lighting.ini, when it opens: [LIGHTING] SUN_PITCH_ANGLE → pitchAngle,

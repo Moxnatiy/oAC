@@ -4,7 +4,7 @@
 // and Car::updateBodyMass refreshes it (0x140276c70); calcBodyMass
 // (0x14026fb70). docs/functions/ksPhysicsAC.md.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/math.h"
 #include "physics/rigid_body.h"
 
@@ -22,7 +22,7 @@ struct CarBodyMass {
 
 // initCarData's mass part: reads car.ini, sets the body's mass, prints
 // "LOCAL INERTIA: %f %f %f" as the original does.
-CarBodyMass initBodyMass(const config::Ini& carIni, RigidBody& body);
+CarBodyMass initBodyMass(const ks::INIReader& carIni, RigidBody& body);
 
 // calcBodyMass: mass minus the four suspensions' masses, plus ballast.
 float calcBodyMass(const CarBodyMass& m, const float suspensionMasses[4], float ballastKG);

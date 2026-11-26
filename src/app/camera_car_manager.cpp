@@ -7,7 +7,7 @@
 
 namespace oac::app {
 
-std::vector<CameraCarDefinition> initCameraCar(const std::optional<config::Ini>& ini) {
+std::vector<CameraCarDefinition> initCameraCar(const std::optional<ks::INIReader>& ini) {
     std::vector<CameraCarDefinition> cams;
     if (!ini) return cams;
     int count = 0;
@@ -28,11 +28,11 @@ std::vector<CameraCarDefinition> initCameraCar(const std::optional<config::Ini>&
             continue;
         }
         // getFloat3: a missing key throws in the original; (0, 0, 0) here.
-        const core::vec3f pos = ini->getVector3(sec, "POSITION").value_or(core::vec3f{});
-        core::vec3f f = ini->getVector3(sec, "FORWARD").value_or(core::vec3f{});
-        core::vec3f u = ini->getVector3(sec, "UP").value_or(core::vec3f{});
-        float fov = ini->getFloat(sec, "FOV").value_or(0.0f);
-        float exposure = ini->getFloat(sec, "EXPOSURE").value_or(0.0f);
+        const core::vec3f pos = ini->getFloat3(sec, "POSITION");
+        core::vec3f f = ini->getFloat3(sec, "FORWARD");
+        core::vec3f u = ini->getFloat3(sec, "UP");
+        float fov = ini->getFloat(sec, "FOV");
+        float exposure = ini->getFloat(sec, "EXPOSURE");
         if (fov <= 0.0f) fov = 60.0f;            // 0x42700000
         if (exposure <= 0.0f) exposure = 40.0f;  // 0x42200000
         // The normalisations (0x1400d50bd..): length sqrt((x² + y²) + z²)
@@ -71,7 +71,7 @@ std::vector<CameraCarDefinition> initCameraCar(const std::optional<config::Ini>&
         m.M41 = pos.x; m.M42 = pos.y; m.M43 = pos.z; m.M44 = 1.0f;
         d.fov = fov;
         d.exposure = exposure;
-        if (ini->hasKey(sec, "EXTERNAL_SOUND")) d.externalSound = ini->getInt(sec, "EXTERNAL_SOUND").value_or(0) != 0;
+        if (ini->hasKey(sec, "EXTERNAL_SOUND")) d.externalSound = ini->getInt(sec, "EXTERNAL_SOUND") != 0;
         cams.push_back(d);
     }
     return cams;

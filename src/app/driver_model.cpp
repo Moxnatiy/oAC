@@ -4,25 +4,21 @@
 #include "core/file.h"
 #include "core/transform.h"
 #include "gfx/camera.h"
+#include "kscommon/path.h"
 #include "model/knh.h"
 
 #include <cmath>
 #include <cstdio>
-#include <system_error>
 
 namespace oac::app {
 
 namespace {
 
-bool fileExists(const std::filesystem::path& p) {
-    std::error_code ec;
-    return std::filesystem::is_regular_file(p, ec);
-}
+// Path::fileExists(p, false) (0x1402305e0) and Path::folderExists
+// (0x140230860), ks::Path.
+bool fileExists(const std::filesystem::path& p) { return ks::Path::fileExists(p.string(), false); }
 
-bool folderExists(const std::filesystem::path& p) {
-    std::error_code ec;
-    return std::filesystem::is_directory(p, ec);
-}
+bool folderExists(const std::filesystem::path& p) { return ks::Path::folderExists(ks::widen(p.string())); }
 
 // The game's paths use `\` inside the ini values; the install is read with `/`.
 std::string slashes(std::string s) {
@@ -36,7 +32,7 @@ std::string slashes(std::string s) {
 // starts with `\`: driver_SUIT\sparco\white); added when it exists; then,
 // whether or not it did, from its last `\` the prefix + "_nm"
 // (driver_SUIT\sparco\_nm), added when it exists.
-void loadDriverSkin(const std::filesystem::path& root, const config::Ini& ini, const std::string& section,
+void loadDriverSkin(const std::filesystem::path& root, const ks::INIReader& ini, const std::string& section,
                     const std::string& key, std::vector<std::string>& out) {
     if (!ini.hasKey(section, key)) return;
     const std::string folder = "content/texture/driver_" + key + ini.getString(section, key);
@@ -60,14 +56,14 @@ std::vector<std::string> driverSkinFolders(const DriverModelFiles& f) {
     const std::string section = f.driver3d->getString("MODEL", "NAME");
     bool done = false;
     if (f.car0) {
-        if (const auto ds = config::Ini::load((f.documents / "cfg" / "driverskin.ini").string()); ds && ds->hasSection(section)) {
+        if (const auto ds = ks::INIReader::open((f.documents / "cfg" / "driverskin.ini").string()); ds && ds->hasSection(section)) {
             for (const char* k : {"SUIT", "GLOVES", "HELMET"}) loadDriverSkin(f.root, *ds, section, k, out);
             done = true;
         }
     }
     const std::string skinDir = "content/cars/" + f.unixName + "/skins/" + f.skin;
     if (!done) {
-        if (const auto si = config::Ini::load((f.root / skinDir / "skin.ini").string()); si && si->hasSection(section)) {
+        if (const auto si = ks::INIReader::open((f.root / skinDir / "skin.ini").string()); si && si->hasSection(section)) {
             for (const char* k : {"SUIT", "GLOVES", "HELMET"}) loadDriverSkin(f.root, *si, section, k, out);
             done = true;
         }
@@ -91,19 +87,16 @@ DriverModel::DriverModel(const DriverModelFiles& f, bool hr, std::unique_ptr<ren
     : isHR(hr) {
     driverRoot = root.get();
     // drivetrain.ini [GEARBOX] CHANGE_DN_TIME (ms) · 0.001f (0x3a83126f).
-    if (f.drivetrain) {
-        if (const auto v = f.drivetrain->getFloat("GEARBOX", "CHANGE_DN_TIME"))
-            gearChangeTimer = static_cast<double>(*v * 0.00100000005f);
-    }
-    const config::Ini* ini = f.driver3d;
+    if (f.drivetrain) gearChangeTimer = static_cast<double>(f.drivetrain->getFloat("GEARBOX", "CHANGE_DN_TIME") * 0.00100000005f);
+    const ks::INIReader* ini = f.driver3d;
     if (ini) {
         if (ini->hasKey("HEADER", "VERSION"))
-            driverIniVersion = static_cast<unsigned short>(ini->getInt("HEADER", "VERSION").value_or(1));
-        shiftHandsInverted = 0 < ini->getInt("SHIFT_ANIMATION", "INVERT_SHIFTING_HANDS").value_or(0);
+            driverIniVersion = static_cast<unsigned short>(ini->getInt("HEADER", "VERSION"));
+        shiftHandsInverted = 0 < ini->getInt("SHIFT_ANIMATION", "INVERT_SHIFTING_HANDS");
         if (ini->hasSection("HEAD_ANIMATION")) {
-            headAnimationMult = ini->getFloat("HEAD_ANIMATION", "SPEED").value_or(headAnimationMult);
+            headAnimationMult = ini->getFloat("HEAD_ANIMATION", "SPEED");
             // MAX_DEGREES · 0.017453f (0x3c8ef998).
-            headMaxRAD = ini->getFloat("HEAD_ANIMATION", "MAX_DEGREES").value_or(0.0f) * 0.0174530004f;
+            headMaxRAD = ini->getFloat("HEAD_ANIMATION", "MAX_DEGREES") * 0.0174530004f;
         }
     }
     // "USING DEFAULT DRIVER SYSTEM" (driver_base_pos.knh exists — the
@@ -130,7 +123,7 @@ DriverModel::DriverModel(const DriverModelFiles& f, bool hr, std::unique_ptr<ren
         steerAnimation = std::make_unique<render::Animation>();
         steerAnimation->load(f.root, steerPath);
         steerPlayer = std::make_unique<render::AnimationPlayer>(*steerAnimation, driverRoot, render::AnimationAddingMode::eAllNodes);
-        if (ini) animationLock = ini->getFloat("STEER_ANIMATION", "LOCK").value_or(0.0f);
+        if (ini) animationLock = ini->getFloat("STEER_ANIMATION", "LOCK");
     }
     // The shift animations (drivermodel_ctor_f.c, after steer.ksanim).
     // animations/shift.ksanim exists → the H shifter (shiftDownPlayer
@@ -174,11 +167,11 @@ DriverModel::DriverModel(const DriverModelFiles& f, bool hr, std::unique_ptr<ren
             shiftPlayer->activateNodes(target);
         }
         if (ini) {
-            preLoadRPM = ini->getInt("SHIFT_ANIMATION", "PRELOAD_RPM").value_or(0);
+            preLoadRPM = ini->getInt("SHIFT_ANIMATION", "PRELOAD_RPM");
             // Each multiplier 1000.0f (0x447a0000) / the key's ms (a
             // missing key 0 → inf); non-finite → 2 (blend) or 1 with an
             // error — the original's static and negative strings swapped.
-            auto ms = [&](const char* k) { return ini->getFloat("SHIFT_ANIMATION", k).value_or(0.0f); };
+            auto ms = [&](const char* k) { return ini->getFloat("SHIFT_ANIMATION", k); };
             shiftTimings.blendTimeMult = 1000.0f / ms("BLEND_TIME");
             shiftTimings.positiveTimeMult = 1000.0f / ms("POSITIVE_TIME");
             shiftTimings.staticTimeMult = 1000.0f / ms("STATIC_TIME");
@@ -216,11 +209,11 @@ DriverModel::DriverModel(const DriverModelFiles& f, bool hr, std::unique_ptr<ren
         // filterToLerpDeltaK), PITCH_MAX_DEG, YAW_MAX_DEG, ROLL_MAX_DEG,
         // MAX_G; without the section the default filter is divided too.
         if (ini->hasSection("HEAD_MOVEMENT")) {
-            headMovement.filter = ini->getFloat("HEAD_MOVEMENT", "FILTER").value_or(0.0f) / 0.0166666675f;
-            headMovement.pitchMaxDeg = ini->getFloat("HEAD_MOVEMENT", "PITCH_MAX_DEG").value_or(0.0f);
-            headMovement.yawMaxDeg = ini->getFloat("HEAD_MOVEMENT", "YAW_MAX_DEG").value_or(0.0f);
-            headMovement.rollMaxDeg = ini->getFloat("HEAD_MOVEMENT", "ROLL_MAX_DEG").value_or(0.0f);
-            headMovement.maxG = ini->getFloat("HEAD_MOVEMENT", "MAX_G").value_or(0.0f);
+            headMovement.filter = ini->getFloat("HEAD_MOVEMENT", "FILTER") / 0.0166666675f;
+            headMovement.pitchMaxDeg = ini->getFloat("HEAD_MOVEMENT", "PITCH_MAX_DEG");
+            headMovement.yawMaxDeg = ini->getFloat("HEAD_MOVEMENT", "YAW_MAX_DEG");
+            headMovement.rollMaxDeg = ini->getFloat("HEAD_MOVEMENT", "ROLL_MAX_DEG");
+            headMovement.maxG = ini->getFloat("HEAD_MOVEMENT", "MAX_G");
         } else {
             headMovement.filter = headMovement.filter / 0.0166666675f;
         }
@@ -237,7 +230,7 @@ DriverModel::DriverModel(const DriverModelFiles& f, bool hr, std::unique_ptr<ren
     // system/cfg/assetto_corsa.ini [DRIVER] HIDE (or Sim::isVrRoom — false
     // here): the root inactive; forceHidden read back from it.
     if (f.acIni && f.acIni->hasSection("DRIVER")) {
-        const bool hide = f.acIni->getInt("DRIVER", "HIDE").value_or(0) != 0;
+        const bool hide = f.acIni->getInt("DRIVER", "HIDE") != 0;
         driverRoot->isActive = !hide;
         forceHidden = !driverRoot->isActive;
     }

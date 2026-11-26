@@ -18,7 +18,7 @@ int main() {
     physics.ambientTemperature = 26.0f;
     const CurveReader noCurves = [](const std::string&) -> std::optional<config::Curve> { return std::nullopt; };
 
-    const auto ini = config::Ini::parse("[HEADER]\nVERSION=1\nCOAST_CURVE=FROM_COAST_REF\n"
+    const auto ini = ks::INIReader::fromText("[HEADER]\nVERSION=1\nCOAST_CURVE=FROM_COAST_REF\n"
                                         "[ENGINE_DATA]\nINERTIA=0.16\nMINIMUM=850\nLIMITER=8500\nLIMITER_HZ=40\n"
                                         "[COAST_REF]\nRPM=8500\nTORQUE=60\nNON_LINEARITY=0\n");
     Engine e(physics, ini, noCurves);
@@ -48,7 +48,7 @@ int main() {
     CHECK(e.limiterOn == 7 && e.lastInput.gasInput == 0.0f && e.status.isLimiterOn);
 
     // [COAST_REF] with NON_LINEARITY: the quadratic term.
-    const auto ini2 = config::Ini::parse("[HEADER]\nCOAST_CURVE=FROM_COAST_REF\n[ENGINE_DATA]\nMINIMUM=1000\n"
+    const auto ini2 = ks::INIReader::fromText("[HEADER]\nCOAST_CURVE=FROM_COAST_REF\n[ENGINE_DATA]\nMINIMUM=1000\n"
                                          "[COAST_REF]\nRPM=8000\nTORQUE=50\nNON_LINEARITY=0.5\n");
     Engine e2(physics, ini2, noCurves);
     CHECK(e2.data.coast1 == -(50.0f / (0.5f * 8000.0f - 1000.0f)));

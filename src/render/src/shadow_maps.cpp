@@ -1,6 +1,6 @@
 #include "render/shadow_maps.h"
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/crt.h"
 #include "core/transform.h"
 #include "render/pvs_processor.h"
@@ -76,9 +76,9 @@ ShadowMaps::ShadowMaps(GraphicsManager& g, int size) : graphics_(g) {
     g.setShadowMapBias(shadowBias_ * 1.79999995f * k001, shadowBias_ * 19.2000008f * k001,
                        shadowBias_ * 160.0f * k001);
     // system/cfg/lighting.ini [LIGHT] LIGHT_HEIGHT → every height.
-    if (const auto ini = config::Ini::load((g.resourceStore->root() / "system" / "cfg" / "lighting.ini").string())) {
-        if (ini->hasSection("LIGHT")) {
-            for (ShadowMapSettings& s : shadowMapSettings_) s.height = ini->getFloat("LIGHT", "LIGHT_HEIGHT").value_or(0.0f);
+    if (const ks::INIReader ini((g.resourceStore->root() / "system" / "cfg" / "lighting.ini").string()); ini.ready) {
+        if (ini.hasSection("LIGHT")) {
+            for (ShadowMapSettings& s : shadowMapSettings_) s.height = ini.getFloat("LIGHT", "LIGHT_HEIGHT");
         }
     }
 }

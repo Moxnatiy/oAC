@@ -13,7 +13,7 @@
 // precalculatePowerAndTorque.
 
 #include "config/curve.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "physics/curve_reader.h"
 
 #include <functional>
@@ -48,7 +48,7 @@ struct EngineInput {
 class Engine {
 public:
     // Engine::Engine (0x1402852b0) then init (0x140285e10): loadINI, reset.
-    Engine(const PhysicsEngine& physics, const config::Ini& engineIni, const CurveReader& curves);
+    Engine(const PhysicsEngine& physics, const ks::INIReader& engineIni, const CurveReader& curves);
 
     void step(const EngineInput& input, float dt); // 0x1402880e0
     void reset() { lifeLeft = 1000.0; }            // 0x140287f90 (no turbos to reset)
@@ -89,7 +89,7 @@ public:
     int getLimiterRPM() const { return static_cast<int>(static_cast<float>(data.limiter) * limiterMultiplier); }
 
 private:
-    void loadINI(const config::Ini& ini, const CurveReader& curves); // 0x140286100
+    void loadINI(const ks::INIReader& ini, const CurveReader& curves); // 0x140286100
     const PhysicsEngine& physics_;
 };
 

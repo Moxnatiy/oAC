@@ -9,7 +9,7 @@
 
 namespace oac::physics {
 
-Drivetrain::Drivetrain(const PhysicsEngine& physics, const config::Ini& ini, const config::Ini& engineIni,
+Drivetrain::Drivetrain(const PhysicsEngine& physics, const ks::INIReader& ini, const ks::INIReader& engineIni,
                        const CurveReader& curves, Tyre* const tyres[4])
     : acEngine(physics, engineIni, curves) {
     // init (0x140266dc0), after Engine::init (the member above).
@@ -40,30 +40,30 @@ Drivetrain::Drivetrain(const PhysicsEngine& physics, const config::Ini& ini, con
     // KERS / ERS torque generators, initControllers: not ported.
 }
 
-void Drivetrain::loadINI(const config::Ini& ini, Tyre* const tyres[4]) {
+void Drivetrain::loadINI(const ks::INIReader& ini, Tyre* const tyres[4]) {
     // Drivetrain::loadINI (0x140267440).
-    const int version = ini.hasSection("HEADER") ? ini.getInt("HEADER", "VERSION").value_or(0) : 0;
+    const int version = ini.hasSection("HEADER") ? ini.getInt("HEADER", "VERSION") : 0;
     if (1 < version && ini.hasSection("DAMAGE")) {
-        damageRpmWindow = static_cast<double>(ini.getFloat("DAMAGE", "RPM_WINDOW_K").value_or(0.0f));
+        damageRpmWindow = static_cast<double>(ini.getFloat("DAMAGE", "RPM_WINDOW_K"));
     }
-    const int count = ini.getInt("GEARS", "COUNT").value_or(0);
+    const int count = ini.getInt("GEARS", "COUNT");
     auto addGear = [&](const std::string& name, double r) {
         std::printf("ADDING GEAR:%s\n", name.c_str());
         gears.push_back({r, name});
     };
-    addGear("R", static_cast<double>(ini.getFloat("GEARS", "GEAR_R").value_or(0.0f)));
+    addGear("R", static_cast<double>(ini.getFloat("GEARS", "GEAR_R")));
     addGear("N", 0.0);
     for (int i = 1; i <= count; ++i) {
-        addGear(std::to_string(i), static_cast<double>(ini.getFloat("GEARS", "GEAR_" + std::to_string(i)).value_or(0.0f)));
+        addGear(std::to_string(i), static_cast<double>(ini.getFloat("GEARS", "GEAR_" + std::to_string(i))));
     }
-    finalRatio = ini.getFloat("GEARS", "FINAL").value_or(0.0f);
-    diffPowerRamp = ini.getFloat("DIFFERENTIAL", "POWER").value_or(0.0f);
-    diffCoastRamp = ini.getFloat("DIFFERENTIAL", "COAST").value_or(0.0f);
+    finalRatio = ini.getFloat("GEARS", "FINAL");
+    diffPowerRamp = ini.getFloat("DIFFERENTIAL", "POWER");
+    diffCoastRamp = ini.getFloat("DIFFERENTIAL", "COAST");
     if (1.0f <= diffPowerRamp && 1.0f <= diffCoastRamp) {
         diffType = DifferentialType::Spool;
         std::printf("Activating differential spool code\n");
     }
-    diffPreLoad = ini.getFloat("DIFFERENTIAL", "PRELOAD").value_or(0.0f);
+    diffPreLoad = ini.getFloat("DIFFERENTIAL", "PRELOAD");
     const std::string type = ini.getString("TRACTION", "TYPE");
     if (type == "FWD") {
         tractionType = TractionType::FWD;
@@ -78,26 +78,26 @@ void Drivetrain::loadINI(const config::Ini& ini, Tyre* const tyres[4]) {
     } else {
         std::printf("ERROR: TRACTION TYPE NOT FOUND\n");
     }
-    gearUpTime = static_cast<double>(ini.getFloat("GEARBOX", "CHANGE_UP_TIME").value_or(0.0f) * 0.001f);
-    gearDnTime = static_cast<double>(ini.getFloat("GEARBOX", "CHANGE_DN_TIME").value_or(0.0f) * 0.001f);
+    gearUpTime = static_cast<double>(ini.getFloat("GEARBOX", "CHANGE_UP_TIME") * 0.001f);
+    gearDnTime = static_cast<double>(ini.getFloat("GEARBOX", "CHANGE_DN_TIME") * 0.001f);
     if (gearDnTime == 0.0) gearDnTime = 0.15;
     if (gearUpTime == 0.0) gearUpTime = 0.1;
-    autoCutOffTime = static_cast<double>(ini.getFloat("GEARBOX", "AUTO_CUTOFF_TIME").value_or(0.0f)) * 0.001;
-    isShifterSupported = ini.getInt("GEARBOX", "SUPPORTS_SHIFTER").value_or(0) != 0;
+    autoCutOffTime = static_cast<double>(ini.getFloat("GEARBOX", "AUTO_CUTOFF_TIME")) * 0.001;
+    isShifterSupported = ini.getInt("GEARBOX", "SUPPORTS_SHIFTER") != 0;
     // [DOWNSHIFT_PROTECTION], only when the car has no H shifter.
     if (ini.hasSection("DOWNSHIFT_PROTECTION") && !isShifterSupported) {
-        downshiftProtection.isActive = ini.getInt("DOWNSHIFT_PROTECTION", "ACTIVE").value_or(0) != 0;
-        downshiftProtection.isDebug = ini.getInt("DOWNSHIFT_PROTECTION", "DEBUG").value_or(0) != 0;
-        downshiftProtection.overrev = ini.getInt("DOWNSHIFT_PROTECTION", "OVERREV").value_or(0);
-        downshiftProtection.lockN = ini.getInt("DOWNSHIFT_PROTECTION", "LOCK_N").value_or(0) != 0;
+        downshiftProtection.isActive = ini.getInt("DOWNSHIFT_PROTECTION", "ACTIVE") != 0;
+        downshiftProtection.isDebug = ini.getInt("DOWNSHIFT_PROTECTION", "DEBUG") != 0;
+        downshiftProtection.overrev = ini.getInt("DOWNSHIFT_PROTECTION", "OVERREV");
+        downshiftProtection.lockN = ini.getInt("DOWNSHIFT_PROTECTION", "LOCK_N") != 0;
     }
-    clutchMaxTorque = static_cast<double>(ini.getFloat("CLUTCH", "MAX_TORQUE").value_or(0.0f));
+    clutchMaxTorque = static_cast<double>(ini.getFloat("CLUTCH", "MAX_TORQUE"));
     if (clutchMaxTorque == 0.0) clutchMaxTorque = 450.0;
-    validShiftRPMWindow = static_cast<double>(ini.getFloat("GEARBOX", "VALID_SHIFT_RPM_WINDOW").value_or(0.0f));
+    validShiftRPMWindow = static_cast<double>(ini.getFloat("GEARBOX", "VALID_SHIFT_RPM_WINDOW"));
     orgRpmWindow = validShiftRPMWindow;
-    controlsWindowGain = static_cast<double>(ini.getFloat("GEARBOX", "CONTROLS_WINDOW_GAIN").value_or(0.0f));
+    controlsWindowGain = static_cast<double>(ini.getFloat("GEARBOX", "CONTROLS_WINDOW_GAIN"));
     if (validShiftRPMWindow == 0.0) validShiftRPMWindow = 500.0;
-    const float gearboxInertia = ini.getFloat("GEARBOX", "INERTIA").value_or(0.0f);
+    const float gearboxInertia = ini.getFloat("GEARBOX", "INERTIA");
     if (gearboxInertia != 0.0f) {
         clutchInertia = gearboxInertia;
         drive.inertia = static_cast<double>(gearboxInertia);

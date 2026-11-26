@@ -10,7 +10,7 @@
 // Mouse steering (getMouseSteering, GetCursorPos / GetWindowRect): not
 // ported — MOUSE_STEER is read, its branch is not.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "physics/car_controls.h"
 
 #include <functional>
@@ -20,11 +20,6 @@ namespace oac::physics {
 class Car;
 class AISpline;
 
-// INIReader::getHex (0x140235a70): getString into a wstringstream; "" (a
-// missing key) → −1; else `>> hex >> int` (a value with no hex number:
-// the stream's failed extraction, 0).
-int iniGetHex(const config::Ini& ini, const std::string& section, const std::string& key);
-
 class KeyboardCarControl : public ICarControlsProvider {
 public:
     using KeyDown = std::function<bool(int vk)>;
@@ -33,7 +28,7 @@ public:
     // below, the car's autoClutch.useAutoOnStart and useAutoOnChange true,
     // validate, the track's best-lap spline, then readFromIni(controlsIni)
     // when the file was opened (null: not).
-    KeyboardCarControl(Car& car, const AISpline& aiSpline, const config::Ini* controlsIni, KeyDown keyDown);
+    KeyboardCarControl(Car& car, const AISpline& aiSpline, const ks::INIReader* controlsIni, KeyDown keyDown);
 
     // acquireControls (0x14010f2e0).
     void acquireControls(CarControls& controls, float dt, const CarControlsInput& in) override;
@@ -47,7 +42,7 @@ public:
 
     // readFromIni (0x14010ff60): cfg/controls.ini's [KEYBOARD] and the
     // actions' [<NAME>] KEY.
-    void readFromIni(const config::Ini& ini);
+    void readFromIni(const ks::INIReader& ini);
     // computeGasCoefficient (0x14010f6f0).
     float computeGasCoefficient(float dt);
     // getKeyboardSteering (0x14010faa0).

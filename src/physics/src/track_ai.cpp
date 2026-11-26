@@ -6,7 +6,7 @@
 
 namespace oac::physics {
 
-void initStartingBounds(TrackAI& ai, const config::Ini* ini) {
+void initStartingBounds(TrackAI& ai, const ks::INIReader* ini) {
     ai.startingBounds.clear();
     if (!ini) return;
     const std::uint32_t count = ai.bestLapSpline.spline.pointsCount();
@@ -15,8 +15,8 @@ void initStartingBounds(TrackAI& ai, const config::Ini* ini) {
     for (int k = 0;; ++k) {
         const std::string section = "BOUND_" + std::to_string(k);
         if (!ini->hasSection(section)) break;
-        const float lo = ini->getFloat(section, "MIN").value_or(0.0f);
-        const float hi = ini->getFloat(section, "MAX").value_or(0.0f);
+        const float lo = ini->getFloat(section, "MIN");
+        const float hi = ini->getFloat(section, "MAX");
         ai.startingBounds.push_back({static_cast<std::uint32_t>(static_cast<std::int64_t>(lo * n)),
                                      static_cast<std::uint32_t>(static_cast<std::int64_t>(hi * n))});
     }

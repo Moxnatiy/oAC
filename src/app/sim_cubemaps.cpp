@@ -1,6 +1,6 @@
 #include "sim_cubemaps.h"
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/file.h"
 #include "model/kn5.h"
 #include "render/graphics_manager.h"
@@ -19,17 +19,17 @@ void SceneCubeMap::setCubemapSize(unsigned size) {
 
 void initCubemaps(SceneCubeMap& cube, const std::filesystem::path& documentsVideoIni) {
     unsigned size = 0x200;
-    if (const auto ini = config::Ini::load(documentsVideoIni.string())) {
+    if (const auto ini = ks::INIReader::open(documentsVideoIni.string())) {
         // getInt: a missing or empty value is 0 (ksCommon.md, "Getters").
-        size = static_cast<unsigned>(ini->getInt("CUBEMAP", "SIZE").value_or(0));
-        int faces = ini->getInt("CUBEMAP", "FACES_PER_FRAME").value_or(0);
+        size = static_cast<unsigned>(ini->getInt("CUBEMAP", "SIZE"));
+        int faces = ini->getInt("CUBEMAP", "FACES_PER_FRAME");
         if (faces < 7) {
             if (faces < 0) faces = 0;
         } else {
             faces = 6;
         }
         cube.renderer.facesPerFrame = faces;
-        const float farPlane = ini->getFloat("CUBEMAP", "FARPLANE").value_or(0.0f);
+        const float farPlane = ini->getFloat("CUBEMAP", "FARPLANE");
         if (farPlane != 0.0f) cube.renderer.setCameraNearFarPlanes(0.00999999978f, farPlane); // 0x3c23d70a
         // The groove handlers (evOnRenderBegin/End → TrackAvatar::
         // setDynamicGrooveVisibility, lambdas 0x1401969f0 / 0x140196bc0):

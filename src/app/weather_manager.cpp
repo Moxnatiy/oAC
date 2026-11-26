@@ -1,6 +1,6 @@
 #include "weather_manager.h"
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "render/graphics_manager.h"
 #include "render/sky_box.h"
 #include "render/weather_generator.h"
@@ -17,8 +17,8 @@ void WeatherManager::applyCustomWeather(const std::string& name, render::Graphic
     const std::filesystem::path root = g.resourceStore->root();
     float mult = 1.0f; // 0x3f800000
     if (!g.videoSettings.ppHDREnabled) {
-        if (const auto ini = config::Ini::load((root / curves).string()))
-            mult = ini->getFloat("HEADER", "HDR_OFF_MULT").value_or(0.0f);
+        if (const auto ini = ks::INIReader::open((root / curves).string()))
+            mult = ini->getFloat("HEADER", "HDR_OFF_MULT");
     }
     std::error_code ec;
     if (std::filesystem::is_regular_file(root / preset, ec)) render::loadWeatherPreset(preset, g, mult);

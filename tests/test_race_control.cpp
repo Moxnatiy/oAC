@@ -32,7 +32,7 @@ int main() {
     CHECK(app::timeToWString(3725000, false, false) == "1h02m");
 
     // The sessions: a lap race, a timed race, a practice; missing TYPE = 0.
-    const auto ini = config::Ini::parse("[RACE]\nCARS=5\n"
+    const auto ini = ks::INIReader::fromText("[RACE]\nCARS=5\n"
                                         "[SESSION_0]\nNAME=Practice\nTYPE=1\nDURATION_MINUTES=10\n"
                                         "[SESSION_1]\nNAME=Race\nTYPE=3\nLAPS=5\n"
                                         "[SESSION_2]\nNAME=Race\nTYPE=3\nLAPS=0\nDURATION_MINUTES=20\nADDITITIONAL_LAP=1\n"

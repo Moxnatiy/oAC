@@ -167,18 +167,17 @@ Ported 2026-11-26 (acs.md "The mirrors"); what they meet and skip:
 | the HQ path (`[MIRROR] HQ` > 0: the MS target, `kglResolveRenderTarget`, the particles through the root) | 0x140114410 | a measurement with HQ=1 | ported, not measured (the bottle runs HQ=0) |
 | the place of `CarMirrorManager::update` among CarAvatar's game objects, and of `VirtualMirrorRenderer::update` among the Sim's | — | GameObject's update order (not read) | after SuspensionAvatar; at the end of `updateGameObjects` |
 
-## ksCommon (src/kscommon) — the port's stand-ins and its callers not moved yet
+## ksCommon (src/kscommon) — where the platform stands in, and callers not ported
 
-ksCommon is ported whole (docs/functions/ksCommon.md); these are the places
-where the engine does not use it yet, or where the platform stands in.
+ksCommon is ported whole (docs/functions/ksCommon.md) and the engine uses
+it: every ini goes through `ks::INIReader` (its cache included — cleared
+where Sim::Sim clears it), the clock is `ksGetTime` since `ksInitTimer`
+(Game::Game's place in main.cpp), the paths are `ks::Path`. What remains:
 
 | function | address | called by | waits on | stand-in now | notes |
 |---|---|---|---|---|---|
-| `INIReader` (every caller) | 0x1402340a0 … | every reader of an ini | moving each caller from `config::Ini` to `ks::INIReader` | `config::Ini` (UTF-8, no cache, diagnostics instead of `errorHandler`, nullopt instead of a throw); its getVector3 / getFloat4 / stof / stoi now follow the measured rules | ksCommon.md "INIReader" |
-| `INIReader::INIReader`'s cache, `INIReader::clearCache` | 0x1402340a0, 0x140234910 | every INIReader; Sim::Sim and the FileChangeObserver users | the migration above | no cache: each read parses the file | the original re-reads a path only after clearCache |
-| `ksInitTimer`, `ksGetTime` | 0x140238aa0, 0x140238a30 | Game::Game; GameTime, RaceManager, RaceTimingServices … | the Game's clock moved to `ks::ksGetTime` | `app::nowMS()` (steady_clock since its epoch, not since ksInitTimer); log.txt's `QueryPerformanceFrequency: %f` line not printed | ksCommon.md "Time" |
-| `ksTimeSyncAndCheck`, `ksTimerForceTGT` | 0x140238b30, 0x140238bc0 | GameTime::update, wWinMain | the clock above | not called | — |
-| `ksSetCurrentThreadAffinityMask`, `ksGetNumberOfProcessors` | 0x140239bc0, 0x140239a40 | PhysicsDriveThread, PhysicsEngine | — | ported with the platform's stand-ins (macOS has no affinity mask: the failure line); not called yet | — |
+| `ksTimeSyncAndCheck`, `ksTimerForceTGT` | 0x140238b30, 0x140238bc0 | GameTime::update, wWinMain ([TIMER] FORCE_TGT) | how wWinMain passes FORCE_TGT, GameTime::update's call (not read) | not called: `isUsingQPT` stays 1, the counter's clock | ksCommon.md "Time" |
+| `ksSetCurrentThreadAffinityMask` | 0x140239bc0 | PhysicsDriveThread | — | ported (macOS has no affinity mask: the failure line); not called | — |
 | `ksGetOSVersionString` | 0x140239a60 | BenchmarkMode::generateResultString | phase 3's benchmark result | `""` (GetVersionExA's failure branch) | — |
 | `Path::getFiles` / `getFolders`' order | 0x140230b00, 0x140231260 | md5Folder, RaceManager::getModelSkins, the clouds … | a measurement of Wine's `_wfindfirst` order | sorted by name | acs.md "getModelSkins" |
 | `FileChangeObserver` users | — | CarBrakeLights, CarColliderManager, DigitalInstruments, DigitalPanels, Flames, ConsoleRefreshInstruments | those objects (phase 2) | — | every 2 s they clear the INIReader cache and re-read |

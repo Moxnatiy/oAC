@@ -5,7 +5,7 @@
 // cockpit and chase views, toggled with F11. docs/functions/acs.md "The
 // mirrors".
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "kscommon/trigger.h"
 #include "render/resource_store.h"
 #include "render/scene.h"
@@ -19,7 +19,7 @@ public:
     // the caller's to register (renderVirtualMirror). With useMousePitstop
     // and no VR the node is active; else inactive, then Documents'
     // cfg/gameplay.ini [VIRTUAL_MIRROR] ACTIVE ≠ 0 when the section exists.
-    VirtualMirrorRenderer(render::Node& rootNode, const config::Ini* gameplayIni, bool useMousePitstop, bool isVrConnected);
+    VirtualMirrorRenderer(render::Node& rootNode, const ks::INIReader* gameplayIni, bool useMousePitstop, bool isVrConnected);
     // update(dt) (0x1401d2190): F11's press (Trigger::ignoreSubsequentTrue
     // on GetAsyncKeyState(0x7a)) without VR: with useMousePitstop the node
     // forced active, else toggled. The system message each time

@@ -31,7 +31,7 @@ float clampf(float x, float lo, float hi) {
     return x;
 }
 
-float getF(const config::Ini& ini, const std::string& s, const char* k) { return ini.getFloat(s, k).value_or(0.0f); }
+float getF(const ks::INIReader& ini, const std::string& s, const char* k) { return ini.getFloat(s, k); }
 
 // ksCalcSlipAngleRAD (0x1402cb080).
 float slipAngleRAD(float vy, float vx) { return vx != 0.0f ? crt::atanf(-(vy / std::fabs(vx))) : 0.0f; }
@@ -148,7 +148,7 @@ namespace {
 
 // One compound section of Tyre::initCompounds (0x140280800), with the parts
 // of setCompound (0x1402834e0) that fill the SCTM.
-TyreCompound readCompound(const config::Ini& ini, const std::string& s, int version) {
+TyreCompound readCompound(const ks::INIReader& ini, const std::string& s, int version) {
     TyreCompound c;
     SCTM& sctm = c.scTM;
     c.name = ini.getString(s, "NAME");
@@ -272,7 +272,7 @@ TyreCompound readCompound(const config::Ini& ini, const std::string& s, int vers
 
 } // namespace
 
-Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, int index, bool driven,
+Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const ks::INIReader& ini, int index, bool driven,
            const PhysicsEngine& physics, const CurveReader& curves, const float* carSpeed, RigidBody* carBody)
     : hub_(hub), track_(track), index_(index), driven_(driven) {
     carBody_ = carBody;
@@ -285,10 +285,10 @@ Tyre::Tyre(Suspension& hub, const TrackSurfaces& track, const config::Ini& ini, 
     // then <section>_1, _2, … while the section exists (the name built with a
     // stringstream, "_" and the index only for n > 0); the thermal section
     // THERMAL_FRONT / THERMAL_REAR the same way.
-    version_ = ini.getInt("HEADER", "VERSION").value_or(0);
+    version_ = ini.getInt("HEADER", "VERSION");
     // [VIRTUALKM] USE_LOAD ≠ 0 → useLoadForVKM (initCompounds, 0x140280c57..
     // 0x140280d04).
-    if (ini.hasSection("VIRTUALKM")) useLoadForVKM_ = ini.getInt("VIRTUALKM", "USE_LOAD").value_or(0) != 0;
+    if (ini.hasSection("VIRTUALKM")) useLoadForVKM_ = ini.getInt("VIRTUALKM", "USE_LOAD") != 0;
     if (ini.hasSection("ADDITIONAL1")) {
         blanketTemperature_ = getF(ini, "ADDITIONAL1", "BLANKETS_TEMP");
         pressureTemperatureGain_ = getF(ini, "ADDITIONAL1", "PRESSURE_TEMPERATURE_GAIN");

@@ -1,6 +1,6 @@
 #include "render/sky_box.h"
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/crt.h"
 #include "render/camera_pass.h"
 #include "render/gl_renderer.h"
@@ -16,7 +16,7 @@
 
 namespace oac::render {
 
-SkyBox::SkyBox(GraphicsManager& g, const config::Ini* raceIni, core::CrtRandom& rng) : graphics(g) {
+SkyBox::SkyBox(GraphicsManager& g, const ks::INIReader* raceIni, core::CrtRandom& rng) : graphics(g) {
     mesh_ = buildHemiSphere(10.0f, 12); // 0x41200000, 0xc
     auto material = std::make_shared<Material>("SKYBOX MATERIAL", &g);
     mesh_->material = material;
@@ -29,8 +29,8 @@ SkyBox::SkyBox(GraphicsManager& g, const config::Ini* raceIni, core::CrtRandom& 
         updateCloudsGeneration(raceIni->getString("WEATHER", "NAME"), rng);
     cloudsShader = g.getShader("ksClouds");
     cubemapSkyShader = g.getShader("ksSkyCubemap");
-    if (const auto ini = config::Ini::load((g.resourceStore->root() / "system" / "cfg" / "graphics.ini").string())) {
-        skyboxGain_ = ini->getFloat("DX11", "SKYBOX_REFLECTION_GAIN").value_or(0.0f);
+    if (const ks::INIReader ini((g.resourceStore->root() / "system" / "cfg" / "graphics.ini").string()); ini.ready) {
+        skyboxGain_ = ini.getFloat("DX11", "SKYBOX_REFLECTION_GAIN");
     }
 }
 
@@ -69,16 +69,16 @@ void SkyBox::updateCloudsGeneration(const std::string& name, core::CrtRandom& rn
     clouds.clear();
     cloudTextures.clear();
     const auto root = graphics.resourceStore->root();
-    if (const auto ini = config::Ini::load((root / ("content/weather/" + name + "/weather.ini")).string())) {
-        if (ini->hasSection("CLOUDS")) {
-            cloudHeight = ini->getFloat("CLOUDS", "HEIGHT").value_or(0.0f);
-            cloudWidth = ini->getFloat("CLOUDS", "WIDTH").value_or(0.0f);
-            cloudRadius = ini->getFloat("CLOUDS", "RADIUS").value_or(0.0f);
+    if (const ks::INIReader ini((root / ("content/weather/" + name + "/weather.ini")).string()); ini.ready) {
+        if (ini.hasSection("CLOUDS")) {
+            cloudHeight = ini.getFloat("CLOUDS", "HEIGHT");
+            cloudWidth = ini.getFloat("CLOUDS", "WIDTH");
+            cloudRadius = ini.getFloat("CLOUDS", "RADIUS");
             // MULSS (float)worldDetail by 0.2 (0x1404ada48), then NUMBER by
             // that; CVTTSS2SI.
             const float wd = static_cast<float>(graphics.videoSettings.worldDetail) * 0.200000003f;
-            numberOfClouds = static_cast<int>(ini->getFloat("CLOUDS", "NUMBER").value_or(0.0f) * wd);
-            baseSpeedMult = ini->getFloat("CLOUDS", "BASE_SPEED_MULT").value_or(0.0f);
+            numberOfClouds = static_cast<int>(ini.getFloat("CLOUDS", "NUMBER") * wd);
+            baseSpeedMult = ini.getFloat("CLOUDS", "BASE_SPEED_MULT");
         }
     }
     // Path::getFiles("content/texture/clouds/*.dds"): the files, directories

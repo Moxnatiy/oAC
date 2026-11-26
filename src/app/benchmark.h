@@ -53,8 +53,7 @@ struct BenchmarkPose {
 // user's camera_onboard.ini (FOV, IS_WORLD_ALIGNED) and gameplay.ini
 // ([STEER_ANIMATION] MAX_DEGREES).
 std::optional<BenchmarkView> loadBenchmarkView(const std::filesystem::path& root, const std::filesystem::path& acr,
-                                               const std::filesystem::path& onboardIni,
-                                               const std::set<std::int32_t>& dlcKeys, std::string* error);
+                                               const std::filesystem::path& onboardIni, std::string* error);
 
 // The cars and the camera between frame k and k + 1 at blend t ∈ [0, 1)
 // (ReplayRecorder::getPhysicsState, 0x14015d850).

@@ -6,7 +6,7 @@
 // (CarMirrorManager) and the virtual mirror (VirtualMirrorRenderer) show.
 // docs/functions/acs.md "The mirrors".
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "render/camera.h"
 #include "render/camera_pass.h"
 #include "render/render_target.h"
@@ -34,7 +34,7 @@ public:
     // MirrorTextureRenderer(sim) (0x140113c40). `videoIni`: Documents'
     // cfg/video.ini; `acIni`: system/cfg/assetto_corsa.ini; `skyBox`: the
     // scene camera's (Camera +0x98), empty for none.
-    MirrorTextureRenderer(render::GraphicsManager& graphics, const config::Ini* videoIni, const config::Ini* acIni,
+    MirrorTextureRenderer(render::GraphicsManager& graphics, const ks::INIReader* videoIni, const ks::INIReader* acIni,
                           std::function<void(const render::RenderContext&)> skyBox);
     // ~MirrorTextureRenderer (0x1401143a0): Texture::release, the MS and
     // normal targets and the camera deleted; nullShadowRenderTarget is not

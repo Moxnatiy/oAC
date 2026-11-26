@@ -5,7 +5,7 @@
 // car.ini [GRAPHICS] USE_ANIMATED_SUSPENSIONS 0 (SuspensionAnimator, the
 // animated kind, is not ported).
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "render/scene.h"
 
 #include <array>
@@ -34,7 +34,7 @@ public:
     // carNode, the node identity and moved under it. The first call: the
     // graphics radii (get_node_radius of wheelTransforms[0] and [2]) and
     // "GRAPHICS RADIUS: %f %f".
-    void addModel(render::Node& model, const config::Ini* suspensionsIni);
+    void addModel(render::Node& model, const ks::INIReader* suspensionsIni);
 
     // update(dt) (0x1401b3840): wheelTransforms[i] and discTransforms[i] =
     // physicsState.tyreMatrix[i], susTransforms[i] = suspensionMatrix[i];

@@ -28,6 +28,25 @@ Strings: the original's are `std::wstring` with 16-bit `wchar_t`; ours are
 is bit for bit. The engine's UTF-8 strings cross in through ksDecodeUtf8 /
 ksEncodeUtf8.
 
+**The engine uses it (2026-11-27).** Every ini of the engine is an
+`ks::INIReader` — the former `config::Ini` is gone — through a thin UTF-8
+layer of ours (`INIReader(const std::string&)`, `getFloat(std::string_view,
+…)`, `getSections()`, `INIReader::open(path)` = the reader when `ready`; and
+the same for `Path::getPath` / `getFileName` / `fileExists`), each widening
+and calling the original's method. A car's data files are
+`INIReader(content/cars/<car>/data/<name>)` (`physics::carDataIni`): the
+data.acd rule is the reader's own, with `FolderEncrypter::keys` filled from
+the installed DLCs where SteamInit fills them (main.cpp). The cache is on as
+in the original; `Sim::load` clears it where Sim::Sim does (0x14019233f).
+The clock: `ksInitTimer` at Game::Game's place (log.txt's
+`QueryPerformanceFrequency` line, before `[DX11]`), `nowMS()` =
+`ksGetTime()`; the physics thread uses `ksGetQPTTime`, `ksGetSystemTime`,
+`ksGetNumberOfProcessors`, `ksSleep`. Behaviour this brought: a missing key
+read with getFloat / getInt is 0 where some callers had kept a default
+(controls.ini's KEYBOARD keys, drivetrain's CHANGE_DN_TIME for the driver,
+driver3d's HEAD_ANIMATION SPEED, lods.ini's IN / OUT) — as the original;
+no file of the install lacks those keys (the measures below unchanged).
+
 ## Time (`ksTimer.obj`)
 
 | function | address | does |
@@ -178,8 +197,8 @@ leading spaces stay. An all-blank value becomes empty.
   STRING_LONGER_THAN_1256 [%S] %S\n`; else `wcscpy_s` into 1256, **tokens 1
   and 2 by L",", token 3 by L"\n\r"** — the rest of the value ("1,2,3,4"
   gives 3); a missing token → x, y, z = 0 and errorReport(`NOT_3_ELEMENTS:
-  [s] k`). (config::Ini required exactly three comma parts until
-  2026-11-26; corrected, no value of the install changes.)
+  [s] k`). (The engine's former reader required exactly three comma parts;
+  no value of the install is affected.)
 * `getHex` (0x140235a70): the value into a wstringstream; empty → −1; else
   `>> std::hex >> int`; verbose `[%S] %S: %d\n`. Callers: the controls
   (KeyboardCarControl, JoypadCarControl, CommandManager, DIControlButton).

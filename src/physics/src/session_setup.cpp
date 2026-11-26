@@ -1,5 +1,7 @@
 #include "physics/session_setup.h"
 
+#include "kscommon/speed.h"
+
 #include <algorithm>
 #include <cstdio>
 
@@ -7,27 +9,26 @@ namespace oac::physics {
 
 namespace {
 
-// Speed::fromKMH (0x140239970): · 0.2777778f (0x1404efa18); Speed::kmh
-// (0x140058f50): · 3.6f (0x1404acd78).
-float fromKMH(float kmh) { return kmh * 0.2777778f; }
-float toKMH(float ms) { return ms * 3.6f; }
+// Speed::fromKMH / Speed::kmh (ks::Speed).
+float fromKMH(float kmh) { return ks::Speed::fromKMH(kmh).value; }
+float toKMH(float ms) { return ks::Speed(ms).kmh(); }
 
 } // namespace
 
-OfflineSessionSettings applyRaceIni(const config::Ini& race, PhysicsEngine& engine, core::CrtRandom& mainRandom) {
+OfflineSessionSettings applyRaceIni(const ks::INIReader& race, PhysicsEngine& engine, core::CrtRandom& mainRandom) {
     OfflineSessionSettings s;
-    s.fixedSetup = race.getInt("RACE", "FIXED_SETUP").value_or(0) > 0;
+    s.fixedSetup = race.getInt("RACE", "FIXED_SETUP") > 0;
     if (race.hasSection("TEMPERATURE")) {
-        engine.ambientTemperature = race.getFloat("TEMPERATURE", "AMBIENT").value_or(0.0f);
-        engine.roadTemperature = race.getFloat("TEMPERATURE", "ROAD").value_or(0.0f);
+        engine.ambientTemperature = race.getFloat("TEMPERATURE", "AMBIENT");
+        engine.roadTemperature = race.getFloat("TEMPERATURE", "ROAD");
     }
     if (race.hasSection("WIND")) {
         s.wind.present = true;
         // clamp<float>(v, 0, 40.0f) for both (0x42200000).
-        s.wind.speedMinKMH = std::clamp(race.getFloat("WIND", "SPEED_KMH_MIN").value_or(0.0f), 0.0f, 40.0f);
-        s.wind.speedMaxKMH = std::clamp(race.getFloat("WIND", "SPEED_KMH_MAX").value_or(0.0f), 0.0f, 40.0f);
+        s.wind.speedMinKMH = std::clamp(race.getFloat("WIND", "SPEED_KMH_MIN"), 0.0f, 40.0f);
+        s.wind.speedMaxKMH = std::clamp(race.getFloat("WIND", "SPEED_KMH_MAX"), 0.0f, 40.0f);
         const float speed = fromKMH(core::ksRand(mainRandom, s.wind.speedMinKMH, s.wind.speedMaxKMH));
-        float dir = race.getFloat("WIND", "DIRECTION_DEG").value_or(0.0f);
+        float dir = race.getFloat("WIND", "DIRECTION_DEG");
         if (dir < 0.0f) dir = core::ksRand(mainRandom, 0.0f, 360.0f);
         s.wind.baseDirection = dir;
         s.wind.baseSpeedKMH = toKMH(speed);
@@ -35,7 +36,7 @@ OfflineSessionSettings applyRaceIni(const config::Ini& race, PhysicsEngine& engi
     // initOffline (0x14013c109): ksRand() widened to double, · 1000.0
     // (0x141419700) + 5000.0 (0x1404abb48), into PhysicsEngine +0xc0.
     engine.lockGearboxAtStartTimeMS = static_cast<double>(core::ksRand(mainRandom)) * 1000.0 + 5000.0;
-    s.penaltiesEnabled = race.getInt("RACE", "PENALTIES").value_or(0) >= 1;
+    s.penaltiesEnabled = race.getInt("RACE", "PENALTIES") >= 1;
     engine.allowedTyresOut = s.penaltiesEnabled ? 2 : -1;
     return s;
 }

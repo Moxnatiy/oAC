@@ -30,13 +30,6 @@ struct Texture {
     std::string fileName;           // 0x8
 };
 
-// Path::getPath (0x140231bc0): up to the last '/' or '\\' (without it); the
-// whole string when there is none.
-std::string pathGetPath(const std::string& p);
-// Path::getFileName (0x140230910): after the last '/' or '\\'; the whole
-// string when there is none.
-std::string pathGetFileName(const std::string& p);
-
 class ResourceStore {
 public:
     explicit ResourceStore(std::filesystem::path root) : root_(std::move(root)) {}
@@ -49,10 +42,9 @@ public:
     Texture getTexture(const std::string& path, bool noLoad = false);
     Texture getTextureFromBuffer(const std::string& key, const std::uint8_t* data, std::size_t size);
     bool hasTexture(const std::string& key) const { return store_.count(key) != 0; }
-    // Path::fileExists(path, false) (0x1402305e0) for a texture path: the
-    // folder's `.acd` is tried first (FolderEncrypter::fileExists), then the
-    // file is opened. No texture folder of the install has an `.acd` beside
-    // it (only cars' data.acd), so only the file is checked here.
+    // Path::fileExists(path, false) (0x1402305e0; ks::Path) for a texture
+    // path: the folder's `.acd` first (FolderEncrypter::fileExists), then
+    // the file.
     bool fileExists(const std::string& path) const;
     const std::filesystem::path& root() const { return root_; }
     std::size_t size() const { return store_.size(); }

@@ -7,7 +7,7 @@
 
 #include "core/math.h"
 #include "render/sky_box.h"
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 
 #include <filesystem>
 #include <optional>
@@ -87,9 +87,10 @@ struct FixedCamera {
 std::optional<FixedCamera> loadFixedCamera(const std::filesystem::path& file);
 
 // --clouds (see Options::cloudsFile).
-void loadMeasuredClouds(const std::filesystem::path& file, render::SkyBox& sky, const config::Ini* race);
+void loadMeasuredClouds(const std::filesystem::path& file, render::SkyBox& sky, const ks::INIReader* race);
 
-// The wall clock in milliseconds (ksGetTime's stand-in: steady_clock).
+// The engine's clock: ks::ksGetTime (0x140238a30), ms since ksInitTimer
+// (Game::Game, main.cpp).
 double nowMS();
 
 } // namespace oac::app

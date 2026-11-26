@@ -10,11 +10,6 @@ namespace oac::app {
 
 namespace {
 
-// INIReader::getFloat3 (0x1402357a0): zeros, then getVector3 writes into them.
-core::vec3f getFloat3(const config::Ini& ini, const std::string& section, const char* key) {
-    return ini.getVector3(section, key).value_or(core::vec3f{0, 0, 0});
-}
-
 // vec3f::print (0x1400e02a0): "%s: (%f , %f , %f)\n" (0x1404c03c0).
 void printVec(const core::vec3f& v, const char* label) {
     std::printf("%s: (%f , %f , %f)\n", label, static_cast<double>(v.x), static_cast<double>(v.y),
@@ -65,7 +60,7 @@ float countDown(float t, float dt) {
 
 } // namespace
 
-CarBrakeLights::CarBrakeLights(const config::Ini* lightsIni, render::Node* bodyTransform,
+CarBrakeLights::CarBrakeLights(const ks::INIReader* lightsIni, render::Node* bodyTransform,
                                const render::GraphicsManager& graphics, core::CrtRandom& rng) {
     loadLights(lightsIni, bodyTransform, graphics, rng);
 }
@@ -83,24 +78,24 @@ CarLightsVars& CarBrakeLights::entryFor(render::Mesh* mesh) {
     return vars.back();
 }
 
-void CarBrakeLights::loadLights(const config::Ini* ini, render::Node* body, const render::GraphicsManager& graphics,
+void CarBrakeLights::loadLights(const ks::INIReader* ini, render::Node* body, const render::GraphicsManager& graphics,
                                 core::CrtRandom& rng) {
     if (ini && body) {
         int version = 1;
         if (ini->hasSection("HEADER")) {
-            version = ini->getInt("HEADER", "VERSION").value_or(0); // getInt: a missing key is 0
+            version = ini->getInt("HEADER", "VERSION"); // getInt: a missing key is 0
             if (ini->hasKey("HEADER", "FLASHING_BLINK_TIME"))
-                flashingBlink = ini->getFloat("HEADER", "FLASHING_BLINK_TIME").value_or(0.0f);
+                flashingBlink = ini->getFloat("HEADER", "FLASHING_BLINK_TIME");
             if (ini->hasKey("HEADER", "FLASHING_REPEAT"))
-                flashingRepeat = static_cast<int>(ini->getFloat("HEADER", "FLASHING_REPEAT").value_or(0.0f));
+                flashingRepeat = static_cast<int>(ini->getFloat("HEADER", "FLASHING_REPEAT"));
             pitLightBlink = flashingBlink;
             kersLightBlink = flashingBlink;
             if (ini->hasKey("HEADER", "PITLINE_BLINK_TIME"))
-                pitLightBlink = ini->getFloat("HEADER", "PITLINE_BLINK_TIME").value_or(0.0f);
+                pitLightBlink = ini->getFloat("HEADER", "PITLINE_BLINK_TIME");
             if (ini->hasKey("HEADER", "KERS_BLINK_TIME"))
-                kersLightBlink = ini->getFloat("HEADER", "KERS_BLINK_TIME").value_or(0.0f);
+                kersLightBlink = ini->getFloat("HEADER", "KERS_BLINK_TIME");
             if (ini->hasKey("HEADER", "NO_LIGHT_SWITCH"))
-                lockedLights = ini->getInt("HEADER", "NO_LIGHT_SWITCH").value_or(0) != 0;
+                lockedLights = ini->getInt("HEADER", "NO_LIGHT_SWITCH") != 0;
         }
 
         // [BRAKE_i] while the section has NAME.
@@ -118,8 +113,8 @@ void CarBrakeLights::loadLights(const config::Ini* ini, render::Node* body, cons
                 }
                 CarLightsVars& v = entryFor(mesh);
                 v.mesh = mesh;
-                v.colors = getFloat3(*ini, section, "COLOR");
-                v.colorsOff = version < 2 ? core::vec3f{0, 0, 0} : getFloat3(*ini, section, "OFF_COLOR");
+                v.colors = ini->getFloat3(section,"COLOR");
+                v.colorsOff = version < 2 ? core::vec3f{0, 0, 0} : ini->getFloat3(section,"OFF_COLOR");
                 v.brake = true;
                 const float a = graphics.getLDRScale(v.colorsOff);
                 const float b = graphics.getLDRScale(v.colors);
@@ -155,9 +150,9 @@ void CarBrakeLights::loadLights(const config::Ini* ini, render::Node* body, cons
                 auto add = [&](bool CarLightsVars::*flag) {
                     CarLightsVars& v = entryFor(mesh);
                     v.mesh = mesh;
-                    v.colors = getFloat3(*ini, section, "COLOR");
+                    v.colors = ini->getFloat3(section,"COLOR");
                     if (ini->hasKey(section, "OFF_COLOR") && 2 < version)
-                        v.colorsOff = getFloat3(*ini, section, "OFF_COLOR");
+                        v.colorsOff = ini->getFloat3(section,"OFF_COLOR");
                     else
                         v.colorsOff = emissive->getFloat3();
                     v.*flag = true;
@@ -172,13 +167,13 @@ void CarBrakeLights::loadLights(const config::Ini* ini, render::Node* body, cons
                         printVec(v.colors, "COLOR scaled");
                     }
                 };
-                if (ini->hasKey(section, "FLASH") && ini->getInt(section, "FLASH").value_or(0) != 0)
+                if (ini->hasKey(section, "FLASH") && ini->getInt(section, "FLASH") != 0)
                     add(&CarLightsVars::flash);
-                if (ini->hasKey(section, "PITLINE") && ini->getInt(section, "PITLINE").value_or(0) != 0) {
+                if (ini->hasKey(section, "PITLINE") && ini->getInt(section, "PITLINE") != 0) {
                     hasPitLights = true;
                     add(&CarLightsVars::pitline);
                 }
-                if (ini->hasKey(section, "KERS") && ini->getInt(section, "KERS").value_or(0) != 0) {
+                if (ini->hasKey(section, "KERS") && ini->getInt(section, "KERS") != 0) {
                     hasKersLights = true;
                     add(&CarLightsVars::kers);
                 }

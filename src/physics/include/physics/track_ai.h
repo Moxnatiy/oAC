@@ -9,7 +9,7 @@
 // the pit lane, the side splines and the hints are not ported) — then
 // initStartingBounds.
 
-#include "config/ini.h"
+#include "kscommon/ini_reader.h"
 #include "core/spline.h"
 #include "physics/ai_spline.h"
 
@@ -27,6 +27,6 @@ struct TrackAI {
 // best-lap spline's point count n — for k = 0, 1, … while [BOUND_k] exists:
 // {(u32)(int64)(MIN · (float)n), (u32)(int64)(MAX · (float)n)}. In the
 // install only ks_monza66/full has the file.
-void initStartingBounds(TrackAI& ai, const config::Ini* startingBoundsIni);
+void initStartingBounds(TrackAI& ai, const ks::INIReader* startingBoundsIni);
 
 } // namespace oac::physics

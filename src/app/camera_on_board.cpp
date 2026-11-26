@@ -38,8 +38,8 @@ core::vec3f SignalGenerator3D::getValue() {
     return {x * scale.x, y * scale.y, z * scale.z};
 }
 
-CameraOnBoard::CameraOnBoard(const config::Ini* onboard, const config::Ini* manager, const config::Ini* car,
-                             const config::Ini* view, const ModelBoundariesCoordinates& mb) {
+CameraOnBoard::CameraOnBoard(const ks::INIReader* onboard, const ks::INIReader* manager, const ks::INIReader* car,
+                             const ks::INIReader* view, const ModelBoundariesCoordinates& mb) {
     // The ctor's immediates: gForceMix (−0.002, −0.002, −0.0025)
     // (0xbb03126f, 0xbb03126f, 0xbb23d70a), shakeScale (0.001, 0.0002,
     // 0.00015) (0x3a83126f, 0x3951b717, 0x391d4952), gForceLagMix 0.8,
@@ -54,23 +54,23 @@ CameraOnBoard::CameraOnBoard(const config::Ini* onboard, const config::Ini* mana
         // camera_onboard.ini: [GFORCES] LAG, [ROTATION] HEAD_MAX_DEGREES,
         // SPEED, [SHAKE] FREQ (getFloat3), RANDOM, [MODE] IS_WORLD_ALIGNED,
         // FOV (0 → 54).
-        gForceLagMix = onboard->getFloat("GFORCES", "LAG").value_or(0.0f);
-        headRotationDegrees = onboard->getFloat("ROTATION", "HEAD_MAX_DEGREES").value_or(0.0f);
-        headRotationSpeed = onboard->getFloat("ROTATION", "SPEED").value_or(0.0f);
-        shakeFreq = onboard->getVector3("SHAKE", "FREQ").value_or(core::vec3f{});
-        shakeGenerator.randomBlend = onboard->getFloat("SHAKE", "RANDOM").value_or(0.0f);
-        isWorldAligned = onboard->getInt("MODE", "IS_WORLD_ALIGNED").value_or(0) != 0;
-        onBoardFov = onboard->getFloat("MODE", "FOV").value_or(0.0f);
+        gForceLagMix = onboard->getFloat("GFORCES", "LAG");
+        headRotationDegrees = onboard->getFloat("ROTATION", "HEAD_MAX_DEGREES");
+        headRotationSpeed = onboard->getFloat("ROTATION", "SPEED");
+        shakeFreq = onboard->getFloat3("SHAKE", "FREQ");
+        shakeGenerator.randomBlend = onboard->getFloat("SHAKE", "RANDOM");
+        isWorldAligned = onboard->getInt("MODE", "IS_WORLD_ALIGNED") != 0;
+        onBoardFov = onboard->getFloat("MODE", "FOV");
         if (onBoardFov == 0.0f) onBoardFov = 54.0f;
     }
     if (manager) {
         // camera_manager.ini [SHAKE] GFORCEX/Y/Z scale gForceMix,
         // SHAKEMULT the shake's scale.
-        const float gz = manager->getFloat("SHAKE", "GFORCEZ").value_or(0.0f);
-        const float gy = manager->getFloat("SHAKE", "GFORCEY").value_or(0.0f);
-        const float gx = manager->getFloat("SHAKE", "GFORCEX").value_or(0.0f);
+        const float gz = manager->getFloat("SHAKE", "GFORCEZ");
+        const float gy = manager->getFloat("SHAKE", "GFORCEY");
+        const float gx = manager->getFloat("SHAKE", "GFORCEX");
         gForceMix = {gx * gForceMix.x, gy * gForceMix.y, gz * gForceMix.z};
-        const float m = manager->getFloat("SHAKE", "SHAKEMULT").value_or(0.0f);
+        const float m = manager->getFloat("SHAKE", "SHAKEMULT");
         shakeScale = {m * shakeScale.x, m * shakeScale.y, m * shakeScale.z};
     }
     // Per car (car 0 here): car.ini [GRAPHICS] ON_BOARD_PITCH_ANGLE ·
@@ -80,16 +80,16 @@ CameraOnBoard::CameraOnBoard(const config::Ini* onboard, const config::Ini* mana
     // exists, replaces the pitch as it is (no conversion).
     core::vec3f off{};
     if (car) {
-        customPitch = car->getFloat("GRAPHICS", "ON_BOARD_PITCH_ANGLE").value_or(0.0f) * 0.0174530004f;
-        shakeMul = car->getFloat("GRAPHICS", "SHAKE_MUL").value_or(0.0f);
+        customPitch = car->getFloat("GRAPHICS", "ON_BOARD_PITCH_ANGLE") * 0.0174530004f;
+        shakeMul = car->getFloat("GRAPHICS", "SHAKE_MUL");
         if (shakeMul == 0.0f) shakeMul = 1.0f;
         if (car->hasKey("GRAPHICS", "ON_BOARD_LOOKBACK_OFFSET"))
-            off = car->getVector3("GRAPHICS", "ON_BOARD_LOOKBACK_OFFSET").value_or(core::vec3f{});
+            off = car->getFloat3("GRAPHICS", "ON_BOARD_LOOKBACK_OFFSET");
     }
     // The look-back point: ((right + left) · 0.5f + off.x, off.y + top,
     // off.z + rear) of CarAvatar::modelBoundaries.
     lookBackPoint = {(mb.right + mb.left) * 0.5f + off.x, off.y + mb.top, off.z + mb.rear};
-    if (view) customPitch = view->getFloat("CAMERA", "ON_BOARD_PITCH_ANGLE").value_or(0.0f);
+    if (view) customPitch = view->getFloat("CAMERA", "ON_BOARD_PITCH_ANGLE");
 }
 
 void CameraOnBoard::update(float dt, const OnBoardCar& car, render::Camera& camera, core::CrtRandom& rng) {

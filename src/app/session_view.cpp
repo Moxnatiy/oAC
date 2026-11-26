@@ -1,9 +1,9 @@
 #include "session_view.h"
 
-#include "config/ini.h"
 #include "core/file.h"
+#include "kscommon/ini_reader.h"
 #include "model/kn5.h"
-#include "vfs/car_data.h"
+#include "physics/session.h"
 
 #include <cstdio>
 #include <fstream>
@@ -54,12 +54,10 @@ std::optional<model::Kn5File> loadKn5(const fs::path& root, const std::string& r
 
 } // namespace
 
-std::string carGuiName(const fs::path& root, const std::string& car, const std::set<std::int32_t>& dlcKeys) {
-    const auto data = vfs::CarData::open(root / "content" / "cars" / car, dlcKeys);
-    const auto bytes = data.read("car.ini");
-    if (!bytes) return car;
-    const auto ini = config::Ini::parse(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()), "car.ini");
-    return ini.hasSection("INFO") ? ini.getString("INFO", "SCREEN_NAME") : car;
+std::string carGuiName(const fs::path& root, const std::string& car) {
+    const auto ini = physics::carDataIni(root / "content" / "cars" / car, "car.ini");
+    if (!ini) return car;
+    return ini->hasSection("INFO") ? ini->getString("INFO", "SCREEN_NAME") : car;
 }
 
 std::optional<SessionView> loadSessionView(const SessionRequest& r) {
@@ -87,7 +85,7 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
     std::vector<std::string> trackFolders;
     if (r.graphics != nullptr) {
         trackModel = std::make_unique<render::Model>("TRACK");
-        if (const auto skins = config::Ini::load((r.root / "system" / "cfg" / "track_skins.ini").string())) {
+        if (const auto skins = ks::INIReader::open((r.root / "system" / "cfg" / "track_skins.ini").string())) {
             for (int n = 0; skins->hasSection("FOLDER_" + std::to_string(n)); ++n) {
                 const std::string name = skins->getString("FOLDER_" + std::to_string(n), "NAME");
                 trackFolders.push_back("content/tracks/" + r.track + "/skins/" + name);
@@ -160,7 +158,7 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
         for (std::size_t c = 0; c < r.bench->carModel.size(); ++c) {
             const std::size_t mi = r.bench->carModel[c];
             const BenchmarkModel& m = r.bench->models[mi];
-            message("Loading Car " + std::to_string(c + 1) + ": " + carGuiName(r.root, m.name, r.dlcKeys));
+            message("Loading Car " + std::to_string(c + 1) + ": " + carGuiName(r.root, m.name));
             if (loaded[mi]) continue;
             loaded[mi] = true;
             auto& lods = s.modelLods[mi];
@@ -187,7 +185,7 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
             }
         }
     } else {
-        message("Loading Car 1: " + carGuiName(r.root, r.car, r.dlcKeys));
+        message("Loading Car 1: " + carGuiName(r.root, r.car));
         // content/cars/<model>/<model>.kn5 — the path log.txt shows the
         // original loading first for the car.
         const std::string carKn5 = "content/cars/" + r.car + "/" + r.car + ".kn5";
@@ -222,11 +220,8 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
             // wheels are SuspensionAvatar's, under CARNODE (suspension_avatar.h).
             auto carRoot = std::make_unique<render::Node>("CARNODE");
             auto body = std::make_unique<render::Node>("BODYTR");
-            const auto carData = vfs::CarData::open(r.root / "content" / "cars" / r.car, r.dlcKeys);
-            auto carIni = [&](const char* name) -> std::optional<config::Ini> {
-                if (const auto b = carData.read(name)) return config::Ini::parse(std::string(b->begin(), b->end()), name);
-                return std::nullopt;
-            };
+            const fs::path carDir = r.root / "content" / "cars" / r.car;
+            auto carIni = [&](const char* name) { return physics::carDataIni(carDir, name); };
             // CarAvatar::initDriver (0x1400d7380), in init3D before
             // STEER_TRANSFORM: when data/driver3d.ini exists (Path::
             // fileExists — data.acd's copy read here), DriverModel(isHR
@@ -234,7 +229,7 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
             {
                 const auto driver3d = carIni("driver3d.ini");
                 const auto drivetrain = carIni("drivetrain.ini");
-                const auto acIni = config::Ini::load((r.root / "system" / "cfg" / "assetto_corsa.ini").string());
+                const auto acIni = ks::INIReader::open((r.root / "system" / "cfg" / "assetto_corsa.ini").string());
                 DriverModelFiles df;
                 df.root = r.root;
                 df.unixName = r.car;

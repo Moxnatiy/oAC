@@ -1,5 +1,6 @@
 #include "physics/traction_control.h"
 
+#include "kscommon/speed.h"
 #include "physics/abs.h" // cycleAssistMode
 
 #include <cmath>
@@ -7,7 +8,7 @@
 
 namespace oac::physics {
 
-void TractionControl::init(const config::Ini* ini, const CurveReader& curves) {
+void TractionControl::init(const ks::INIReader* ini, const CurveReader& curves) {
     // TractionControl::init (0x14028fa40): the defaults above; then, when
     // electronics.ini is there, [TRACTION_CONTROL] SLIP_RATIO_LIMIT,
     // MIN_SPEED_KMH (Speed::fromKMH: · 0.2777778, 0x3e8e38e4), CURVE (when
@@ -23,8 +24,8 @@ void TractionControl::init(const config::Ini* ini, const CurveReader& curves) {
     frequency = 0.05f;
     if (!ini) return;
     const char* s = "TRACTION_CONTROL";
-    slipRatioLimit = ini->getFloat(s, "SLIP_RATIO_LIMIT").value_or(0.0f);
-    minSpeedMS = ini->getFloat(s, "MIN_SPEED_KMH").value_or(0.0f) * 0.2777778f;
+    slipRatioLimit = ini->getFloat(s, "SLIP_RATIO_LIMIT");
+    minSpeedMS = ks::Speed::fromKMH(ini->getFloat(s, "MIN_SPEED_KMH")).value;
     const std::string curve = ini->getString(s, "CURVE");
     if (!curve.empty()) {
         if (auto c = curves(curve)) valueCurve = *c;
@@ -33,9 +34,9 @@ void TractionControl::init(const config::Ini* ini, const CurveReader& curves) {
             if (valueCurve.getValue(static_cast<float>(i)) == slipRatioLimit) currentMode = static_cast<unsigned>(i);
         }
     }
-    isPresent = ini->getInt(s, "PRESENT").value_or(0) != 0;
-    isActive = ini->getInt(s, "ACTIVE").value_or(0) != 0;
-    const float hz = ini->getFloat(s, "RATE_HZ").value_or(0.0f);
+    isPresent = ini->getInt(s, "PRESENT") != 0;
+    isActive = ini->getInt(s, "ACTIVE") != 0;
+    const float hz = ini->getFloat(s, "RATE_HZ");
     if (hz != 0.0f) frequency = 1.0f / hz;
 }
 

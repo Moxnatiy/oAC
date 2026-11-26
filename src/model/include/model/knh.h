@@ -36,7 +36,7 @@
 namespace oac::model {
 
 // One record: the name as stored (UTF-8 bytes — the original widens them with
-// ksDecodeUtf8, core/utf8.h) and the matrix to give that node.
+// ksDecodeUtf8, kscommon/string_utility.h) and the matrix to give that node.
 struct KnhEntry {
     std::string name;
     core::mat44f matrix{};
