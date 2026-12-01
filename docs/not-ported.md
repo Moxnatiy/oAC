@@ -165,7 +165,18 @@ Ported 2026-11-26 (acs.md "The mirrors"); what they meet and skip:
 | `Sim::useMousePitstop`, `isVrConnected` in the virtual mirror | — | the server's settings, VR | false |
 | `MirrorTextureRenderer::ghostCar`, `CameraMirror::tyreSmoke` | +0x48, +0x210 | who sets them is not established | null |
 | the HQ path (`[MIRROR] HQ` > 0: the MS target, `kglResolveRenderTarget`, the particles through the root) | 0x140114410 | a measurement with HQ=1 | ported, not measured (the bottle runs HQ=0) |
-| the place of `CarMirrorManager::update` among CarAvatar's game objects, and of `VirtualMirrorRenderer::update` among the Sim's | — | GameObject's update order (not read) | after SuspensionAvatar; at the end of `updateGameObjects` |
+| the place of `CarMirrorManager::update` among CarAvatar's game objects, and of `VirtualMirrorRenderer::update` among the Sim's | — | the app's objects in the ksgame tree (the order is read: ksGame.md, "What the tree holds") | after SuspensionAvatar; at the end of `updateGameObjects` |
+
+## ksGame (src/ksgame) — the tree ported, the app not on it yet
+
+`GameObject` and Game's walks are ported and tested (docs/functions/ksGame.md);
+the app does not build its objects into the tree yet.
+
+| function | address | called by | waits on | stand-in now |
+|---|---|---|---|---|
+| `Game::update`, `render`, `renderHUD`, `renderAudio` over the root | 0x140243010, 0x140242d50, 0x140242e30, 0x140242dc0 | `Game::onIdle` (0x140242730) | the app's objects as `ksgame::GameObject`s, added where ksGame.md's table adds them | `Sim::updateGameObjects`, `updateAfterInput`, `updateRace` (src/app/sim.cpp) and main.cpp's frame call ported objects in a fixed order of ours: the cameras before CarAnimations and CarBrakeLights (the tree: the CarAvatar's children before ACCameraManager), RaceManager last (the tree: before the SunAnimator, the TrackAvatar and the cars), the track's TrackObjects after the SunAnimator (the tree: ROOT's children, before the Sim) |
+| `Game::shutdownObject` over the root, `deleteGameObjectRec` | 0x140242fc0, 0x1402426b0 | `Game::run`, `Game::~Game` | the same | each object's own destructor in Sim's member order; no `shutdown` virtual called |
+| `GameObject::getGameObject<T>` lookups | e.g. 0x14006bfb0 | the objects that find the Sim, the CarAvatar, the PhysicsAvatar … by type (one instantiation per type; callers not counted) | the same | members of `Sim` passed by reference |
 
 ## ksCommon (src/kscommon) — where the platform stands in, and callers not ported
 

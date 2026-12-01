@@ -456,6 +456,8 @@ never for control flow.
 | `car_probe` (C++) | builds a car's physics objects with our engine and prints what the original prints in log.txt (today `LOCAL INERTIA`); `--all <content/cars>` | works: lotus_elise_sc matches the original bit for bit; 178/178 cars build |
 | `tools/ghidra_scripts/StringRefs.java` | strings containing a substring → every function referencing them | works |
 | `tools/ghidra_scripts/RefsTo.java` | addresses or exact symbol names → every reference with its function | works; summarise its output with grep, it can be long |
+| `tools/ghidra_scripts/Callees.java` + `tools/callee_status.py <pdb> <callees> [--missing]` | what the given functions call (addresses or `@file`, e.g. the VAs of `acs_inventory.py --functions`): direct targets named, indirect calls as their instruction (a vtable slot to resolve); the status script marks each callee's library, size, read / ported and sums the unported ones per library | works: ksGame's 76 functions → 444 lines; read-only, runs beside the MCP server |
+| `tools/tree_adds.py <decompiled.c> [function]` | a reading aid for the GameObject tree: each `addGameObject` line of a DecompileByName file with its parent and the class of the nearest constructor before it (the folded body's template argument says nothing) — candidates, each line then read | works: the 124 call sites of ksGame.md's table |
 | `tools/ghidra_scripts/FindOperand.java` | every instruction whose text contains a substring (`"+ 0x178]"`, optionally `"MOVSS:+ 0x12c]"`) with its function — who touches a field the decompiler cannot name | works: found ACCameraManager's fade lambda by `fadeTime`'s offset; a whole-binary scan, ~1 min |
 | `llvm-pdbutil` (`brew install llvm`) | dump a type, publics, globals, a module's symbols | not needed so far (the tools above) |
 | REA (`reference/rea`) | one function whole as an evidence record; a dossier goes to a file and is read with `tools/rea_dossier.py`, never pasted | check it takes x64 PE and whether it applies the PDB |
@@ -588,6 +590,7 @@ Planned modules, named after the engine's libraries:
 |---|---|---|
 | `core` | platform, paths, maths, threads, the CRT's functions (`core/crt.h`, `core/crt_wcstod.h`) | `kml`, `ksThreads`, MSVCR120 |
 | `kscommon` | ksCommon whole, one file per object (INIReader, Path, strings, FolderEncrypter, MD5, jsonwriter, the clocks…), `ks::wstring` = UTF-16 code units (docs/functions/ksCommon.md) | `ksCommon` |
+| `ksgame` | the game shell: `GameObject` and Game's walks over the tree (docs/functions/ksGame.md) | `ksGame` |
 | `vfs` | the install, `data.acd` in memory | the `/data.acd` loader, `ksSecurity` |
 | `config` | lut, rto (the ini is `kscommon`'s INIReader) | `Curve` |
 | `model` | kn5, ksanim, knh | `KN5IO`, `Model`, `Node`, `Animation` |

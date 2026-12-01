@@ -79,7 +79,7 @@ that are already written and wait only for code.
 ## Generated tables
 
 
-Regenerated 2026-11-27 with the command above (`--top 60`). Per-library class tables come from `--classes <library>`: the summary above quotes `KunosSim`, `acs`, `ksCameraYebis` and `ksACCamera`.
+Regenerated 2026-12-01 with the command above (`--top 60`). Per-library class tables come from `--classes <library>`: the summary above quotes `KunosSim`, `acs`, `ksCameraYebis` and `ksACCamera`.
 
 ## The engine's own code
 
@@ -89,11 +89,11 @@ Regenerated 2026-11-27 with the command above (`--top 60`). Per-library class ta
 | ksTyreModel | 7 | 2 KB | 4 (57.1 %) | 88.0 % | 4 (57.1 %) | 88.0 % |
 | ksPhysicsCoreODE | 114 | 11 KB | 46 (40.4 %) | 64.4 % | 40 (35.1 %) | 60.6 % |
 | KunosSim | 729 | 184 KB | 275 (37.7 %) | 54.9 % | 253 (34.7 %) | 52.4 % |
-| kgl | 431 | 44 KB | 74 (17.2 %) | 39.3 % | 43 (10.0 %) | 27.0 % |
+| kgl | 431 | 44 KB | 79 (18.3 %) | 39.3 % | 48 (11.1 %) | 27.0 % |
 | ksCameraYebis | 962 | 50 KB | 21 (2.2 %) | 49.7 % | 4 (0.4 %) | 2.3 % |
 | ksACCamera | 8 | 5 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | ksNetwork | 46 | 5 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| ksGame | 84 | 15 KB | 5 (6.0 %) | 19.3 % | 5 (6.0 %) | 19.3 % |
+| ksGame | 84 | 15 KB | 16 (19.0 %) | 27.3 % | 16 (19.0 %) | 27.3 % |
 | SystemApps | 1202 | 383 KB | 2 (0.2 %) | 4.8 % | 0 (0.0 %) | 0.0 % |
 | ksGUI | 450 | 84 KB | 30 (6.7 %) | 13.3 % | 26 (5.8 %) | 9.5 % |
 | ksPython | 8 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
@@ -104,8 +104,8 @@ Regenerated 2026-11-27 with the command above (`--top 60`). Per-library class ta
 | kml | 77 | 26 KB | 27 (35.1 %) | 42.4 % | 25 (32.5 %) | 38.4 % |
 | ksCommon | 186 | 48 KB | 139 (74.7 %) | 91.3 % | 139 (74.7 %) | 91.3 % |
 | ksSecurity | 6 | 2 KB | 5 (83.3 %) | 99.2 % | 1 (16.7 %) | 38.6 % |
-| acs | 5724 | 1478 KB | 516 (9.0 %) | 28.3 % | 427 (7.5 %) | 25.0 % |
-| **all Kunos code** | 11304 | 2780 KB | 1475 (13.0 %) | 31.4 % | 1243 (11.0 %) | 26.7 % |
+| acs | 5724 | 1478 KB | 523 (9.1 %) | 29.3 % | 428 (7.5 %) | 25.0 % |
+| **all Kunos code** | 11304 | 2780 KB | 1498 (13.3 %) | 32.0 % | 1260 (11.1 %) | 26.7 % |
 
 ## Library code (identified, not reversed — rule 15)
 

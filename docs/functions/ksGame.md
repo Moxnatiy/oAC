@@ -1,0 +1,205 @@
+# ksGame — the game shell (`ksGame.lib`: Game.obj, GameObject.obj, …)
+
+`Game::Game`, `Game::run` and `Game::onIdle` are in acs.md ("The session's
+entry", "Game::Game"). This file holds the object tree: `GameObject`,
+Game's walks over it, and what the 1.16.4 build puts in it.
+
+Files: `ghidra_projects/decomp/gameobject_tree.c` / `.asm`, `tree_adders.c`,
+`tree_adds_only.txt` (`tools/tree_adds.py`), `addgameobject_refs.txt` (not in
+git). Ported: `src/ksgame` (`ksgame/game_object.h`, `ksgame/game.h`),
+`tests/test_ksgame.cpp`.
+
+## `GameObject` — read 2026-12-01
+
+**Layout** (acs.pdb, 0x58 bytes):
+
+| offset | size | type | field | ctor (0x14023fc30) |
+|---|---|---|---|---|
+| 0x0 | 8 | vtable | | `GameObject::vftable` |
+| 0x8 | 8 | `Game*` | `game` | the argument |
+| 0x10 | 0x20 | `wstring` | `name` | the argument (assigned, the argument string then emptied: it is taken by value) |
+| 0x30 | 1 | `bool` | `isActive` | true |
+| 0x38 | 8 | `GameObject*` | `parent` | null |
+| 0x40 | 0x18 | `vector<GameObject*>` | `gameObjects` | empty |
+
+**Virtuals** (acs.pdb): +0x0 the destructor, +0x8 `update(float)`, +0x10
+`render(float)`, +0x18 `renderHUD(float)`, +0x20 `renderAudio(float)`, +0x28
+`shutdown()`. GameObject's own five are one empty body, **0x140017870** (the
+binary folds every empty `void f(float)` / `void f()` into it).
+
+**`~GameObject`** (0x14023fce0): from `gameObjects`' end back to its begin,
+each non-null child through its virtual deleting destructor (`vtable[0](child,
+1)`); then the vector and the name freed.
+
+**`addGameObject<T>(child)`**: one folded body, **0x140191cf0**, serves 115
+instantiations; **0x140191c30** is the same for `ACOperatingSystem`, whose
+GameObject base is not at offset 0 (the child pointer adjusted, null kept
+null). The child pushed onto `gameObjects` (a `push_back` that copes with an
+element of its own vector), then **`child->parent = this`**; returns the
+child. Nothing else: no name check, no game pointer set (the child's ctor
+took the game).
+
+**`getGameObject<T>()`** (one instantiation per T, e.g. `<Sim>` 0x14006bfb0,
+`<CarAvatar>` 0x1400bf640, `<PhysicsAvatar>` 0x140038ca0): the **direct**
+children in order, the first that `__RTDynamicCast`s to T; null when none.
+**`getGameObjects<T>()`** (`<CarAvatar>` 0x1401887a0): every direct child
+that casts, in order. **`getGameObject(wstring name)`** (0x14011f770, the
+name by value): the first direct child whose name compares equal
+(`wstring::compare`), else null. **`getParent`** (0x14023fd90): `parent`.
+
+`removeGameObject(GameObject*)` and the static `findGameObject(wstring&,
+GameObject*)` are declared in acs.pdb but have no public symbol in acs.exe
+(never emitted).
+
+## Game's tree — read 2026-12-01
+
+`Game +0x178 root`: **`Game::Game`** (0x140241880) makes it, `new
+GameObject(L"ROOT", this)` (0x58 bytes), and sets `isClosing = false`.
+
+**`Game::update(o, dt)`** (0x140243010), **`render`** (0x140242d50),
+**`renderHUD`** (0x140242e30), **`renderAudio`** (0x140242dc0) — one shape:
+when `o->isActive` is false, nothing (the whole subtree skipped); else
+`o`'s own virtual (+0x8 / +0x10 / +0x18 / +0x20) with `dt`, then each child
+in order, recursively. The loop compares its pointer against `gameObjects`'
+end on every pass, so a child appended during the walk is visited in the
+same walk (a reallocation during it would leave the original's iterator
+dangling; nothing measured does that).
+
+**`Game::shutdownObject(o)`** (0x140242fc0): the children first, in order,
+recursively, then `o->shutdown()` (+0x28, a tail jump). `isActive` is not
+looked at.
+
+**`Game::deleteGameObjectRec(o)`** (0x1402426b0): the children from the
+last to the first, recursively; then `gameObjects` emptied (end = begin, so
+`~GameObject` finds nothing to delete) and `o` deleted through its virtual
+destructor. **`Game::~Game`** (0x140241eb0) starts with
+`deleteGameObjectRec(root)`, then the GUI, the AudioEngine, the
+GraphicsManager, `ksShutdownTimer`, the events, the joypad, the keyboard
+manager, the window, GameTime.
+
+**`Game::renderHUDOnDemand(dt)`** (0x140242ea0): `renderHUD(root, dt)`.
+**`Game::shutdown`** (0x140242fb0, virtual +0x8): `isClosing = true`.
+`isGameClosing` / `overrideGameClosing` have no code of their own (inlined).
+
+## What the tree holds (1.16.4, an offline session)
+
+Every `addGameObject` call site (124: `RefsTo.java` on both bodies), the
+child's class from the constructor that made it (`tools/tree_adds.py`, each
+line then read), the order of the decompiled source; a call's nesting from
+its statement's indentation (a call wrapped onto a second line counted at
+its statement's). "if …" is the branch
+around the call; **"(cond.)"** marks a call inside a branch whose condition
+was not read.
+
+**ROOT's children**, in the order they are added:
+
+1. `SplashScreen` — `wWinMain` (0x1400c29c0), before `Game::run`.
+2. the track's `TrackObject`s — `TrackAvatar::TrackAvatar` (0x1401c5250)
+   adds each one to **`game->root`**, not to the TrackAvatar; this runs
+   inside `Sim::Sim`, so before the Sim itself.
+3. `Sim` — `SplashScreen::postRender` (0x1401a0e50) after `new Sim(game)`
+   returns; then the Sim's `isActive = true`.
+
+**The Sim's children** (`Sim::Sim` 0x140192070 unless named):
+
+| # | object | where / condition |
+|---|---|---|
+| — | `OculusManager`, `ViveManager` | `Sim::createCamera` (called at 0x14019261c): the OCULUS / VIVE modes |
+| — | `PostProcessEffectsUpdater` | `createCamera`: the YEBIS camera only (`loadDefaultConfiguration` first) |
+| 1 | `Console` | |
+| 2 | `SharedFileOut` | |
+| 3 | `PhysicsAvatar` | |
+| 4 | `SharedMemoryWriter` | |
+| 5 | `WarningReporter` | |
+| 6 | `ScreenCapturer` | |
+| 7 | `SystemMessage` | |
+| 8 | `SystemNotification` | |
+| 9 | `WeatherManager` | |
+| 10 | `MicroSectors` | |
+| 11 | `RaceManager` | then `RaceManager::loadSessions` (below) |
+| | ↳ `initOffline` (0x14013a6c0): `initLighting` → **`SunAnimator`** (to `this->sim`); `Sim::loadTrack` → **`TrackAvatar`**; per car `Sim::addCar` → **`CarAvatar`**; `initGhostcar` (the ghost's objects go to the CarAvatar); `RaceTimingServices` → the **RaceManager's** child | |
+| | ↳ `initReplay` (0x14013e820): `initLighting` (0x14013e857) → `SunAnimator`, then **`ReplayManager`** (to `this->sim`) | the benchmark |
+| | ↳ `initOnline` (0x14013d160): **`ACClient`** (to `this->sim`; its own: `ACClientVotingManager`, `QOSOverlay`); `Sim::addNetCar`: `NetCarStateProvider` (cond.), `CarAvatar` | |
+| 12 | `PushToPassManager` | |
+| 13 | `ReplayManager` | if the Sim has none yet |
+| 14 | `TimeLimitedTest` | |
+| 15 | `PythonInterface` | (cond.); its `PyPlugin`s are its own children |
+| 16 | `ComparativeTelemetryRecorder` | (cond.) |
+| — | `QuickMenuPitstop` | `ESCMenu::ESCMenu` → `SetupScreen::SetupScreen` (0x14017c010), to the Sim, if Sim +0x1e4 is 0 |
+| 17–21 | `RaceEvent`, `HotlapMode`, `TimeAttack`, `DriftMode`, `DragMode` | (cond.): the session's game mode |
+| — | (`TrackAvatar::initPitCrew` at 0x140194453: `LollipopCrew` to the TrackAvatar) | (cond.) |
+| 22 | `PluginManager` | |
+| 23 | `SimScreen` | |
+| 24 | `RemoteTelemetryUDP` | |
+| 25 | `MouseHider` | |
+| 26 | `WrongWayIndicator` | if the session is not Drift |
+| 27 | `ACOperatingSystem` | (0x140191c30) |
+| 28 | `ACCameraManager` | |
+| 29 | `StartingLights` | |
+| 30 | `StartingTrackSemaphore` | |
+| 31 | `UDPCommandListener` | |
+| 32 | `JsonOutputFile` | |
+| 33 | `LapInvalidatorAvatar` | |
+| 34 | `DriveThroughPenaltyAvatar` | |
+| 35 | `LockControlsTimeAvatar` | |
+| 36 | `ProximityIndicator` | if not `isVrConnected` |
+| 37 | `PitStop` | its `PitCrew` is its own child |
+| 38 | `DriverNameDisplayer` | |
+| 39 | `DamageDisplayer` | |
+| 40 | `FanatecUpdater` | (cond.) |
+| 41 | `DebugVisualizer` | |
+| 42 | `DrivingAssistManager` | |
+| 43 | `EndSessionDisplayer` | |
+| 44 | `OverlayLeaderboard` | if more than one car and the session is not Drag |
+| 45 | `SteamInterface` | |
+| 46 | `SessionLeaderboard` | if more than one car or online |
+| 47 | `VirtualMirrorRenderer` | if the Sim has a MirrorTextureRenderer |
+| 48 | `FlagManager` | |
+| 49 | `FuelLight` | |
+| 50 | `BenchmarkMode` | if `benchmarkMode` |
+
+**The TrackAvatar's children** (`TrackAvatar::TrackAvatar`):
+`DynamicTrackManager` (its ctor inside a branch; the add after it is not
+— what it adds when the branch is not taken is not read), `TrackAudio`,
+`CameraFacing`; later `LollipopCrew` (`initPitCrew`, from `Sim::Sim`).
+
+**A CarAvatar's children**, in the order `CarAvatar::CarAvatar` reaches
+them (acs.md: `initCommon`, `init3D`, …, `initCommonPostPhysics`):
+
+1. `initCommon` (0x1400d56e0): `BrakeBiasNotifier`,
+   `TractionControlNotifier`, `AbsNotifier`, `TurboBoostNotifier`,
+   `EngineBrakeNotifier`, `MGUKDeliveryNotifier`, `MGUKRecoveryNotifier`,
+   `MGUHModeNotifier` — each (cond.).
+2. `init3D` (0x1400d3b90): `initDriver` → `DriverModel` HR, `DriverModel` LR
+   (when `data/driver3d.ini` exists); `SuspensionAvatar` ("USING PHYSICS
+   DRIVEN SUSPENSIONS") **or** `SuspensionAnimator` ("USING ANIMATED
+   SUSPENSIONS"); `CarLodManager`; `ConstrainedObjectsManager`;
+   `initMirrorMaterials` → `CarMirrorManager` (cond.); `VisualDamageManager`;
+   `RotatingObjects`.
+3. `initCommonPostPhysics` (0x1400d6190): `TyreSmoke` (cond.), `EngineSmoke`,
+   `CarAudioFMOD` (cond.), `CarAnimations`, `GearShiftShake`,
+   `AnalogInstruments`, `CarBrakeLights`, `AnimatedLights`,
+   `ReplayRecorder`, `CarColliderRenderer`;
+   `SuspensionGraphicsGenerator::generateConnections` (0x1400d6c4c) →
+   `SuspensionGraphics` per connection (to `this->car`, cond.); `TyreBlur`,
+   `BlurredObjects`, `DigitalInstruments`, `DigitalPanels`, `Flames`,
+   `BrakeDiscGraphics`, `DynamicCarEffects`.
+4. Later: `RaceManager::initGhostcar` → `CarAvatar::initGhostCar`
+   (0x1400d7510): `GhostCarRecorder` (cond.), `GhostCar`;
+   `Sim::onPostLoad` → `CarAvatar::onPostLoad` (0x1400d92b0):
+   `CarFakeShadow`.
+
+**The ACCameraManager's children** (`ACCameraManager::ACCameraManager`
+0x140031270): `CinematicFreeCamera` (cond.), `CameraMouseControl` (cond.),
+then unconditionally `CameraOnBoardFree`, `CameraOnBoard`, `CameraTrack`,
+`CameraHelicopter`, `CameraCarManager`, `CameraModeStart`,
+`CameraDrivableManager` (acs.md "ACCameraManager": the manager keeps only
+the current mode's object active).
+
+So one frame's `update` runs, for an offline session: the splash, the track
+objects, then the Sim's own update and its children in the order above —
+RaceManager (and its RaceTimingServices) before the SunAnimator, the
+TrackAvatar and the cars; each CarAvatar before its own children; the
+camera manager after the cars; the pit stop, the assists and the virtual
+mirror after the cameras. `render`, `renderHUD`, `renderAudio` walk the
+same order.
