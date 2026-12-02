@@ -37,6 +37,7 @@
 #include "starting_lights.h"
 #include "session_view.h"
 #include "car_fake_shadow.h"
+#include "game_object_proxy.h"
 #include "game_time.h"
 #include "sim_cubemaps.h"
 #include "suspension_avatar.h"
@@ -379,6 +380,11 @@ int main(int argc, char** argv) {
         splashInit.hints = app::loadCarHints(opt.root, car, documents / "cfg" / "assists.ini");
     }
     app::SplashScreen splash(splashInit);
+    // Game::Game's root (src/ksgame) and wWinMain's first child of it, the
+    // splash screen (its proxy: it has no update; its renderHUD is still
+    // drawSplash's, below).
+    ksgame::Game gameTree;
+    gameTree.root->addGameObject(new app::GameObjectProxy(u"splash", &gameTree, nullptr));
 
     // Game::Game's ksgui::GUI (the skin, its textures through Screen2D).
     ScreenTextures guiTextures(opt.root, screen);
@@ -522,7 +528,15 @@ int main(int argc, char** argv) {
                             mainRng,      asyncKeys,     gameNow,         raceControl,   isClosing,  escMenu,
                             view,         eye,           lo,              hi,            yaw,        recordedFrames,
                             initDoneMs,   error};
-        return sim.load(ctx);
+        if (!sim.load(ctx)) return false;
+        // SplashScreen::postRender: the Sim added to the root after Sim::Sim
+        // returns (its own children were added inside it); its update is
+        // Sim::update's drain of the main-thread functions (the rest of
+        // Sim::update is not ported).
+        auto* simNode = gameTree.root->addGameObject(
+            new app::GameObjectProxy(u"ACS_SIM", &gameTree, [&sim](float) { sim.runMainThreadFunctions(); }));
+        sim.addGameObjects(gameTree, *simNode, track);
+        return true;
     };
 
     const bool interactive = opt.screenshot.empty();
@@ -536,25 +550,20 @@ int main(int argc, char** argv) {
     while (device->pumpEvents()) {
         // Game::run: closing → evOnShutdownRequested, and the loop ends.
         if (isClosing) break;
-        // Game::onIdle: GameTime::update first; its deltaT (at most 0.2 s —
-        // the frame after the load included) is the frame's dt.
-        gameTime.update([] { return nowMS(); });
-        const float dt = gameTime.deltaT;
 
-        // The window's mouse into the GUI (RenderWindow's events → GUI). Our
-        // debug camera looks with the mouse only while the ESC menu is
-        // hidden; with it shown the cursor is the GUI's.
+        // RenderWindow::step's messages, before onIdle: the keys and the
+        // mouse into the GUI and Sim::onKeyDown. Our debug camera looks with
+        // the mouse only while the ESC menu is hidden; with it shown the
+        // cursor is the GUI's.
         const bool menuOpen = escMenu != nullptr && escMenu->isVisible();
         if (session) device->setRelativeMouse(interactive && !bench && !menuOpen);
-        // The Sim's part of the frame (sim.cpp).
         app::SimFrame simFrame;
-        simFrame.dt = dt;
         simFrame.menuOpen = menuOpen;
         simFrame.graphics = screen.graphics();
         simFrame.mainRng = &mainRng;
         simFrame.gameNow = &gameNow;
         simFrame.raceControl = &raceControl;
-        sim.updateGameObjects(simFrame);
+        sim.frame = &simFrame;
         // --key-script: the events due by now (from TIME TO INIT); a click
         // goes to the GUI as a press and release at that client point.
         if (keyScript && initDoneMs > 0.0) {
@@ -581,7 +590,7 @@ int main(int argc, char** argv) {
         // F6 / F1 for Sim::onKeyDown: the key script's, else the window's.
         simFrame.f6Down = keyScript ? keyScript->isDown(0x75) : (interactive && device->isKeyDown(SDL_SCANCODE_F6));
         simFrame.f1Down = keyScript ? keyScript->isDown(0x70) : (interactive && device->isKeyDown(SDL_SCANCODE_F1));
-        sim.updateAfterInput(simFrame);
+        sim.onKeys(simFrame);
         {
             int ww = 0, wh = 0;
             device->windowSize(ww, wh);
@@ -598,7 +607,18 @@ int main(int argc, char** argv) {
                 else gui.onMouseMove(*e);
             }
         }
-        sim.updateRace(simFrame);
+
+        // Game::onIdle (0x140242730): GameTime::update first — its deltaT
+        // (at most 0.2 s, the frame after the load included) is the frame's
+        // dt, its now the game clock RaceManager reads; then, when deltaT >
+        // 0, Game::update over the tree (src/ksgame; the Sim's objects in
+        // the original's order, sim.cpp addGameObjects).
+        gameTime.update([] { return nowMS(); });
+        const float dt = gameTime.deltaT;
+        simFrame.dt = dt;
+        gameNow = gameTime.now;
+        if (dt > 0.0f) gameTree.update(gameTree.root, dt);
+        sim.afterUpdate(simFrame);
 
         auto frame = device->beginFrame();
         if (!frame) continue;

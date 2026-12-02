@@ -1,6 +1,7 @@
 #include "sim.h"
 
 #include "camera_mode_start.h"
+#include "game_object_proxy.h"
 #include "gfx/camera.h"
 #include "ideal_line.h"
 #include "kgl/kgl.h"
@@ -472,53 +473,168 @@ bool Sim::load(SimContext& c) {
     return true;
 }
 
-void Sim::updateGameObjects(const SimFrame& f) {
-    const float dt = f.dt;
-    // The Sim's game objects' update: the SunAnimator, paused while
-    // sim->pauseMenu is visible (0x1401adc35: Sim +0x110 → Control
-    // +0x150) — the in-race PauseMenu, not the ESCMenu shown after
-    // loading; PauseMenu is not ported (hidden), so never paused here.
-    if (sunAnimator) sunAnimator->update(*f.graphics, dt, false, skyBox.get());
-    // TrackAvatar::update (a game object; its place among the others is
-    // not read): the dynamic objects move.
+void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std::string& trackName) {
+    // ksGame.md, "What the tree holds": the Sim's children in the order
+    // Sim::Sim and RaceManager::initOffline add them, those ported, each as
+    // a proxy (game_object_proxy.h) with the original's name. Each body
+    // checks what it needs, as the calls did before the tree.
+    auto add = [&game](ksgame::GameObject& parent, ks::wstring name, std::function<void(float)> u) -> ksgame::GameObject& {
+        return *parent.addGameObject(new GameObjectProxy(std::move(name), &game, std::move(u)));
+    };
+    add(sim, u"PHYSICS_AVATAR", [this](float dt) { updatePhysicsAvatar(dt); }); // 3
+    add(sim, u"WEATHER_MANAGER", nullptr);                                       // 9: update not ported
+    add(sim, u"RACE_MANAGER", [this](float dt) { updateRaceManager(dt); });      // 11
+    // RaceManager::loadSessions → initOffline: initLighting's SunAnimator,
+    // loadTrack's TrackAvatar (named after the track), addCar's CarAvatar.
+    add(sim, u"SUN_ANIMATOR", [this](float dt) { updateSunAnimator(dt); });
+    add(sim, ks::widen(trackName), [this](float dt) { updateTrackAvatar(dt); });
+    ksgame::GameObject& car = add(sim, u"CAR_AVATAR", [this](float dt) { updateCarAvatar(dt); });
+    // The CarAvatar's own, in init3D's and initCommonPostPhysics' order.
+    // initDriver's DriverModels come first; ours updates them at the end
+    // of CarAvatar::update, which is the same place (car_avatar.cpp).
+    add(car, u"SUSPENSION_AVATAR", [this](float) { updateSuspensionAvatar(); });
+    add(car, u"MIRROR_MANAGER", [this](float) { updateCarMirrorManager(); });
+    add(car, u"CAR_ANIMATIONS", [this](float dt) { updateCarAnimations(dt); });
+    add(car, u"CAR_BRAKE_LIGHTS", [this](float dt) { updateCarBrakeLights(dt); });
+    add(sim, u"CAMERA_MANAGER", [this](float dt) { updateCameraManager(dt); }); // 28
+    add(sim, u"STARTING_LIGHTS", nullptr);                                     // 29: no update of its own ported
+    add(sim, u"PIT_STOP", [this](float dt) { updatePitStop(dt); });             // 37
+    add(sim, u"DrivingAIDSManager", [this](float) { updateDrivingAssists(); }); // 42
+    add(sim, u"VIRTUAL_MIRROR_RENDERER", [this](float) { updateVirtualMirror(); }); // 47
+    // CarAvatar::onPostLoad's CAR_FAKE_SHADOW (the car's last child): its
+    // update is not ported.
+    add(car, u"CAR_FAKE_SHADOW", nullptr);
+}
+
+void Sim::updatePhysicsAvatar(float dt) {
+    // PhysicsAvatar::update (0x140122480): car 0's physicsState from the
+    // last step (the physics runs on its own thread).
+    if (physicsSession && physicsAvatar) physicsAvatar->update(dt, {&carAvatar});
+}
+
+void Sim::updateSunAnimator(float dt) {
+    // SunAnimator::update, paused while sim->pauseMenu is visible
+    // (0x1401adc35: Sim +0x110 → Control +0x150) — the in-race PauseMenu,
+    // not the ESCMenu shown after loading; PauseMenu is not ported
+    // (hidden), so never paused here.
+    if (sunAnimator) sunAnimator->update(*frame->graphics, dt, false, skyBox.get());
+}
+
+void Sim::updateTrackAvatar(float dt) {
+    // TrackAvatar::update (0x1401cca10): the dynamic objects move.
     if (trackAvatar && session) trackAvatar->update(dt);
-    // Sim::update: the functions the physics thread queued for this one.
-    runMainThreadFunctions();
-    // PhysicsAvatar::update: car 0's physicsState from the last step
-    // (the physics runs on its own thread), and CarAvatar's body node at
-    // the car's body matrix.
-    if (physicsSession && physicsAvatar) {
-        physicsAvatar->update(dt, {&carAvatar});
-        session->carNode->matrix = carAvatar.bodyMatrix();
-        // CarAvatar::update (car_avatar.h). ACCameraManager::
-        // isCameraOnBoard (0x1400336f0): the focused car in eCockpit, or
-        // eDrivable's eDash.
-        CarAvatarFrame cf;
-        cf.dt = dt;
-        cf.cameraMode = cameraMode;
-        cf.dash = cameraMode == CameraMode::Drivable && drivableCamera && drivableCamera->currentMode == DrivableCamera::Dash;
-        cf.onBoard = cameraMode == CameraMode::Cockpit || cf.dash;
-        cf.worldMatrix = carAvatar.physicsState.worldMatrix;
-        cf.sceneCamera = sceneCameraMatrix;
-        carAvatar.update(cf);
-        // SuspensionAvatar::update (a game object of the CarAvatar).
-        if (suspensionAvatar) suspensionAvatar->update(carAvatar.physicsState);
-        // CarMirrorManager::update (a game object of the CarAvatar, added
-        // in init3D; its place among the CarAvatar's game objects is not
-        // read): the mirror meshes' material by isCameraOnBoard.
-        if (carMirrorManager) carMirrorManager->update(cf.onBoard);
+}
+
+void Sim::updateCarAvatar(float dt) {
+    if (!physicsSession || !physicsAvatar) return;
+    const physics::CarPhysicsState& ps = carAvatar.physicsState;
+    // CarAvatar::update (0x1400db830), in its order: updateInPitlaneState
+    // (0x1400dd6d0): each tyre's copied tyreSurfaceDef (kept from the last
+    // step that had a surface).
+    for (int i = 0; i < 4; ++i) tyrePitlane[i] = ps.tyreSurfaceDef[i].isPitlane;
+    // The backfire: not ported. updateFromChannels (0x1400dd390): the
+    // queued laps (→ RaceManager::onLapCompleted, lambda 12a6a1fd), then
+    // the splits (→ RaceTimingServices::onSectorSplit, lambda f13f7862),
+    // then the tyre compounds.
+    if (raceManager) {
+        const auto laps = physicsSession->takeLaps();
+        const auto splits = physicsSession->takeSplits();
+        for (const auto& e : laps) raceManager->onLapCompleted(e);
+        for (const auto& e : splits)
+            if (raceManager->rts) raceManager->rts->onSectorSplit(e);
+        carAvatar.updateTyreCompoundChannel();
+        // The page's lap fields after them (an instrument line).
+        if (raceManager->rts && (!laps.empty() || !splits.empty())) {
+            const auto fields = pageLapFields(*raceManager->rts, 0);
+            std::printf("RACE step %u: %zu lap(s), %zu split(s) — completedLaps %d currentSectorIndex %d lastSectorTime %u "
+                        "iLastTime %u iBestTime %u position %d\n",
+                        physicsAvatar->stateStepCounter, laps.size(), splits.size(), fields.completedLaps,
+                        fields.currentSectorIndex, fields.lastSectorTime, ps.lastLap, ps.bestLap,
+                        raceManager->getCarLeaderboardPosition(0));
+        }
+    } else {
+        carAvatar.updateTyreCompoundChannel();
     }
-    // VirtualMirrorRenderer::update (a game object of the Sim; its place
-    // among the others is not read): F11 (GetAsyncKeyState(0x7a)).
+    // makeBodyMatrix: the body node at the car's body matrix.
+    session->carNode->matrix = carAvatar.bodyMatrix();
+    // The 3D part (car_avatar.h). ACCameraManager::isCameraOnBoard
+    // (0x1400336f0): the focused car in eCockpit, or eDrivable's eDash —
+    // the camera manager's mode as its last update (a later game object)
+    // and this frame's keys left it.
+    CarAvatarFrame cf;
+    cf.dt = dt;
+    cf.cameraMode = cameraMode;
+    cf.dash = cameraMode == CameraMode::Drivable && drivableCamera && drivableCamera->currentMode == DrivableCamera::Dash;
+    cf.onBoard = cameraMode == CameraMode::Cockpit || cf.dash;
+    cf.worldMatrix = ps.worldMatrix;
+    cf.sceneCamera = sceneCameraMatrix;
+    carAvatar.update(cf);
+    // Car 0's door (0x1400dbbf2): open while the camera manager is in
+    // eStart (the start camera), closed otherwise.
+    if (carAnimations) carAnimations->setDoorOpen(startCamera.has_value() && cameraMode == CameraMode::Start);
+}
+
+void Sim::updateSuspensionAvatar() {
+    if (physicsSession && physicsAvatar && suspensionAvatar) suspensionAvatar->update(carAvatar.physicsState);
+}
+
+void Sim::updateCarMirrorManager() {
+    // CarMirrorManager::update: the mirror meshes' material by
+    // isCameraOnBoard.
+    if (!physicsSession || !physicsAvatar || !carMirrorManager) return;
+    const bool dash = cameraMode == CameraMode::Drivable && drivableCamera && drivableCamera->currentMode == DrivableCamera::Dash;
+    carMirrorManager->update(cameraMode == CameraMode::Cockpit || dash);
+}
+
+void Sim::updateCarAnimations(float dt) {
+    // CarAnimations::update on car 0's state this frame
+    // (CarAvatar::setNewPhysicsState once per frame).
+    if (carAnimations) carAnimations->update(dt, carAvatar.physicsState.steer, carAvatar.physicsInfo.steerLock);
+}
+
+void Sim::updateCarBrakeLights(float dt) {
+    if (!brakeLights || !physicsSession) return;
+    const physics::CarPhysicsState& ps = carAvatar.physicsState;
+    CarLightsInput in;
+    in.brake = ps.brake;
+    in.lightsOn = (ps.statusBytes & 1u) != 0;
+    in.flashAction = (ps.actionsState & (1 << 10)) != 0;
+    in.kersIsCharging = ps.kersIsCharging;
+    in.inPitlane = tyrePitlane[0] || tyrePitlane[1] || tyrePitlane[2] || tyrePitlane[3];
+    brakeLights->update(dt, in);
+}
+
+void Sim::updateDrivingAssists() {
+    // DrivingAssistManager::update (0x1400fcb20): the ideal line's
+    // isActive = the assist, every frame.
+    if (idealLine) idealLine->isActive = assistIdealLine;
+}
+
+void Sim::updatePitStop(float dt) {
+    if (!pitStop || !raceManager) return;
+    PitStopInput in;
+    in.sessionType = raceManager->currentSession.sessionType;
+    // pauseMenu: the in-race pause menu, not ported (hidden);
+    // isRaceOver: not ported (false before a race ends).
+    in.escMenuVisible = frame->menuOpen;
+    in.carInPitlane = tyrePitlane[0] || tyrePitlane[1] || tyrePitlane[2] || tyrePitlane[3];
+    const core::mat44f& b = session->carNode->matrix; // CarAvatar::bodyMatrix
+    in.carPosition = {b.M41, b.M42, b.M43};
+    pitStop->update(dt, in);
+}
+
+void Sim::updateVirtualMirror() {
+    // VirtualMirrorRenderer::update: F11 (GetAsyncKeyState(0x7a)).
     if (virtualMirrorRenderer) virtualMirrorRenderer->update(asyncKeys && asyncKeys->isDown(0x7a), false, false);
 }
 
-void Sim::updateAfterInput(const SimFrame& f) {
-    const float dt = f.dt;
-    // ESCMenu::render (0x1400fe420) step 1, each frame it is shown: car
-    // 0's setControlsLock(true).
-    if (f.menuOpen && physicsSession) carAvatar.setControlsLock(true);
-    // Sim::onKeyDown (0x14019a940) case 0x75 (VK_F6): in eCar
+void Sim::updateRaceManager(float dt) {
+    if (raceManager) raceManager->update(dt);
+}
+
+void Sim::onKeys(const SimFrame& f) {
+    // Sim::onKeyDown (0x14019a940), from the window's messages — before
+    // Game::onIdle's walk. Case 0x75 (VK_F6): in eCar
     // CameraCarManager::nextCamera; otherwise lambda 53d05fae on the
     // camera manager's fade (sender the Sim) → setMode(eCar), and
     // fadeIn({colour, 0, cameraFadeTime}). What guards the key switch
@@ -557,6 +673,9 @@ void Sim::updateAfterInput(const SimFrame& f) {
         }
         f1WasDown = f.f1Down;
     }
+}
+
+void Sim::updateCameraManager(float dt) {
     // The glances: the controls provider's getAction
     // (physicsState.actionsState's bits 0, 1, 9).
     const physics::CarPhysicsState& ps = carAvatar.physicsState;
@@ -588,7 +707,7 @@ void Sim::updateAfterInput(const SimFrame& f) {
         oc.lookingLeft = lookingLeft;
         oc.lookingRight = lookingRight;
         oc.lookingBack = lookingBack;
-        onBoardCamera->update(dt, oc, onBoardCam, *f.mainRng);
+        onBoardCamera->update(dt, oc, onBoardCam, *frame->mainRng);
     }
     if (cameraMode == CameraMode::Car && physicsSession)
         carCameraOut = cameraCar.update(carCameras, session->carNode->matrix, hdrMinExposure, hdrMaxExposure);
@@ -599,80 +718,16 @@ void Sim::updateAfterInput(const SimFrame& f) {
         sc.worldMatrix = ps.worldMatrix;
         sc.driverEyesPosition = physicsSession->driverEyesPosition();
         sc.pitPosition = physicsSession->pitPosition();
-        startCameraOut = startCamera->updateCar(dt, sc, *f.mainRng);
-    }
-    // CarAvatar::update (0x1400dbbf2): car 0's door open while the
-    // camera manager is in eStart (the start camera), closed otherwise;
-    // then CarAnimations::update. Their order within a frame (two
-    // game objects) is not read.
-    if (carAnimations) {
-        carAnimations->setDoorOpen(startCamera.has_value() && cameraMode == CameraMode::Start);
-        // physicsState / physicsInfo: car 0's state this frame
-        // (CarAvatar::setNewPhysicsState once per frame).
-        carAnimations->update(dt, ps.steer, carAvatar.physicsInfo.steerLock);
-    }
-    // CarBrakeLights::update (a game object after CarAnimations).
-    if (brakeLights && physicsSession) {
-        CarLightsInput in;
-        in.brake = ps.brake;
-        in.lightsOn = (ps.statusBytes & 1u) != 0;
-        in.flashAction = (ps.actionsState & (1 << 10)) != 0;
-        in.kersIsCharging = ps.kersIsCharging;
-        // CarAvatar::updateInPitlaneState: each tyre's copied
-        // tyreSurfaceDef (kept from the last step that had a surface).
-        for (int i = 0; i < 4; ++i) tyrePitlane[i] = ps.tyreSurfaceDef[i].isPitlane;
-        in.inPitlane = tyrePitlane[0] || tyrePitlane[1] || tyrePitlane[2] || tyrePitlane[3];
-        brakeLights->update(dt, in);
-    }
-    // DrivingAssistManager::update (0x1400fcb20): the ideal line's
-    // isActive = the assist, every frame.
-    if (idealLine) idealLine->isActive = assistIdealLine;
-    // PitStop::update (a Sim game object; its order against the cars'
-    // objects is not read).
-    if (pitStop && raceManager) {
-        PitStopInput in;
-        in.sessionType = raceManager->currentSession.sessionType;
-        // pauseMenu: the in-race pause menu, not ported (hidden);
-        // isRaceOver: not ported (false before a race ends).
-        in.escMenuVisible = f.menuOpen;
-        in.carInPitlane = tyrePitlane[0] || tyrePitlane[1] || tyrePitlane[2] || tyrePitlane[3];
-        const core::mat44f& b = session->carNode->matrix; // CarAvatar::bodyMatrix
-        in.carPosition = {b.M41, b.M42, b.M43};
-        pitStop->update(dt, in);
+        startCameraOut = startCamera->updateCar(dt, sc, *frame->mainRng);
     }
 }
 
-void Sim::updateRace(const SimFrame& f) {
-    const float dt = f.dt;
-    const physics::CarPhysicsState& ps = carAvatar.physicsState;
-    // Game::onIdle after the window's messages: GameTime::update (now =
-    // ksGetTime()), then the tree's update (RaceManager::update) when
-    // deltaT > 0; the race control reads the session against the clock.
-    *f.gameNow = nowMS();
-    // CarAvatar::update → updateFromChannels (0x1400dd390): the queued
-    // laps (→ RaceManager::onLapCompleted, lambda 12a6a1fd), then the
-    // splits (→ RaceTimingServices::onSectorSplit, lambda f13f7862).
-    // Where CarAvatar stands among the tree's game objects against
-    // RaceManager is not read: before it here.
-    if (raceManager && physicsSession && dt > 0.0f) {
-        const auto laps = physicsSession->takeLaps();
-        const auto splits = physicsSession->takeSplits();
-        for (const auto& e : laps) raceManager->onLapCompleted(e);
-        for (const auto& e : splits)
-            if (raceManager->rts) raceManager->rts->onSectorSplit(e);
-        // updateFromChannels' third channel: the tyre compounds.
-        carAvatar.updateTyreCompoundChannel();
-        // The page's lap fields after them (an instrument line).
-        if (raceManager->rts && (!laps.empty() || !splits.empty())) {
-            const auto fields = pageLapFields(*raceManager->rts, 0);
-            std::printf("RACE step %u: %zu lap(s), %zu split(s) — completedLaps %d currentSectorIndex %d lastSectorTime %u "
-                        "iLastTime %u iBestTime %u position %d\n",
-                        physicsAvatar->stateStepCounter, laps.size(), splits.size(), fields.completedLaps,
-                        fields.currentSectorIndex, fields.lastSectorTime, ps.lastLap, ps.bestLap,
-                        raceManager->getCarLeaderboardPosition(0));
-        }
-    }
-    if (raceManager && dt > 0.0f) raceManager->update(dt);
+void Sim::afterUpdate(const SimFrame& f) {
+    // ESCMenu::render (0x1400fe420) step 1, each frame it is shown: car
+    // 0's setControlsLock(true) — GUI::render's, after the tree's update
+    // (Game::onIdle).
+    if (f.menuOpen && physicsSession) carAvatar.setControlsLock(true);
+    // Ours: the race control screen's copy of the sessions.
     if (raceManager) {
         RaceControlState& raceControl = *f.raceControl;
         raceControl.sessions = raceManager->sessions;

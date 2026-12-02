@@ -45,6 +45,7 @@
 #include "track_avatar.h"
 #include "esc_menu.h"
 #include "gfx/debug_view.h"
+#include "ksgame/game.h"
 #include "gfx/device.h"
 #include "gfx/screen2d.h"
 #include "race_control_state.h"
@@ -130,17 +131,18 @@ public:
     // after the splash's first frame (SplashScreen::postRender 0x1401a0e50);
     // false after printing the error.
     bool load(SimContext& c);
-    // The frame, in Game::onIdle's order as ported (the window's key script
-    // and mouse handling between them stay with the Game): Sim::update's
-    // game objects (the SunAnimator, the TrackAvatar, the main-thread
-    // functions, PhysicsAvatar::update, CarAvatar::update, the
-    // SuspensionAvatar); then the ESC menu's lock, Sim::onKeyDown's F6 / F1,
-    // ACCameraManager::update, CarAnimations, CarBrakeLights, the ideal
-    // line, PitStop; then CarAvatar::updateFromChannels, RaceManager::update
-    // and the race control screen's copy.
-    void updateGameObjects(const SimFrame& f);
-    void updateAfterInput(const SimFrame& f);
-    void updateRace(const SimFrame& f);
+    // The Sim's game objects in the GameObject tree, under `sim` (the Sim's
+    // own node), in the order the original adds them (docs/functions/
+    // ksGame.md, "What the tree holds"): each a GameObjectProxy whose update
+    // is one of the update* below. Game::update walks them once per frame
+    // with deltaT > 0, `frame` pointing at the frame's inputs.
+    void addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std::string& trackName);
+    // Sim::onKeyDown's F6 / F1, from the window's messages (before the walk).
+    void onKeys(const SimFrame& f);
+    // After the walk: the ESC menu's lock (GUI::render's ESCMenu::render)
+    // and the race control screen's copy (ours).
+    void afterUpdate(const SimFrame& f);
+    const SimFrame* frame = nullptr;
     // Sim::renderScene: the scene camera from ACCameraManager's mode
     // (eDrivable, eCockpit, eCar, eStart; ours: --camera's fixed one, and
     // the free camera at `eye` looking along `fwd` otherwise or with
@@ -149,6 +151,21 @@ public:
     // static cube map's one draw, the cube map, the main pass.
     void renderScene(gfx::Screen2D& screen, float aspect, bool freeCamera, const FixedCamera* fixedCamera,
                      const core::vec3f& eye, const core::vec3f& fwd);
+
+    // Each game object's update as ported (the proxies' bodies).
+    void updatePhysicsAvatar(float dt);
+    void updateRaceManager(float dt);
+    void updateSunAnimator(float dt);
+    void updateTrackAvatar(float dt);
+    void updateCarAvatar(float dt);
+    void updateSuspensionAvatar();
+    void updateCarMirrorManager();
+    void updateCarAnimations(float dt);
+    void updateCarBrakeLights(float dt);
+    void updateCameraManager(float dt);
+    void updatePitStop(float dt);
+    void updateDrivingAssists();
+    void updateVirtualMirror();
 
     // Sim::executeOnMainThread (0x140199240): into chFunctions, from any
     // thread (the physics thread's PhysicsAvatar lambdas).

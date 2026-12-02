@@ -165,18 +165,23 @@ Ported 2026-11-26 (acs.md "The mirrors"); what they meet and skip:
 | `Sim::useMousePitstop`, `isVrConnected` in the virtual mirror | — | the server's settings, VR | false |
 | `MirrorTextureRenderer::ghostCar`, `CameraMirror::tyreSmoke` | +0x48, +0x210 | who sets them is not established | null |
 | the HQ path (`[MIRROR] HQ` > 0: the MS target, `kglResolveRenderTarget`, the particles through the root) | 0x140114410 | a measurement with HQ=1 | ported, not measured (the bottle runs HQ=0) |
-| the place of `CarMirrorManager::update` among CarAvatar's game objects, and of `VirtualMirrorRenderer::update` among the Sim's | — | the app's objects in the ksgame tree (the order is read: ksGame.md, "What the tree holds") | after SuspensionAvatar; at the end of `updateGameObjects` |
+## ksGame (src/ksgame) — the tree drives the update; the objects are proxies
 
-## ksGame (src/ksgame) — the tree ported, the app not on it yet
+`GameObject` and Game's walks are ported and tested (docs/functions/ksGame.md).
+main.cpp's frame runs `Game::update` over the root when deltaT > 0, and the
+Sim's ported objects sit in the tree in the original's order, with its names
+(`Sim::addGameObjects`), as `GameObjectProxy` nodes (app/game_object_proxy.h)
+whose update calls the object's ported update.
 
-`GameObject` and Game's walks are ported and tested (docs/functions/ksGame.md);
-the app does not build its objects into the tree yet.
-
-| function | address | called by | waits on | stand-in now |
+| function / part | address | called by | waits on | stand-in now |
 |---|---|---|---|---|
-| `Game::update`, `render`, `renderHUD`, `renderAudio` over the root | 0x140243010, 0x140242d50, 0x140242e30, 0x140242dc0 | `Game::onIdle` (0x140242730) | the app's objects as `ksgame::GameObject`s, added where ksGame.md's table adds them | `Sim::updateGameObjects`, `updateAfterInput`, `updateRace` (src/app/sim.cpp) and main.cpp's frame call ported objects in a fixed order of ours: the cameras before CarAnimations and CarBrakeLights (the tree: the CarAvatar's children before ACCameraManager), RaceManager last (the tree: before the SunAnimator, the TrackAvatar and the cars), the track's TrackObjects after the SunAnimator (the tree: ROOT's children, before the Sim) |
-| `Game::shutdownObject` over the root, `deleteGameObjectRec` | 0x140242fc0, 0x1402426b0 | `Game::run`, `Game::~Game` | the same | each object's own destructor in Sim's member order; no `shutdown` virtual called |
-| `GameObject::getGameObject<T>` lookups | e.g. 0x14006bfb0 | the objects that find the Sim, the CarAvatar, the PhysicsAvatar … by type (one instantiation per type; callers not counted) | the same | members of `Sim` passed by reference |
+| the objects themselves as `GameObject` subclasses | — | — | each ported class deriving from `ksgame::GameObject` and reaching the Sim through `game` / `getGameObject<T>` | a proxy per object; the object stays a member of `Sim` |
+| `Game::render`, `renderHUD`, `renderAudio` over the root | 0x140242d50, 0x140242e30, 0x140242dc0 | `Game::onIdle` (0x140242730) | the objects' render / renderHUD as virtuals; the audio | main.cpp draws in its own order: `Sim::renderScene`, then the GUI, the splash's renderHUD, StartingLights::renderHUD (that is the tree's order for those three); the render part runs even when deltaT is 0 |
+| `evOnBeginFrame`, `evOnPostUpdate` | Game +0x228, +0x210 | `Game::onIdle` | their handlers (not read) | not triggered |
+| `Game::shutdownObject` over the root, `deleteGameObjectRec` | 0x140242fc0, 0x1402426b0 | `Game::run`, `Game::~Game` | the objects as GameObjects | the proxies are deleted by the tree; the objects by Sim's member order; no `shutdown` virtual called |
+| `GameObject::getGameObject<T>` lookups | e.g. 0x14006bfb0 | the objects that find the Sim, the CarAvatar, the PhysicsAvatar … by type (one instantiation per type; callers not counted) | the same | members of `Sim` reached directly |
+| the TrackObjects (ROOT's children before the Sim), the Sim's unported children, the cameras as ACCameraManager's children, the DriverModels as nodes | — | — | their ports | not in the tree; ACCameraManager's mode switch is one proxy (`CAMERA_MANAGER`); the DriverModels update at the end of CarAvatar::update (car_avatar.cpp), which is their place as its first children |
+| `Sim::update` beyond the drain of the main-thread functions | 0x14019ef90 | the walk (the Sim's node) | — (read in part: connected cars, CarNodeSorter::sort, the camera manager's active flag, stepPhysicsEvent, the audio listener) | only `runMainThreadFunctions` |
 
 ## ksCommon (src/kscommon) — where the platform stands in, and callers not ported
 

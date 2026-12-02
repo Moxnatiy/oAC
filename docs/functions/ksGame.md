@@ -196,6 +196,39 @@ then unconditionally `CameraOnBoardFree`, `CameraOnBoard`, `CameraTrack`,
 `CameraDrivableManager` (acs.md "ACCameraManager": the manager keeps only
 the current mode's object active).
 
+**`CarAvatar::update`** (0x1400db830), its call order: `updateInPitlaneState`,
+the backfire (`checkBackfire`, `evOnBackfireTriggered`), `updateFromChannels`
+(only without a `nonReplayPhysicsStateProvider`), `makeBodyMatrix`, the event
+triggers, the steering wheel and drivers (`isCameraOnBoard`), car 0's door
+(`CarAnimations::setDoorOpen`), `getAIState`, `updateERSCharge` (car 0),
+`updateSkidMarks`. **`Game::onIdle`**: `Game::update(root)` and the render
+part run only when `gameTime.deltaT > 0`; `evOnPostUpdate` right after the
+update walk.
+
+**The app on the tree (2026-12-01)**: main.cpp handles the window's input
+(the key script, GetAsyncKeyState's keys, Sim::onKeyDown's F6 / F1, the
+mouse into the GUI) before GameTime::update, as RenderWindow::step does
+before onIdle; then `Game::update(root, dt)` when dt > 0. ROOT holds the
+splash's node and the Sim's (`ACS_SIM`, its update the drain of the
+main-thread functions); `Sim::addGameObjects` adds PHYSICS_AVATAR,
+WEATHER_MANAGER, RACE_MANAGER, SUN_ANIMATOR, the track's name (TrackAvatar),
+CAR_AVATAR (with SUSPENSION_AVATAR, MIRROR_MANAGER, CAR_ANIMATIONS,
+CAR_BRAKE_LIGHTS, CAR_FAKE_SHADOW), CAMERA_MANAGER, STARTING_LIGHTS,
+PIT_STOP, DrivingAIDSManager, VIRTUAL_MIRROR_RENDERER — the names read
+from each ctor's `GameObject::GameObject` argument (`TrackAvatar` passes
+the track's name). Each is a proxy over the ported object (not-ported.md,
+"ksGame").
+
+Measured against the build before (b47b503), the same race.ini with a fixed
+skin, `--camera captures/camshot7/camera.txt --shot-at-step 3401`: the
+benchmark frame pixel-identical; the start frame differs from the old
+build's by 0.55–1.56 % of pixels (two runs of the old build differ by
+1.33 %); against the original's shot mean |d| 29.78–29.85 (the old build
+29.79). The shot now lands on step 3403 where the old build's landed on
+3401: PhysicsAvatar::update (which moves `stateStepCounter`) runs only in
+frames with deltaT > 0, as Game::onIdle's gate has it, so the counter
+moves in larger jumps.
+
 So one frame's `update` runs, for an offline session: the splash, the track
 objects, then the Sim's own update and its children in the order above —
 RaceManager (and its RaceTimingServices) before the SunAnimator, the
