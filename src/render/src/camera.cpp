@@ -25,5 +25,22 @@ core::mat44f Camera::getViewMatrix() const {
 
 void Camera::rotateHeading(float angle) { matrix = core::mul(core::createFromAxisAngle({0, 1, 0}, angle), matrix); }
 void Camera::rotatePitch(float angle) { matrix = core::mul(core::createFromAxisAngle({1, 0, 0}, angle), matrix); }
+void Camera::rotateOnAxis(const core::vec3f& axis, float angle) {
+    matrix = core::mul(core::createFromAxisAngle(axis, angle), matrix);
+}
+
+void Camera::moveForward(float d) {
+    matrix.M41 = -matrix.M31 * d + matrix.M41;
+    matrix.M42 = -matrix.M32 * d + matrix.M42;
+    matrix.M43 = -matrix.M33 * d + matrix.M43;
+}
+
+void Camera::moveRight(float d) {
+    matrix.M41 = matrix.M11 * d + matrix.M41;
+    matrix.M42 = matrix.M12 * d + matrix.M42;
+    matrix.M43 = matrix.M13 * d + matrix.M43;
+}
+
+void Camera::moveUpWorld(float d) { matrix.M42 = matrix.M42 + d; }
 
 } // namespace oac::render

@@ -372,7 +372,7 @@ setVibrations; no virtual destructor). `X360Joypad` (0x18): `state`
 Ported: `src/ksgame/joypad.h`; XInput is a seam (`xinputGetState`,
 `xinputSetState`), null on macOS.
 
-## `CameraMouseControl` — read 2026-12-04, not ported
+## `CameraMouseControl` — read 2026-12-04, ported 2026-12-04
 
 `CameraMouseControl` (0xb0, a GameObject): `base` (CameraMouseControlBase,
 KunosSim, 0x58), `initialized` (0x98), `prevPosition` (0x9c),
@@ -383,8 +383,37 @@ KunosSim, 0x58), `initialized` (0x98), `prevPosition` (0x9c),
 (1 / dt)` (zero on the first call); `AudioEngine::setListener(camera
 matrix (vtable +0x20), velocity)`; prev = pos. `setAudioDistanceScale`
 (0x140240020): `AudioEngine::setDistanceScale(distanceScale)`. A child of
-ACCameraManager (cond.). Waits on CameraMouseControlBase (0x14020fc20 …
-0x14020ff30) and the AudioEngine (docs/not-ported.md).
+ACCameraManager (cond.). The update's arithmetic, from the instructions:
+`k = 1.0f (0x1414196f0) / dt` (DIVSS), then `k · (pos − prev)` per
+component; the zero velocity is stored as two zero writes before
+`setListener`. `distanceScale` is not written when camera_track.ini is
+not read (the install's has `DISTANCE_SCALE=7`).
+
+**Who makes it, and when it runs** (`ACCameraManager::ACCameraManager`
+0x140031270): Documents' `cfg/video_editing.ini` (INIReaderDocuments)
+ready, with a `[CINEMATIC_CAMERAS]` section and `ACTIVE` ≠ 0 → a
+`CinematicFreeCamera` (0x130) named `MOUSE`, kept in
+`cinematicMouseControl`; otherwise a `CameraMouseControl` named `MOUSE`
+on the manager's camera, kept in `mouseControl` — the manager's first
+child either way. `ACCameraManager::update` (0x1400345e0) clears every
+child's `isActive`, then in eFree sets `mouseControl->isActive =
+RenderWindow::hasFocus && isKeyboardCameraControlEnabled` (the latter
+true from the ctor). eFree comes from `Sim::onKeyDown`'s F7 (0x76, at
+0x14019d82f): `CMP byte [Sim + 0x200]` — `allowFreeCamera`, Sim::Sim's
+system/cfg/assetto_corsa.ini `[CAMERA] ALLOW_FREE_CAMERA > 0` (the
+install's is 0) — then `setMode(eFree, false, false)`, which writes the
+scene camera's nearPlane 0.05f (0x3d4ccccd) twice (the !param_2 branch
+and the per-mode switch) and calls `setAudioDistanceScale`.
+
+Ported: `src/app/camera_mouse_control.h` (the GameObject, under the
+CAMERA_MANAGER node), `render/camera_mouse_control_base.h` (KunosSim.md,
+"CameraMouseControlBase"); Sim's `allowFreeCamera`, F7, and the eFree
+camera — the original's one scene camera, here `Sim::sceneCamera`, the
+camera of the last frame drawn. The AudioEngine calls are in
+docs/not-ported.md. Checked: tests/test_camera_mouse_control.cpp; F7 with
+the install's `ALLOW_FREE_CAMERA=0` leaves the start camera (a key-script
+run). eFree itself is not exercised in the app on this install (it needs
+the key set in the install's own assetto_corsa.ini).
 
 ## `Game::~Game`, Game::Game's lambdas, Game::run's tail — read 2026-12-04
 

@@ -18,6 +18,7 @@
 #include "camera_drivable_manager.h"
 #include "camera_fade.h"
 #include "camera_mode_start.h"
+#include "camera_mouse_control.h"
 #include "camera_on_board.h"
 #include "car_animations.h"
 #include "car_avatar.h"
@@ -231,6 +232,19 @@ public:
     CameraMode lastDrivingMode = CameraMode::Cockpit; // ACCameraManager::lastDrivingMode
     render::Camera onBoardCam;
     core::mat44f sceneCameraMatrix; // the scene camera's matrix of the last frame drawn
+    // The original has one scene camera every mode writes; eFree moves it
+    // from where the last mode left it. Ours: the camera of the last frame
+    // drawn (renderScene), which CameraMouseControl moves in eFree.
+    render::Camera sceneCamera;
+    // Sim::allowFreeCamera (+0x200): Sim::Sim's system/cfg/assetto_corsa.ini
+    // [CAMERA] ALLOW_FREE_CAMERA > 0 — F7's eFree.
+    bool allowFreeCamera = false;
+    // ACCameraManager::mouseControl: its eFree object (the CAMERA_MANAGER
+    // node's child "MOUSE"), active while eFree and the window has focus.
+    CameraMouseControl* mouseControl = nullptr;
+    bool cinematicCameras = false;       // video_editing.ini's choice (CinematicFreeCamera instead)
+    gfx::Device* device = nullptr;       // the window (RenderWindow::hasFocus, GetCursorPos)
+    std::filesystem::path installRoot;   // the install (the original's working directory)
     std::optional<CarAnimations> carAnimations;
     std::optional<CarBrakeLights> brakeLights;
     std::optional<PitStop> pitStop;                     // Sim::pitStop

@@ -1,0 +1,40 @@
+#include "camera_mouse_control.h"
+
+#include "kscommon/ini_reader.h"
+
+namespace oac::app {
+
+CameraMouseControl::CameraMouseControl(ks::wstring name, render::Camera* camera, ksgame::Game* game,
+                                       const std::filesystem::path& root)
+    : GameObject(std::move(name), game), base(camera) {
+    // CameraMouseControl::CameraMouseControl (0x14023fda0): the base on the
+    // camera, base.moveSpeed = 25 (an immediate), initialized false; an
+    // INIReader on system/cfg/camera_track.ini: when ready,
+    // distanceScale = 1.0f (0x3f800000) / [CAMERA_SETTINGS] DISTANCE_SCALE.
+    base.moveSpeed = 25.0f;
+    initialized = false;
+    if (const auto ini = ks::INIReader::open((root / "system" / "cfg" / "camera_track.ini").string()))
+        distanceScale = 1.0f / ini->getFloat(u"CAMERA_SETTINGS", u"DISTANCE_SCALE");
+}
+
+void CameraMouseControl::update(float dt) {
+    // CameraMouseControl::update (0x140240040): the base's update, then the
+    // camera's position (M41..M43); the velocity (1.0f / dt) · (pos −
+    // prevPosition) per component (DIVSS of 1.0 at 0x1414196f0, then
+    // MULSS), (0, 0, 0) before the first update; then the audio listener
+    // (not ported: AudioEngine::setListener with the camera's matrix);
+    // then prevPosition = pos, initialized = true.
+    base.update(dt);
+    const render::Camera* cam = base.getCamera();
+    const core::vec3f pos{cam->matrix.M41, cam->matrix.M42, cam->matrix.M43};
+    if (initialized) {
+        const float k = 1.0f / dt;
+        listenerVelocity = {k * (pos.x - prevPosition.x), k * (pos.y - prevPosition.y), k * (pos.z - prevPosition.z)};
+    } else {
+        listenerVelocity = {0.0f, 0.0f, 0.0f};
+    }
+    prevPosition = pos;
+    initialized = true;
+}
+
+} // namespace oac::app

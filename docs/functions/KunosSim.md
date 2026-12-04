@@ -340,6 +340,46 @@ vectors (`p' = p · M`), right-handed, depth 0..1. Ported in
   M33)`, `y = asinf(M32)`, `z = atan2f(−M12, M22)` (0x1401609d0). (The sign
   flips were missed at first: the benchmark frame came out rolled the wrong
   way — the frame comparison caught it.)
+* `rotateOnAxis` (0x14020f9f0): `matrix = createFromAxisAngle(axis, a) ·
+  matrix`, the axis as passed (not normalised).
+* `moveForward` (0x14020f0a0): `M4i = (−M3i) · d + M4i` (the sign by XORPS
+  before the product); `moveRight` (0x14020f0f0): `M4i = M1i · d + M4i`;
+  `moveUpWorld` (0x14020f130): `M42 += d` (M41, M43 rewritten unchanged).
+  Ported: `render/camera.h`.
+
+### `CameraMouseControlBase` (Camera.obj's neighbour, acs.pdb 0x40) — read and ported 2026-12-04
+
+Fields: vtable +0, `MOVE_SPEED` +0x8, `MOVE_SPEED_SHIFT` +0xc,
+`MOVE_SPEED_CTRL` +0x10, `mouseRotationSpeed` +0x14, `moveSpeed` +0x18,
+`isVertialStrafeActive` +0x1c, `useRightButtonForMouseLook` +0x1d,
+`moveSpeedShift` +0x20, `moveSpeedCtrl` +0x24, `target` (Camera*) +0x28,
+`lastMousePoint` (pair<long,long>) +0x30, `lastMouseDown` +0x38
+(`ghidra_projects/decomp/cam_mouse_base.c`, `cam_mouse_base_dis.txt`).
+
+* ctor (0x14020fc20): immediates 5.0 (0x40a00000), 0.05 (0x3d4ccccd), 50
+  (0x42480000) into the three constants and copied into the three speeds;
+  `mouseRotationSpeed` 0.01 (0x3c23d70a); the word 0x100 at +0x1c (strafe
+  off, right button on); `target` = the camera; the point and the press
+  cleared. Dtor 0x14020fc70; `getCamera` 0x14020fcb0 (`target`).
+* `update` (0x14020ff30): `stepKeyboard(dt, moveSpeed)`, `mouseLook(dt, 0)`.
+* `stepKeyboard` (0x14020fe00): `speed *= moveSpeedShift` with VK_SHIFT,
+  then `*= moveSpeedCtrl` with VK_CONTROL (GetAsyncKeyState ≠ 0); with
+  `isVertialStrafeActive`: VK_NEXT → `moveUpWorld(−(dt·speed))`, VK_PRIOR
+  → `moveUpWorld(dt·speed)`; VK_UP / VK_DOWN → `moveForward(±dt·speed)`;
+  VK_LEFT / VK_RIGHT → `moveRight(∓ / ±dt·speed)`, in that order.
+* `mouseLook` (0x14020fcc0; its floats unused): GetCursorPos;
+  GetAsyncKeyState(2, or 1 without `useRightButtonForMouseLook`). When down
+  now and `lastMouseDown`: `rotatePitch(−(((float)(y − lastY) ·
+  mouseRotationSpeed) · fov) · 0.0166666675 (0x3c888889 at 0x1404abae8))`
+  (integer subtraction, CVTDQ2PS, MULSS in that order, XORPS); then
+  `XMMatrixInverse` (0x14006c280) of the matrix the pitch left, and
+  `rotateOnAxis(its row 2's x y z, (float)(lastX − x) · speed · fov ·
+  0.0166666675)` — the heading about the world's up seen in the camera's
+  frame. Always: `lastMouseDown = down`, `lastMousePoint = cursor`.
+
+Ported: `render/camera_mouse_control_base.h`; GetAsyncKeyState and
+GetCursorPos are seams (the app: its AsyncKeyState with the mouse buttons
+as VK 1 and 2, SDL's global mouse position).
 
 ### `CameraOnBoard` (ksACCamera, 0x170) — `eCockpit`
 

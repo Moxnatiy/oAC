@@ -71,6 +71,13 @@ public:
     // The window's size in SDL's window coordinates.
     void windowSize(int& width, int& height) const;
     bool isKeyDown(SDL_Scancode code) const;
+    // GetCursorPos's analogue: the cursor on the desktop (SDL's global
+    // coordinates — points on macOS, where Windows gives pixels), truncated.
+    void cursorPosition(int& x, int& y) const;
+    // A mouse button held now (SDL's: 1 left, 2 middle, 3 right).
+    bool isMouseButtonDown(int button) const;
+    // RenderWindow::hasFocus's analogue: the window has the input focus.
+    bool hasFocus() const;
     void setRelativeMouse(bool enabled);
 
     // nullopt: the frame is skipped (window minimised, swapchain unavailable).

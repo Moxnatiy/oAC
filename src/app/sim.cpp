@@ -84,6 +84,19 @@ bool Sim::load(SimContext& c) {
     // thread's rand — before the scene graph and the RaceManager.
     if (!bench && screen.graphics()) skyBox = std::make_unique<render::SkyBox>(*screen.graphics(), raceIniData ? &*raceIniData : nullptr, mainRng);
     this->asyncKeys = &asyncKeys;
+    this->device = device;
+    installRoot = opt.root;
+    // Sim::Sim's system/cfg/assetto_corsa.ini (its INIReader at 0x140192070's
+    // local_308): [CAMERA] ALLOW_FREE_CAMERA > 0 → allowFreeCamera (+0x200,
+    // false before the read).
+    if (const auto acIni = ks::INIReader::open((opt.root / "system" / "cfg" / "assetto_corsa.ini").string()))
+        allowFreeCamera = acIni->getInt("CAMERA", "ALLOW_FREE_CAMERA") > 0;
+    // ACCameraManager::ACCameraManager (0x140031270): Documents'
+    // cfg/video_editing.ini (INIReaderDocuments) ready, with a
+    // [CINEMATIC_CAMERAS] section and ACTIVE ≠ 0 → a CinematicFreeCamera
+    // (not ported), else the CameraMouseControl.
+    if (const auto ve = ks::INIReader::open((c.documents / "cfg" / "video_editing.ini").string()))
+        cinematicCameras = ve->hasSection(u"CINEMATIC_CAMERAS") && ve->getInt("CINEMATIC_CAMERAS", "ACTIVE") != 0;
     // Sim::Sim (0x140192c7e), after the SkyBox, initSceneGraph and the
     // WarningReporter: with Documents' cfg/video.ini ready and [MIRROR]
     // SIZE ≠ 0, the MirrorTextureRenderer (its camera takes the scene
@@ -502,7 +515,22 @@ void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std:
     simScreen.onRender = [this](float dt) {
         if (frame && frame->renderSimScreen) frame->renderSimScreen(dt);
     };
-    add(sim, u"CAMERA_MANAGER", [this](float dt) { updateCameraManager(dt); }); // 28
+    ksgame::GameObject& cameraManager = add(sim, u"CAMERA_MANAGER", [this](float dt) { updateCameraManager(dt); }); // 28
+    // ACCameraManager's first child: the CameraMouseControl "MOUSE" on the
+    // scene camera (unless video_editing.ini asks for the cinematic one,
+    // not ported). The other modes' objects are ours, inside
+    // updateCameraManager. GetAsyncKeyState and GetCursorPos as main's.
+    if (!cinematicCameras) {
+        mouseControl = cameraManager.addGameObject(new CameraMouseControl(u"MOUSE", &sceneCamera, &game, installRoot));
+        mouseControl->isActive = false;
+        if (asyncKeys) mouseControl->base.getAsyncKeyState = [keys = asyncKeys](int vk) { return keys->isDown(vk); };
+        if (device) mouseControl->base.getCursorPos = [dev = device](std::int32_t& x, std::int32_t& y) {
+            int ix = 0, iy = 0;
+            dev->cursorPosition(ix, iy);
+            x = ix;
+            y = iy;
+        };
+    }
     // 29: no update of its own ported; its renderHUD (0x1401a2e80) the start
     // lights over the scene.
     auto& lights = static_cast<GameObjectProxy&>(add(sim, u"STARTING_LIGHTS", nullptr));
@@ -690,14 +718,30 @@ void Sim::onKeyDown(const ksgame::OnKeyEvent& e) {
         else cameraMode = lastDrivingMode;
         if (cameraMode == CameraMode::Cockpit || cameraMode == CameraMode::Drivable) lastDrivingMode = cameraMode;
         break;
+    case 0x76:
+        // VK_F7: with allowFreeCamera (Sim +0x200), setMode(eFree, false,
+        // false) — the scene camera's nearPlane 0.05f (0x3d4ccccd), the
+        // mode eFree; the rest of setMode's tail is not ported (the
+        // audio distance scale, the selected-index event).
+        if (!allowFreeCamera) break;
+        cameraMode = CameraMode::Free;
+        sceneCamera.nearPlane = 0.0500000007f;
+        sceneNearPlane = 0.0500000007f;
+        break;
     default:
-        // The other cases (ESC, F2–F5, F7, F8, F12, PgUp/PgDn, the arrows,
+        // The other cases (ESC, F2–F5, F8, F12, PgUp/PgDn, the arrows,
         // +/−, the default branch's keys): not ported.
         break;
     }
 }
 
 void Sim::updateCameraManager(float dt) {
+    // ACCameraManager::update (0x1400345e0): every child inactive, then the
+    // mode's object active; eFree's mouseControl only while the window has
+    // the focus (RenderWindow::hasFocus) and isKeyboardCameraControlEnabled
+    // (true from the ctor; its writers not ported). The children update
+    // after this, in the tree's walk.
+    if (mouseControl) mouseControl->isActive = cameraMode == CameraMode::Free && device && device->hasFocus();
     // The glances: the controls provider's getAction
     // (physicsState.actionsState's bits 0, 1, 9).
     const physics::CarPhysicsState& ps = carAvatar.physicsState;
@@ -780,8 +824,14 @@ void Sim::renderScene(gfx::Screen2D& screen, float aspect, bool freeCamera, cons
     const bool drivableCamOn = cameraMode == CameraMode::Drivable && drivableCamera && !freeCamera && !fixedCamera;
     const bool carCam =
         !cockpitCam && !drivableCamOn && cameraMode == CameraMode::Car && carCameraOut && !freeCamera && !fixedCamera;
-    const bool startCam = (startCameraOut && !freeCamera && !carCam && !cockpitCam && !drivableCamOn) || fixedCamera;
-    if (drivableCamOn) {
+    // eFree: the one scene camera as the last mode left it, moved by
+    // CameraMouseControl (its nearPlane setMode's 0.05).
+    const bool freeModeCam = cameraMode == CameraMode::Free && mouseControl && !freeCamera && !fixedCamera;
+    const bool startCam =
+        (startCameraOut && !freeCamera && !carCam && !cockpitCam && !drivableCamOn && !freeModeCam) || fixedCamera;
+    if (freeModeCam) {
+        cam = sceneCamera;
+    } else if (drivableCamOn) {
         // eDrivable: CameraDrivableManager::update's camera and splits.
         cam.matrix = drivableCam.matrix;
         cam.fov = drivableOut.fov;
@@ -826,6 +876,7 @@ void Sim::renderScene(gfx::Screen2D& screen, float aspect, bool freeCamera, cons
     // camera of this frame (its caller — an Event<float> handler
     // the ctor registers — and its place in the frame are not read).
     sceneCameraMatrix = cam.matrix;
+    sceneCamera = cam;
     if (session->carLods && session->carNode)
         carAvatar.isDriverHR = session->carLods->updateLodVisibility({cam.matrix.M41, cam.matrix.M42, cam.matrix.M43}, cam.fov,
                                                                      session->carNode->matrix, cameraMode == CameraMode::Track);

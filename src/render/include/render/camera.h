@@ -28,6 +28,17 @@ struct Camera {
     // in the camera's own frame.
     void rotateHeading(float angle);
     void rotatePitch(float angle);
+    // Camera::rotateOnAxis (0x14020f9f0): matrix = createFromAxisAngle(axis,
+    // angle) · matrix — the axis as given, not normalised.
+    void rotateOnAxis(const core::vec3f& axis, float angle);
+    // Camera::moveForward (0x14020f0a0): position += (−row 3) · d, each
+    // component (−M3i) · d + M4i.
+    void moveForward(float d);
+    // Camera::moveRight (0x14020f0f0): position += row 1 · d (M1i · d + M4i).
+    void moveRight(float d);
+    // Camera::moveUpWorld (0x14020f130): M42 += d (the world's up, not the
+    // camera's).
+    void moveUpWorld(float d);
 };
 
 } // namespace oac::render

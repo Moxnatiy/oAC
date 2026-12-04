@@ -107,6 +107,21 @@ bool Device::isKeyDown(SDL_Scancode code) const {
     return keys != nullptr && keys[code];
 }
 
+void Device::cursorPosition(int& x, int& y) const {
+    float fx = 0.0f, fy = 0.0f;
+    SDL_GetGlobalMouseState(&fx, &fy);
+    x = static_cast<int>(fx);
+    y = static_cast<int>(fy);
+}
+
+bool Device::isMouseButtonDown(int button) const {
+    return (SDL_GetGlobalMouseState(nullptr, nullptr) & SDL_BUTTON_MASK(button)) != 0;
+}
+
+bool Device::hasFocus() const {
+    return window_ != nullptr && (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) != 0;
+}
+
 void Device::setRelativeMouse(bool enabled) {
     if (window_ != nullptr) SDL_SetWindowRelativeMouseMode(window_, enabled);
 }

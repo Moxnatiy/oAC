@@ -596,6 +596,10 @@ int main(int argc, char** argv) {
             asyncKeys.update([&](int vk) { return keyScript->isDown(vk); });
         } else if (opt.driveCapture.empty() && opt.screenshot.empty()) {
             asyncKeys.update([&](int vk) {
+                // VK_LBUTTON (1), VK_RBUTTON (2): the mouse's buttons
+                // (CameraMouseControlBase::mouseLook's).
+                if (vk == 1) return device->isMouseButtonDown(1);
+                if (vk == 2) return device->isMouseButtonDown(3);
                 const SDL_Scancode sc = app::scancodeFromVirtualKey(vk);
                 return sc != SDL_SCANCODE_UNKNOWN && device->isKeyDown(sc);
             });
