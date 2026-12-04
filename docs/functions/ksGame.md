@@ -263,3 +263,108 @@ TrackAvatar and the cars; each CarAvatar before its own children; the
 camera manager after the cars; the pit stop, the assists and the virtual
 mirror after the cameras. `render`, `renderHUD`, `renderAudio` walk the
 same order.
+
+## `LocalizationManager` — read 2026-12-04
+
+LocalizationManager.obj: free functions over five globals —
+`currentLocale` (0x14151d190, wstring), `strings` (0x14155a638,
+map<wstring, wstring>: the setup screen's texts), `translatedText` (the
+in-game texts, acTranslate's map), `setupHelp` (0x14155a618) and
+`tutorial` (0x14155a628), both `TagDocumentReader`. Ported whole:
+`src/ksgame/localization_manager.h` (test `test_localization`).
+
+| function | address | what |
+|---|---|---|
+| `acLocaleGetCurrentLocale` | 0x1402403d0 | currentLocale. Caller: `ACHelp::ACHelp` |
+| `acLocaleGetSetupHelpText(name)` | 0x140240410 | `setupHelp.getText(name).text`. Callers: `SetupElectronics::setSpinner`, `SetupGearManager::addSetupItem`, `SetupTab::addItem` |
+| `acLocaleGetString(key)` | 0x1402404a0 | `strings[key]` — `operator[]`, a missing key is inserted empty. Callers: `SetupScreen::loadINI` (4), `SetupTab::SetupTab` |
+| `acLocaleSaveDefault(file)` | 0x1402404f0 | `wofstream(file, ios::out (2), prot 0x40)`: `"[STRINGS]"` endl, then each `strings` entry in map order `key "=" value` endl |
+| `acLocaleSaveTemplate(file)` | 0x140240740 | the same, `key "="` endl |
+| `acLocaleSetLocale(locale)` | 0x140240980 | below |
+| `addStr(key, value)` | 0x140240e40 | `strings[key] = value`. Caller: `loadSetupINI` |
+| `loadMainINI(ini)` | 0x140240ee0 | not `ready` → `ERROR: CANNOT OPEN LOCALIZATION FILE: %S` (the ini's file name), false. Else for each key of `[STRINGS]` (`getKeyes`): value = `getString("STRINGS", key)`; `"\\n"` → `"\n"` in the key, then in the value (find from 0, replace, continue after the replacement); `translatedText[key] = value`; true |
+| `loadSetupINI(ini)` | 0x1402414e0 | not `ready` → false (no message). Else every section (`getSections`), every key: `addStr(key, getString(section, key))`; true |
+| `acTranslate(key)` | 0x140240cf0 | translatedText's value, or the key |
+
+**`acLocaleSetLocale(locale)`**: `locale == "chs"` → `kglSetFontLocale(L"zh-CN")`,
+`"cht"` → `L"zh-HK"`; `currentLocale = locale`; `CURRENT LOCALE %S`;
+INIReaders on `system/locales/<locale>.ini` and
+`system/locales/setup/<locale>.ini`; `INIReader::crashAtError` saved and set
+false; `loadMainINI(main) && loadSetupINI(setup)` → `setupHelp.load(
+system/locales/setup/<locale>.tag)`, `tutorial.load(
+system/locales/tutorial/<locale>.tag)`, crashAtError back, true; else
+crashAtError back, `WARNING: Set locale failed`, false. Nothing is cleared
+first: a second locale adds to the maps.
+
+**`initLocalization`** (acs, 0x1400c15c0): `Path::createFolder(
+getDocumentPath() + "/Assetto Corsa/dblocales/")` and `…/templates`;
+`acLocaleSaveTemplate(…/templates/template.ini)`, `acLocaleSaveDefault(
+…/en.ini)`; `INIReaderDocuments(L"cfg/launcher.ini", false)`: not ready →
+`acLocaleSetLocale(L"en")`, else `acLocaleSetLocale([WINDOW] LANGUAGE)`.
+`strings` is empty that early, so both files are `[STRINGS]\r\n`.
+
+**Measured** (2026-12-04): the bottle's `dblocales/en.ini` and
+`templates/template.ini` (written by the original) are the 11 bytes
+`[STRINGS]\r\n`; ours writes the same bytes (sha1 0be6301a…). The user's
+launcher.ini has no `LANGUAGE`, so the original runs with locale `""`:
+its log.txt prints `CURRENT LOCALE `, `ERROR: CANNOT OPEN LOCALIZATION
+FILE: system/locales/.ini`, `WARNING: Set locale failed` — ours prints the
+same three lines (the file name with the install's folder in front: ours
+reads from `--root`, the original from its working directory). So in the
+measured setup no text is translated.
+
+## `KeyboardManager` — read 2026-12-04
+
+`KeyboardManager` (0x30): `renderWindow` (0x8), `listeners` (0x10, vector
+of `IKeyEventListener*`), `focusListener` (0x28). `IKeyEventListener`:
+`onKeyDown(const OnKeyEvent&)` +0x0, `onKeyChar(unsigned)` +0x8;
+`OnKeyEvent` / `OnKeyCharEvent` one `unsigned int` each.
+
+* ctor (0x140243200): empty, then `registerEventHandlers` (0x140243f10):
+  two lambdas (`5aa559ce…`, `77005e3f…`) added to the RenderWindow's
+  `evOnKeyDown` / `evOnKeyChar`, each calling the matching method.
+* `onKeyDownEvent` (0x140243b20): the focus listener's `onKeyDown`, then
+  each listener's in order — the count taken before the loop.
+  `onKeyPressEvent` (0x140243ba0): the same with `onKeyChar(e.key)`.
+* `addGodListener` (0x140243960) push_back; `getFocus` (0x1402cedb0) sets
+  the focus; `releaseFocus` (0x140243f90) clears it only for the focus.
+  `removeListener`, `clearListeners`: declared, no code in the build.
+
+Ported: `src/ksgame/keyboard_manager.h` (test `test_ksgame_input`).
+
+## `JoypadManager`, `X360Joypad` — read 2026-12-04
+
+`JoypadManager` (0x8): `unique_ptr<Joypad>`; its ctor (0x140243fa0) makes
+an `X360Joypad`. `Joypad` is an interface (acquire, getLeftStick,
+getRightStick, getLeftTrigger, getRightTrigger, getButtonMask,
+setVibrations; no virtual destructor). `X360Joypad` (0x18): `state`
+(`_XINPUT_STATE`, 0x8).
+
+* `acquire` (0x140243ff0): the state zeroed, `XInputGetState(0, &state)`.
+* sticks (0x140244050, 0x1402440b0): MOVSX, CVTDQ2PS, MULSS by
+  3.05185095e-05f (0x38000100 at 0x1404a6860); triggers (0x140244090,
+  0x1402440f0): MOVZX, CVTDQ2PS, MULSS by 0.00392156886f (0x3b808081 at
+  0x1404abae4).
+* `getButtonMask` (0x140244010): over `buttonMappings` (0x14151d1b0,
+  .data, 14 `{XInput bit, JoypadButton}` pairs: RB, LB, A, B, X, Y, left,
+  right, up, down, LThumb, RThumb, Start, Back), `1 << (button & 31)` per
+  set bit.
+* `setVibrations(l, r)` (0x140244110): each × 65535.0f (0x477fff00 at
+  0x1404f1198), CVTTSS2SI to 64 bits, the low 16 bits; `XInputSetState(0)`.
+
+Ported: `src/ksgame/joypad.h`; XInput is a seam (`xinputGetState`,
+`xinputSetState`), null on macOS.
+
+## `CameraMouseControl` — read 2026-12-04, not ported
+
+`CameraMouseControl` (0xb0, a GameObject): `base` (CameraMouseControlBase,
+KunosSim, 0x58), `initialized` (0x98), `prevPosition` (0x9c),
+`distanceScale` (0xa8). Ctor (0x14023fda0): `base.moveSpeed = 25`;
+`system/cfg/camera_track.ini` `[CAMERA_SETTINGS] DISTANCE_SCALE` →
+`distanceScale = 1 / value` when the file is read. `update` (0x140240040):
+`base.update(dt)`; the camera's position; the velocity `(pos − prev) ·
+(1 / dt)` (zero on the first call); `AudioEngine::setListener(camera
+matrix (vtable +0x20), velocity)`; prev = pos. `setAudioDistanceScale`
+(0x140240020): `AudioEngine::setDistanceScale(distanceScale)`. A child of
+ACCameraManager (cond.). Waits on CameraMouseControlBase (0x14020fc20 …
+0x14020ff30) and the AudioEngine (docs/not-ported.md).

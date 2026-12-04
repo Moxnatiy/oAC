@@ -40,7 +40,7 @@ splash in `splash.asm`. Ported as `src/app` (`main.cpp`, `debug_log`,
     box with the error, then the shutdown.
 11. `initLocalization` (0x1400c15c0): creates `Documents/Assetto Corsa/
     dblocales/` and `…/templates`, writes `templates/template.ini` and
-    `en.ini` (`acLocaleSaveTemplate`, `acLocaleSaveDefault` — not read), then
+    `en.ini` (`acLocaleSaveTemplate`, `acLocaleSaveDefault` — ksGame.md "LocalizationManager"), then
     `acLocaleSetLocale(cfg/launcher.ini [WINDOW] LANGUAGE)` (no file → `en`).
 12. **`Game::Game(L"Assetto Corsa", videoSettings)`** (below).
 13. `system/cfg/assetto_corsa.ini`, verbose: `[ASSETTO_CORSA] SLEEP_TIME` →

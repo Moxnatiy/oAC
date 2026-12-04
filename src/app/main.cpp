@@ -25,6 +25,7 @@
 #include "kscommon/ks_timer.h"
 #include "debug_log.h"
 #include "documents.h"
+#include "init_localization.h"
 #include "gfx/debug_view.h"
 #include "gfx/device.h"
 #include "gfx/screen2d.h"
@@ -255,8 +256,9 @@ int main(int argc, char** argv) {
         // (grip 1, {26, 32}, wind zero): their later writers are not ported.
     }
     std::printf("SESSION: track '%s' layout '%s' car '%s'\n", track.c_str(), layout.c_str(), car.c_str());
-    // 11. initLocalization writes Documents/Assetto Corsa/dblocales and sets
-    // the locale (acLocaleSaveTemplate / acLocaleSaveDefault not read): not ported.
+    // 11. initLocalization (init_localization.h): dblocales written, the
+    // locale from launcher.ini.
+    app::initLocalization(documents, (opt.root / "").string());
 
     // 12. Game::Game: the window. A WIDTH/HEIGHT of 0 (missing keys) falls
     // back to the desktop resolution, windowed — the original's log.txt

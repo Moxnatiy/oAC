@@ -590,7 +590,7 @@ Planned modules, named after the engine's libraries:
 |---|---|---|
 | `core` | platform, paths, maths, threads, the CRT's functions (`core/crt.h`, `core/crt_wcstod.h`) | `kml`, `ksThreads`, MSVCR120 |
 | `kscommon` | ksCommon whole, one file per object (INIReader, Path, strings, FolderEncrypter, MD5, jsonwriter, the clocks…), `ks::wstring` = UTF-16 code units (docs/functions/ksCommon.md) | `ksCommon` |
-| `ksgame` | the game shell: `GameObject` and Game's walks over the tree (docs/functions/ksGame.md) | `ksGame` |
+| `ksgame` | the game shell: `GameObject` and Game's walks over the tree, the localization (acLocale*, acTranslate), KeyboardManager, JoypadManager (docs/functions/ksGame.md) | `ksGame` |
 | `vfs` | the install, `data.acd` in memory | the `/data.acd` loader, `ksSecurity` |
 | `config` | lut, rto (the ini is `kscommon`'s INIReader) | `Curve` |
 | `model` | kn5, ksanim, knh | `KN5IO`, `Model`, `Node`, `Animation` |

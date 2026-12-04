@@ -1,5 +1,5 @@
 # The app's modules apart from main.cpp, so the tests can link them.
-add_library(oac_app STATIC benchmark.cpp documents.cpp debug_log.cpp video_settings.cpp race_ini_check.cpp
+add_library(oac_app STATIC benchmark.cpp documents.cpp init_localization.cpp debug_log.cpp video_settings.cpp race_ini_check.cpp
                            car_hints.cpp splash_screen.cpp session_view.cpp esc_menu.cpp race_session.cpp
                            race_control_screen.cpp race_control_session_info.cpp race_control_sp_session.cpp
                            camera_fade.cpp race_manager.cpp race_timing_services.cpp session_result_processor.cpp window_mouse.cpp start_game.cpp starting_lights.cpp sun_animator.cpp physics_session.cpp
