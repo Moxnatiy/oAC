@@ -27,7 +27,7 @@ python3 tools/coverage.py "Game Files/acs.pdb" --top 60 --markdown
 | D — the car's components | DWB suspension, anti-roll bars, V10 tyre + SCTM + thermal model, 2WD drivetrain, engine, brakes, setup, ABS, TC, SC, EDL, auto-shifter/clutch/blip, aero map, wings, DRS controller, tyre wear, colliders | **bit-exact over a driven lap**: lotus_elise_sc on magione, 44 975 steps (135 s), curbs, grass, sand (06-driven-case.md). Not ported: AWD, turbo, heave springs, ERS/KERS, strut/axle/ML suspensions, brake temperatures, `finalFF`, `rideHeight` |
 | E — input, session, AI, timing | race.ini session setup, `RaceManager` offline, the starting lights, `LapInvalidator`, `SpeedLimiter`, the lap timing (`TimeTransponder`, `RaceTimingServices`, `SplineLocator`); the original driven by `ac_input`/`ac_drive` | the session's temperatures; the lights' timing in log.txt; lap and sector crossings on **the same steps and the same ms** as ours, the locator equal on 14 193 samples (06-driven-case.md). Not ported: `DICarControl` (our input), `AIDriver` beyond the reads, the car cameras (`ksACCamera` 0 %, `CameraDrivableManager` 0.1 %), multiplayer; **no input-driven case compared with the original step for step yet** |
 | F — the renderer | `kgl` over SDL_GPU (DXBC → MSL for all 2793 shaders), KunosSim's `GraphicsManager`, `CBuffer`, `Shader`, `ShaderManager`, `GLRenderer`, the track's and the car's `Model`/`Node` drawing, `Camera`/`CameraForward`/`CameraShadowMapped`, YEBIS's CPU side (`src/yebis` over the `d3d.h` seam) | splash 0.264 % of pixels (glyph edges); ESC menu buttons ≤ 0.033/255; a frame taken by the original's own F8 against ours drawn from the same scene camera — the frames overlay within a few pixels and the car pose at the same step to 0.016 mm (01-running-the-original.md, "The scene camera of a shot"); `yebis_probe` 2475/2475 device-log lines against the oracle. Not ported: `CameraForwardYebis` (read 100 %), `YebisPP`, HDR, the stereo/VR and triple-screen cameras, `StringBlitter3D`; the post-processing is verified on the CPU side only — a GPU frame of the original needs RenderDoc, which is not part of the bottle |
-| G — sound, UI, Python, multiplayer | ksGUI core (`GUI`, `Control`, `ActiveButton`, `Spinner` in part), the ESC menu, the race control screen; `UDPCommandListener` and `RemoteTelemetryUDP` read | the menu frame against a capture. Not ported: `SystemApps` (4.8 % read, 0 % ported of 383 KB), `ksAudioFMOD` (5.2/1.9), Python, `ksNetwork`, `ACClient` (0.1 % of 52 KB) |
+| G — sound, UI, Python, multiplayer | ksGUI core (`GUI`, `Control`, `ActiveButton`, `Spinner` in part), the ESC menu, the race control screen; `UDPCommandListener` and `RemoteTelemetryUDP` read | the menu frame against a capture. `ksAudioFMOD` ported (66 % of its code: the rest are FMOD's example DSP plugins) over the user's FMOD runtime — its log lines not measured against the original yet. Not ported: `SystemApps` (4.8 % read, 0 % ported of 383 KB), the audio's users (CarAudioFMOD, TrackAudio), Python, `ksNetwork`, `ACClient` (0.1 % of 52 KB) |
 
 **By code size, 28.0 % of Kunos's code is read and 22.6 % ported** (2026-11-21:
 19.2 / 15.5; 2026-10-21: 9 / 6). The physics is the bulk of it: **ksPhysicsAC
@@ -65,7 +65,7 @@ Largest unread parts, by size (classes from `--classes <library>`):
   `HDR` 3;
 * `ksCameraYebis` (50 KB, half read — the game cameras over YEBIS) and YEBIS
   itself (`ppfx_dx11_x64`, 643 KB, rule 15: measured, not reversed),
-  `ksAudioFMOD` (23 KB, 95 % unread), `ksParticleSystem`, `ksNetwork`,
+  `ksParticleSystem`, `ksNetwork`,
   `ksACCamera` (5 KB, unread: `CameraModeStart::draw`, `getAspectRatio`,
   `ACCameraManager::applyMotionFx`, `CameraTrack::onDeactivate`), `ksPython`.
 
@@ -93,19 +93,19 @@ Regenerated 2026-12-01 with the command above (`--top 60`). Per-library class ta
 | ksCameraYebis | 962 | 50 KB | 21 (2.2 %) | 49.7 % | 4 (0.4 %) | 2.3 % |
 | ksACCamera | 8 | 5 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | ksNetwork | 46 | 5 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| ksGame | 84 | 15 KB | 46 (54.8 %) | 67.0 % | 43 (51.2 %) | 66.6 % |
+| ksGame | 84 | 15 KB | 46 (54.8 %) | 67.0 % | 44 (52.4 %) | 66.8 % |
 | SystemApps | 1202 | 383 KB | 3 (0.2 %) | 5.0 % | 0 (0.0 %) | 0.0 % |
 | ksGUI | 450 | 84 KB | 30 (6.7 %) | 13.3 % | 26 (5.8 %) | 9.5 % |
 | ksPython | 8 | 1 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
-| ksAudioFMOD | 107 | 23 KB | 6 (5.6 %) | 5.5 % | 2 (1.9 %) | 1.9 % |
+| ksAudioFMOD | 107 | 23 KB | 59 (55.1 %) | 66.0 % | 59 (55.1 %) | 66.0 % |
 | ksDI | 26 | 4 KB | 2 (7.7 %) | 2.7 % | 0 (0.0 %) | 0.0 % |
 | ksThreads | 23 | 2 KB | 1 (4.3 %) | 4.5 % | 0 (0.0 %) | 0.0 % |
 | ksParticleSystem | 27 | 13 KB | 0 (0.0 %) | 0.0 % | 0 (0.0 %) | 0.0 % |
 | kml | 77 | 26 KB | 27 (35.1 %) | 42.4 % | 25 (32.5 %) | 38.4 % |
 | ksCommon | 186 | 48 KB | 139 (74.7 %) | 91.3 % | 139 (74.7 %) | 91.3 % |
 | ksSecurity | 6 | 2 KB | 5 (83.3 %) | 99.2 % | 1 (16.7 %) | 38.6 % |
-| acs | 5724 | 1478 KB | 531 (9.3 %) | 29.5 % | 433 (7.6 %) | 25.2 % |
-| **all Kunos code** | 11304 | 2780 KB | 1555 (13.8 %) | 32.4 % | 1307 (11.6 %) | 27.1 % |
+| acs | 5724 | 1478 KB | 538 (9.4 %) | 30.7 % | 435 (7.6 %) | 25.2 % |
+| **all Kunos code** | 11304 | 2780 KB | 1615 (14.3 %) | 33.5 % | 1367 (12.1 %) | 27.6 % |
 
 ## Library code (identified, not reversed — rule 15)
 

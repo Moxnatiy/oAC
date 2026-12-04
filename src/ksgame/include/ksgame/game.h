@@ -8,6 +8,10 @@
 
 #include "ksgame/game_object.h"
 
+namespace oac::audio {
+class AudioEngine;
+}
+
 namespace oac::ksgame {
 
 class Game {
@@ -53,6 +57,9 @@ public:
     // Game::shutdown (0x140242fb0, virtual +0x8): isClosing = true.
     virtual void shutdown() { isClosing = true; }
 
+    // Game::Game's AudioEngine (null with [SETTINGS] ENABLE_AUDIO=0); owned
+    // by main (src/audio).
+    audio::AudioEngine* audioEngine = nullptr; // +0x148
     GameObject* root = nullptr; // +0x178
     bool isClosing = false;     // +0x270
 };

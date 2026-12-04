@@ -24,6 +24,9 @@ struct Options {
     // --splash-screenshot <bmp>: each splash redraw during the load is saved
     // there, so the file ends as the last loading frame.
     std::string splashScreenshot;
+    // --fmod <dir>: where the user's FMOD Studio API libraries are (not
+    // shipped: FMOD's licence); without them the audio is off.
+    std::string fmodDirectory;
     // --benchmark <acr> --replay-frame k: a replay played from frame k, seen
     // from the cockpit camera of its car 0 (docs/research/04-benchmark.md);
     // with --screenshot, frame k itself;

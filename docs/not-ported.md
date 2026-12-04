@@ -180,7 +180,7 @@ renderHUD theirs.
 |---|---|---|---|---|
 | the objects themselves as `GameObject` subclasses | — | — | each ported class deriving from `ksgame::GameObject` and reaching the Sim through `game` / `getGameObject<T>` | a proxy per object; the object stays a member of `Sim` |
 | the other nodes' `render` / `renderHUD`: `Sim::render` (lastDT; the test mode's blur nodes and Sleep(60)), `Sim::renderHUD` (the leaderboard hidden when Tab is up) | 0x14019e4b0, 0x14019e4f0 | the walks (the Sim's node) | `lastDT`'s readers, PhysicsEngine::isTestMode, SessionLeaderboard | the Sim's node has no render / renderHUD; every node but SIM_SCREEN, the splash and STARTING_LIGHTS draws nothing |
-| `renderAudio` of any node, `AudioEngine::update` | 0x140242dc0 walks; — | `Game::onIdle` | ksAudioFMOD | the walk runs over nodes with none |
+| `renderAudio` of any node | 0x140242dc0 walks | `Game::onIdle` | CarAudioFMOD, TrackAudio, the GUI's and PitCrew's sounds (phase 6) | the walk runs over nodes with none; `AudioEngine::update` follows it (ported) |
 | `Game::isRenderingGui`'s writers | Game +0x8 | Game::Game sets true; others not searched | — | always true |
 | `kglSetFontLocale` | (kgl) | `acLocaleSetLocale` for `chs` / `cht` (0x140240980) | kgl's font locale (kglCreateFont's `with locale %S`) | not called: the fonts keep the empty locale |
 | `acLocaleSetLocale`'s relative paths | 0x140240980 | `initLocalization` | — (the original reads from its working directory, the install) | ours prefixes `--root`: its error line names the file with that folder in front |
@@ -188,16 +188,34 @@ renderHUD theirs.
 | `ksgui::GUI` as a key listener: `GUI::onKeyDown`, `GUI::onKeyChar`, the controls' key virtuals (+0x78, +0x70) | 0x140254230, 0x1402541e0 | KeyboardManager (the GUI is its first listener, `GUI::GUI` 0x140252132) | ui::Control's keyboard (TextInput, Console…) | not a listener: the Sim is the only one |
 | `Sim::onKeyDown` beyond F6, F1 and F7: the tests before the switch (Tab, Ctrl+Shift, the controls.ini keys) and the other cases (ESC, F2–F5, F8, F12, PgUp/PgDn, arrows, +/−, default) | 0x14019a940 | KeyboardManager | the systems each key drives | F6, F1 and F7 only; any other key does nothing |
 | Game::Game's JoypadManager; XInputGetState / XInputSetState | 0x140243fa0; xinput imports | Game::Game; `X360Joypad::acquire` / `setVibrations` | the controls (the joypad input provider) | the classes are ported and tested; the app makes none; on macOS the XInput seam is null (no pad) |
-| `CameraMouseControl::setAudioDistanceScale`, `update`'s `AudioEngine::setListener` | 0x140240020, 0x1401fbb30 (called at 0x1402400ff) | `ACCameraManager::setMode`; `CameraMouseControl::update` | the AudioEngine | nothing: the velocity is computed (`listenerVelocity`) and not handed on |
+| `Camera::getFinalWorldMatrix` (camera vtable +0x20) | 0x14020eed0 | `CameraMouseControl::update` (the listener's matrix) | — (not read) | the camera's `matrix` (the scene camera has no parent) |
 | `CinematicFreeCamera` | ctor (0x130 bytes; called from 0x140031270) | `ACCameraManager::ACCameraManager` when Documents' `cfg/video_editing.ini` `[CINEMATIC_CAMERAS] ACTIVE` ≠ 0 | the cinematic camera | no eFree object at all then (`cinematicCameras`): F7 leaves the camera where it is |
-| `ACCameraManager::setMode(eFree)`'s tail: `setAudioDistanceScale`, `evOnCameraSelectedIndex`, the `randomMode` reset; `isKeyboardCameraControlEnabled`'s writers | 0x1400340d0 | `Sim::onKeyDown` F7 | the AudioEngine, the camera apps | F7 sets the mode and the near plane only; keyboard control always enabled |
+| `ACCameraManager::setMode(eFree)`'s tail: `setAudioDistanceScale`, `evOnCameraSelectedIndex`, the `randomMode` reset; `isKeyboardCameraControlEnabled`'s writers | 0x1400340d0 | `Sim::onKeyDown` F7 | setMode's tail not read in order; the camera apps | F7 sets the mode and the near plane only (`CameraMouseControl::setAudioDistanceScale` is ported, not called); keyboard control always enabled |
 | `RenderWindow::hasFocus`, GetCursorPos (screen pixels) | — | `ACCameraManager::update`, `CameraMouseControlBase::mouseLook` | — | SDL's window input focus; SDL's global mouse position (points on macOS, not pixels: the look turns per point) |
 | `evOnBeginFrame`, `evOnPostUpdate`, `evOnRenderFinished` | Game +0x228, +0x210, — | `Game::onIdle` | their handlers (not read) | not triggered (`isSwappingBuffer` is true: the present) |
 | the objects' `shutdown` and deletion through the tree | 0x140242fc0, 0x1402426b0 | `Game::run`'s tail, `Game::~Game` (both run: main.cpp, ksgame::Game) | the objects as GameObjects | the walks reach only proxies (no `shutdown` of their own); the objects are destroyed by Sim's member order |
-| `Game::run`'s `evOnShutdownRequested`, `AudioEngine::stop`; Game::Game's resize lambda `c037992b` → `GraphicsManager::onResize` | 0x140242eb0; 0x1402420f0 | Game::run; RenderWindow's evOnResize | their handlers; the AudioEngine; GraphicsManager::onResize (row above) | not triggered; no resize handling. The close lambda `0af82e1d` (0x1402420e0: isClosing = true) is ported: SDL's quit sets `Game::isClosing` |
+| `Game::run`'s `evOnShutdownRequested`; Game::Game's resize lambda `c037992b` → `GraphicsManager::onResize` | 0x140242eb0; 0x1402420f0 | Game::run; RenderWindow's evOnResize | their handlers; GraphicsManager::onResize (row above) | not triggered; no resize handling. The close lambda `0af82e1d` (0x1402420e0: isClosing = true) is ported: SDL's quit sets `Game::isClosing` |
 | `GameObject::getGameObject<T>` lookups | e.g. 0x14006bfb0 | the objects that find the Sim, the CarAvatar, the PhysicsAvatar … by type (one instantiation per type; callers not counted) | the same | members of `Sim` reached directly |
 | the TrackObjects (ROOT's children before the Sim), the Sim's unported children, the cameras as ACCameraManager's children, the DriverModels as nodes | — | — | their ports | not in the tree; ACCameraManager's mode switch is one proxy (`CAMERA_MANAGER`); the DriverModels update at the end of CarAvatar::update (car_avatar.cpp), which is their place as its first children |
 | `Sim::update` beyond the drain of the main-thread functions | 0x14019ef90 | the walk (the Sim's node) | — (read in part: connected cars, CarNodeSorter::sort, the camera manager's active flag, stepPhysicsEvent, the audio listener) | only `runMainThreadFunctions` |
+
+## ksAudioFMOD (src/audio) — Kunos's layer ported, FMOD the user's
+
+AudioEngine, AudioEvent, AudioReverb, AudioOccluder and AudioBankRef are
+ported whole (docs/functions/ksAudioFMOD.md). FMOD Studio 1.08.12 itself is
+library code (rule 15), not shipped: `--fmod <dir>` names the user's
+libraries; without them every call does nothing.
+
+| function / part | address | called by | waits on | stand-in now |
+|---|---|---|---|---|
+| `FMODGetDSPDescription_DistanceFilter`, `FMODGetDSPDescription_Gain` and their DSP callbacks (FMOD's own example plugins `fmod_distance_filter.cpp`, `fmod_gain.cpp`); `Studio::System::registerPlugin` | 0x1401fc650, 0x1401fd240 | `AudioEngine::AudioEngine` (0x399, 0x39a) | FMOD's SDK present to build them from its examples | not registered: an event that uses them is FMOD's to report |
+| `FMOD_ErrorString` (fmod_errors.h, inlined) | — | `audioFmodCallError` | FMOD's SDK header | the line prints `FMOD_RESULT <n>` in place of the text |
+| `AudioEngine::getPerformanceStats` | 0x1401f98f0 | the performance app | FMOD's `getCPUUsage`, `getBufferUsage`, `getChannelsPlaying` bound | zeros |
+| `fmodCallback`'s `ksGenerateCrash` after "Audio device lost" | 0x1401f9580 | FMOD (DEVICELOST) | the crash reporter | the line is printed, the game goes on |
+| `AudioEvent::set3DAttributes`' `%S` arguments (the matrix and velocity printed by ksToString) | 0x1401fb370 | — | — | `(non-finite)` |
+| `ksgui::GUI::setAudioEngine` and the GUI's sounds | — | `Game::Game` | ksGUI's audio | not called |
+| the other listeners: `CameraOnBoard::update`, `CameraCarManager::update`, `CameraTrack`, `CameraHelicopter`, `CameraOnBoardFree`, the start camera, `Sim::update`'s | 0x1401fbb30's callers | the cameras | each camera's velocity source (not read) | only the free camera (`CameraMouseControl`) moves the listener |
+| CarAudioFMOD, TrackAudio, PitCrew's, ReplayManager's, PauseMenu's, FormVolumes' audio; `Sim::loadTrack`'s and `onReplayModeChanged`'s | 0x140062830, 0x1401c24c0 … | the Sim | their ports (phase 6) | no event is made: the engine runs with no sound |
 
 ## ksCommon (src/kscommon) — where the platform stands in, and callers not ported
 

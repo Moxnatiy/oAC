@@ -21,8 +21,10 @@ public:
 
     // update (0x140240040).
     void update(float dt) override;
-    // The audio distance scale: not ported (setAudioDistanceScale, the
-    // AudioEngine; docs/not-ported.md).
+    // setAudioDistanceScale (0x140240020): the game's
+    // AudioEngine::setDistanceScale(distanceScale). Its caller,
+    // ACCameraManager::setMode(eFree)'s tail, is not ported.
+    void setAudioDistanceScale();
 
     render::CameraMouseControlBase base; // +0x58
     bool initialized = false;            // +0x98
@@ -30,8 +32,8 @@ public:
     // +0xa8: 1 / [CAMERA_SETTINGS] DISTANCE_SCALE when the file is read;
     // otherwise left uninitialised by the original (here 0).
     float distanceScale = 0.0f;
-    // What update hands AudioEngine::setListener (not ported): the
-    // velocity of the last update.
+    // What update hands AudioEngine::setListener: the velocity of the
+    // last update.
     core::vec3f listenerVelocity{};
 };
 

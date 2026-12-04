@@ -10,6 +10,7 @@
 //              [--top] [--screenshot <out.bmp> [--frames N]] [--splash-screenshot <out.bmp>]
 //              [--benchmark <acr> [--replay-frame k] [--onboard-ini <ini>]]
 //              [--size W H] [--free-camera] [--camera <ac_camera_probe file>] [--shot-after <s> | --shot-at-step <n>]
+//              [--fmod <dir with the FMOD Studio API libraries>]
 //
 // Controls: with the ESC menu shown the mouse is the GUI's (clicks, roll-over);
 // with it hidden the mouse looks. W/A/S/D move, Q/E down/up, Shift faster,
@@ -18,6 +19,7 @@
 // Documents/Assetto Corsa/logs/openasetto_log.txt (app/debug_log.h).
 
 #include "app_options.h"
+#include "audio/audio_engine.h"
 #include "benchmark.h"
 #include "car_hints.h"
 #include "kscommon/folder_encrypter.h"
@@ -166,6 +168,7 @@ int main(int argc, char** argv) {
         else if (a == "--screenshot" && i + 1 < argc) opt.screenshot = argv[++i];
         else if (a == "--frames" && i + 1 < argc) opt.frames = std::atoi(argv[++i]);
         else if (a == "--splash-screenshot" && i + 1 < argc) opt.splashScreenshot = argv[++i];
+        else if (a == "--fmod" && i + 1 < argc) opt.fmodDirectory = argv[++i];
         else if (a == "--benchmark" && i + 1 < argc) opt.benchmark = argv[++i];
         else if (a == "--replay-frame" && i + 1 < argc) opt.replayFrame = std::atoi(argv[++i]);
         else if (a == "--onboard-ini" && i + 1 < argc) opt.onboardIni = argv[++i];
@@ -393,6 +396,28 @@ int main(int argc, char** argv) {
     // Game::Game's ksgui::GUI (the skin, its textures through Screen2D).
     ScreenTextures guiTextures(opt.root, screen);
     ui::GUI gui(opt.root, guiTextures);
+    // Game::Game, after the GUI (0x140241880): system/cfg/audio_engine.ini
+    // (not found → "ERROR: system/cfg/audio_engine.ini not found");
+    // [SETTINGS] ENABLE_AUDIO ≠ 0, or the file missing → new AudioEngine.
+    // Then cfg/audio.ini [LEVELS] MASTER clamped to [0, 1] (1 without the
+    // file) → masterVolume; setVolume(masterVolume). ksgui::GUI::
+    // setAudioEngine (the GUI's sounds) is not ported (docs/not-ported.md).
+    std::unique_ptr<audio::AudioEngine> audioEngine;
+    float masterVolume = 1.0f;
+    {
+        const auto audioIni = ks::INIReader::open((opt.root / "system" / "cfg" / "audio_engine.ini").string());
+        if (!audioIni) std::printf("ERROR: system/cfg/audio_engine.ini not found\n");
+        if (!audioIni || audioIni->getInt("SETTINGS", "ENABLE_AUDIO") != 0)
+            audioEngine = std::make_unique<audio::AudioEngine>(opt.root, documents, opt.fmodDirectory);
+        if (const auto levels = ks::INIReader::open((documents / "cfg" / "audio.ini").string())) {
+            const float v = levels->getFloat("LEVELS", "MASTER");
+            masterVolume = v <= 1.0f ? (0.0f <= v ? v : 0.0f) : 1.0f;
+        }
+        // With ENABLE_AUDIO=0 the original calls setVolume on a null
+        // engine; ours skips it.
+        if (audioEngine) audioEngine->setVolume(masterVolume);
+        gameTree.audioEngine = audioEngine.get();
+    }
     // Game::Game's KeyboardManager (0x14024195d). ksgui::GUI::GUI adds the
     // GUI as its first listener (0x140252132): GUI::onKeyDown / onKeyChar
     // (0x140254230 / 0x1402541e0) forward to every control's, not ported —
@@ -450,8 +475,16 @@ int main(int argc, char** argv) {
     // SplashScreen::renderHUD (0x1401a0f90): the splash's draws onto the
     // screen — the tree's renderHUD reaches it (the root's first child),
     // and setCurrentMessage calls it alone.
+    // SplashScreen::masterVolume (+0x80): postRender keeps the engine's
+    // target volume there before the Sim is built.
+    float splashMasterVolume = 1.0f;
     auto drawSplashHUD = [&](float dt) {
-        for (const app::SplashDraw& d : splash.renderHUD(dt)) {
+        const std::vector<app::SplashDraw> draws = splash.renderHUD(dt);
+        // renderHUD's tail once loaded (0x1401a0f90): setVolume((1 −
+        // clamp(fade, 0, 1)) · masterVolume) — the sound fades in as the
+        // splash fades out.
+        if (splash.loadedSim() && audioEngine) audioEngine->setVolume(splash.volumeFactor() * splashMasterVolume);
+        for (const app::SplashDraw& d : draws) {
             if (d.kind == app::SplashDraw::Kind::Quad) {
                 screen.quad(d.x, d.y, d.w, d.h, d.image, d.r, d.g, d.b, d.a);
             } else {
@@ -508,6 +541,12 @@ int main(int argc, char** argv) {
     // frame, the Sim is built here, synchronously; each splash message
     // redraws (setCurrentMessage: renderHUD(1.0f) and endScene).
     auto loadSim = [&]() -> bool {
+        // postRender (0x1401a0e50), before `new Sim`: masterVolume =
+        // getVolume(true); setVolume(0) — silent while loading.
+        if (audioEngine) {
+            splashMasterVolume = audioEngine->getVolume(true);
+            audioEngine->setVolume(0.0f);
+        }
         app::SimContext ctx{opt,          track,         layout,          car,           skin,       documents,
                             bench,        raceIniData,   dlcKeys,         raceSessions,  video,      fixedSetup,
                             overTimeMult, escMenuFadeMS, disableShowMode, keyScript.has_value(),     *device,
@@ -750,9 +789,11 @@ int main(int argc, char** argv) {
             cameraFade->onPostGui(dt, static_cast<float>(video.width), static_cast<float>(video.height), fade);
             drawList(fade);
         }
-        // Game::renderAudio(root): no node renders audio yet (AudioEngine
-        // not ported).
+        // Game::onIdle: renderAudio over the tree (no node renders audio
+        // yet: CarAudioFMOD, TrackAudio not ported), then
+        // AudioEngine::update(deltaT) (0x140242730).
         gameTree.renderAudio(gameTree.root, dt);
+        if (audioEngine) audioEngine->update(dt);
         // The recorded 2D over the scene, or over black before the Sim.
         screen.end(*frame, !session);
 
@@ -792,9 +833,10 @@ int main(int argc, char** argv) {
         if (sleepTime > 0) SDL_Delay(static_cast<Uint32>(sleepTime)); // ksSleep(sleepTime) unless −1
         if (!endFrame()) break;
     }
-    // Game::run's tail (0x140242eb0): AudioEngine::stop (not ported),
-    // isClosing = true, shutdownObject for each of the root's children, the
-    // root's own shutdown (vtable +0x28).
+    // Game::run's tail (0x140242eb0): AudioEngine::stop, isClosing = true,
+    // shutdownObject for each of the root's children, the root's own
+    // shutdown (vtable +0x28).
+    if (audioEngine) audioEngine->stop();
     isClosing = true;
     for (ksgame::GameObject* child : gameTree.root->gameObjects) gameTree.shutdownObject(child);
     gameTree.root->shutdown();
