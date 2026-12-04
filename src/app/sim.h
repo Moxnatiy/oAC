@@ -46,6 +46,7 @@
 #include "esc_menu.h"
 #include "gfx/debug_view.h"
 #include "ksgame/game.h"
+#include "ksgame/keyboard_manager.h"
 #include "gfx/device.h"
 #include "gfx/screen2d.h"
 #include "race_control_state.h"
@@ -117,8 +118,6 @@ struct SimContext {
 struct SimFrame {
     float dt = 0.0f;
     bool menuOpen = false;
-    bool f6Down = false;
-    bool f1Down = false;
     render::GraphicsManager* graphics = nullptr;
     core::CrtRandom* mainRng = nullptr;
     double* gameNow = nullptr;
@@ -132,7 +131,7 @@ struct SimFrame {
     float screenWidth = 0.0f; // video.ini WIDTH (StartingLights::renderHUD)
 };
 
-class Sim {
+class Sim : public ksgame::IKeyEventListener {
 public:
     // Sim::Sim (0x140192070) with RaceManager::initOffline's share, built
     // after the splash's first frame (SplashScreen::postRender 0x1401a0e50);
@@ -144,8 +143,12 @@ public:
     // is one of the update* below. Game::update walks them once per frame
     // with deltaT > 0, `frame` pointing at the frame's inputs.
     void addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std::string& trackName);
-    // Sim::onKeyDown's F6 / F1, from the window's messages (before the walk).
-    void onKeys(const SimFrame& f);
+    // Sim::onKeyDown (0x14019a940), a KeyboardManager listener (Sim::Sim's
+    // addGodListener, 0x1401944df): each WM_KEYDOWN before Game::onIdle,
+    // auto-repeats included. Ported: F6 and F1. Sim::onKeyChar is
+    // GameObject's empty body (0x140017870).
+    void onKeyDown(const ksgame::OnKeyEvent& e) override;
+    void onKeyChar(unsigned int) override {}
     // After the walk: the ESC menu's lock (GUI::render's ESCMenu::render)
     // and the race control screen's copy (ours).
     void afterUpdate(const SimFrame& f);
@@ -221,14 +224,12 @@ public:
     float cameraFadeTime = 0.0f;
     // The scene camera's nearPlane as setMode leaves it (eCar: 0.05f).
     float sceneNearPlane = 0.1f;
-    bool f6WasDown = false; // ours: F6's edge (WM_KEYDOWN repeats are not)
     std::optional<CameraOnBoard> onBoardCamera;
     std::optional<CameraDrivableManager> drivableCamera; // eDrivable
     render::Camera drivableCam;           // the scene camera eDrivable writes
     DrivableCameraOut drivableOut;        // and its fov, planes, splits
     CameraMode lastDrivingMode = CameraMode::Cockpit; // ACCameraManager::lastDrivingMode
     render::Camera onBoardCam;
-    bool f1WasDown = false;
     core::mat44f sceneCameraMatrix; // the scene camera's matrix of the last frame drawn
     std::optional<CarAnimations> carAnimations;
     std::optional<CarBrakeLights> brakeLights;

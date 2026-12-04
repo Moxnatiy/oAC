@@ -652,46 +652,48 @@ void Sim::updateRaceManager(float dt) {
     if (raceManager) raceManager->update(dt);
 }
 
-void Sim::onKeys(const SimFrame& f) {
-    // Sim::onKeyDown (0x14019a940), from the window's messages — before
-    // Game::onIdle's walk. Case 0x75 (VK_F6): in eCar
-    // CameraCarManager::nextCamera; otherwise lambda 53d05fae on the
-    // camera manager's fade (sender the Sim) → setMode(eCar), and
-    // fadeIn({colour, 0, cameraFadeTime}). What guards the key switch
-    // (the menu, the window's focus) is not read.
-    {
-        if (f.f6Down && !f6WasDown && physicsSession && cameraFade && raceManager) {
-            if (cameraMode == CameraMode::Car) {
-                cameraCar.nextCamera(carCameras);
-            } else {
-                cameraFade->registerToFadeInEvent(
-                    [this](bool) {
-                        cameraMode = CameraMode::Car;
-                        sceneNearPlane = 0.0500000007f; // setMode(eCar): nearPlane 0x3d4ccccd
-                    },
-                    &*raceManager);
-                cameraFade->fadeIn({FadeMode::Color, 0.0f, cameraFadeTime, &*raceManager});
-            }
+void Sim::onKeyDown(const ksgame::OnKeyEvent& e) {
+    // Sim::onKeyDown (0x14019a940). Before its switch on keyCode the
+    // function tests Tab, the Ctrl+Shift combinations and the keys
+    // controls.ini maps (each returning when it matches): not ported — F6
+    // and F1 reach the switch unless controls.ini maps them.
+    switch (e.keyCode) {
+    case 0x75:
+        // VK_F6: in eCar CameraCarManager::nextCamera; otherwise lambda
+        // 53d05fae on the camera manager's fade (sender the Sim) →
+        // setMode(eCar), and fadeIn({colour, 0, cameraFadeTime}). Every
+        // WM_KEYDOWN of a held key does it again.
+        if (!physicsSession || !cameraFade || !raceManager) break;
+        if (cameraMode == CameraMode::Car) {
+            cameraCar.nextCamera(carCameras);
+        } else {
+            cameraFade->registerToFadeInEvent(
+                [this](bool) {
+                    cameraMode = CameraMode::Car;
+                    sceneNearPlane = 0.0500000007f; // setMode(eCar): nearPlane 0x3d4ccccd
+                },
+                &*raceManager);
+            cameraFade->fadeIn({FadeMode::Color, 0.0f, cameraFadeTime, &*raceManager});
         }
-        f6WasDown = f.f6Down;
-    }
-    // ACCameraManager::update (0x1400345e0): only the mode's object is
-    // active. eCar: CameraCarManager::update on the CarAvatar's
-    // bodyTransform matrix.
-    // Sim::onKeyDown case 0x70 (VK_F1): setMode(eCockpit) at once
-    // (ACCameraManager::setMode 0x1400340d0): from eCockpit → eDrivable;
-    // from eDrivable → CameraDrivableManager::nextMode, back to eCockpit
-    // when it wraps past eDash; from anything else → lastDrivingMode.
-    // Then eCockpit / eDrivable become lastDrivingMode.
-    {
-        if (f.f1Down && !f1WasDown && onBoardCamera && drivableCamera) {
-            if (cameraMode == CameraMode::Cockpit) cameraMode = CameraMode::Drivable;
-            else if (cameraMode == CameraMode::Drivable)
-                cameraMode = drivableCamera->nextMode() ? CameraMode::Cockpit : CameraMode::Drivable;
-            else cameraMode = lastDrivingMode;
-            if (cameraMode == CameraMode::Cockpit || cameraMode == CameraMode::Drivable) lastDrivingMode = cameraMode;
-        }
-        f1WasDown = f.f1Down;
+        break;
+    case 0x70:
+        // VK_F1: SystemMessage::clearMessage (not ported), then
+        // setMode(eCockpit) at once (ACCameraManager::setMode 0x1400340d0):
+        // from eCockpit → eDrivable; from eDrivable →
+        // CameraDrivableManager::nextMode, back to eCockpit when it wraps
+        // past eDash; from anything else → lastDrivingMode. Then eCockpit /
+        // eDrivable become lastDrivingMode.
+        if (!onBoardCamera || !drivableCamera) break;
+        if (cameraMode == CameraMode::Cockpit) cameraMode = CameraMode::Drivable;
+        else if (cameraMode == CameraMode::Drivable)
+            cameraMode = drivableCamera->nextMode() ? CameraMode::Cockpit : CameraMode::Drivable;
+        else cameraMode = lastDrivingMode;
+        if (cameraMode == CameraMode::Cockpit || cameraMode == CameraMode::Drivable) lastDrivingMode = cameraMode;
+        break;
+    default:
+        // The other cases (ESC, F2–F5, F7, F8, F12, PgUp/PgDn, the arrows,
+        // +/−, the default branch's keys): not ported.
+        break;
     }
 }
 

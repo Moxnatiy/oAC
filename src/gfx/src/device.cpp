@@ -65,6 +65,7 @@ bool Device::pumpEvents() {
             break;
         case SDL_EVENT_KEY_DOWN:
             if (event.key.key == SDLK_ESCAPE) quit_ = true;
+            keyDowns_.push_back(event.key.scancode);
             break;
         default:
             break;
@@ -78,6 +79,12 @@ void Device::takeMouseDelta(float& dx, float& dy) {
     dy = mouseDeltaY_;
     mouseDeltaX_ = 0.0f;
     mouseDeltaY_ = 0.0f;
+}
+
+std::vector<SDL_Scancode> Device::takeKeyDowns() {
+    std::vector<SDL_Scancode> keys;
+    keys.swap(keyDowns_);
+    return keys;
 }
 
 std::vector<Device::MouseEvent> Device::takeMouseEvents() {

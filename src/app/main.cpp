@@ -391,6 +391,11 @@ int main(int argc, char** argv) {
     // Game::Game's ksgui::GUI (the skin, its textures through Screen2D).
     ScreenTextures guiTextures(opt.root, screen);
     ui::GUI gui(opt.root, guiTextures);
+    // Game::Game's KeyboardManager (0x14024195d). ksgui::GUI::GUI adds the
+    // GUI as its first listener (0x140252132): GUI::onKeyDown / onKeyChar
+    // (0x140254230 / 0x1402541e0) forward to every control's, not ported —
+    // so the Sim is its only listener here.
+    ksgame::KeyboardManager keyboard;
     app::EscMenu* escMenu = nullptr;
 
     // Font::getFontWrapper (0x1402010d0) keeps one wrapper per family +
@@ -516,6 +521,8 @@ int main(int argc, char** argv) {
         auto* simNode = gameTree.root->addGameObject(
             new app::GameObjectProxy(u"ACS_SIM", &gameTree, [&sim](float) { sim.runMainThreadFunctions(); }));
         sim.addGameObjects(gameTree, *simNode, track);
+        // Sim::Sim's game->keyboard->addGodListener(this) (0x1401944df).
+        keyboard.addGodListener(&sim);
         return true;
     };
 
@@ -567,6 +574,9 @@ int main(int argc, char** argv) {
                 std::printf("KEYSCRIPT %.0f ms: %s 0x%x (step %u)\n", e.ms,
                             e.kind == app::KeyScriptEvent::Kind::Down ? "down" : e.kind == app::KeyScriptEvent::Kind::Up ? "up" : "click",
                             static_cast<unsigned>(e.vk), physicsAvatar ? physicsAvatar->stateStepCounter : 0u);
+                // SendInput's key-down is one WM_KEYDOWN: the KeyboardManager's.
+                if (e.kind == app::KeyScriptEvent::Kind::Down)
+                    keyboard.onKeyDownEvent({static_cast<unsigned int>(e.vk)});
                 if (e.kind != app::KeyScriptEvent::Kind::Click) continue;
                 const float fx = static_cast<float>(e.x), fy = static_cast<float>(e.y);
                 if (const auto d = app::toKglMouse({app::WindowMouseKind::Down, fx, fy, 1}, 1.0f, 1.0f, true)) gui.onMouseDown(*d);
@@ -583,10 +593,13 @@ int main(int argc, char** argv) {
                 return sc != SDL_SCANCODE_UNKNOWN && device->isKeyDown(sc);
             });
         }
-        // F6 / F1 for Sim::onKeyDown: the key script's, else the window's.
-        simFrame.f6Down = keyScript ? keyScript->isDown(0x75) : (interactive && device->isKeyDown(SDL_SCANCODE_F6));
-        simFrame.f1Down = keyScript ? keyScript->isDown(0x70) : (interactive && device->isKeyDown(SDL_SCANCODE_F1));
-        sim.onKeys(simFrame);
+        // The window's WM_KEYDOWNs (WndProc 0x140030940 → onKeyDown
+        // 0x1401fda30 → evOnKeyDown → KeyboardManager::onKeyDownEvent), in
+        // order, repeats included; with a key script the script's only.
+        for (const SDL_Scancode sc : device->takeKeyDowns()) {
+            if (keyScript || !interactive) continue;
+            if (const int vk = app::virtualKeyFromScancode(sc)) keyboard.onKeyDownEvent({static_cast<unsigned int>(vk)});
+        }
         {
             int ww = 0, wh = 0;
             device->windowSize(ww, wh);

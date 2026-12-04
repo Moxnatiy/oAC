@@ -58,3 +58,15 @@ SDL_Scancode scancodeFromVirtualKey(int vk) {
 }
 
 } // namespace oac::app
+
+namespace oac::app {
+
+int virtualKeyFromScancode(SDL_Scancode sc) {
+    if (sc == SDL_SCANCODE_UNKNOWN) return 0;
+    for (int vk = 1; vk < 256; ++vk) {
+        if (scancodeFromVirtualKey(vk) == sc) return vk;
+    }
+    return 0;
+}
+
+} // namespace oac::app

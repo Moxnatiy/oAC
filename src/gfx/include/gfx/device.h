@@ -64,6 +64,9 @@ public:
         int button = 0;
     };
     std::vector<MouseEvent> takeMouseEvents();
+    // The key presses since the last call, in order, the OS's auto-repeats
+    // included (WM_KEYDOWN arrives for each).
+    std::vector<SDL_Scancode> takeKeyDowns();
     bool cursorVisible() const;
     // The window's size in SDL's window coordinates.
     void windowSize(int& width, int& height) const;
@@ -95,6 +98,7 @@ private:
     float mouseDeltaX_ = 0.0f;
     float mouseDeltaY_ = 0.0f;
     std::vector<MouseEvent> mouseEvents_;
+    std::vector<SDL_Scancode> keyDowns_;
 
     SDL_GPUTexture* depth_ = nullptr;
     SDL_GPUTextureFormat depthFormat_ = SDL_GPU_TEXTUREFORMAT_INVALID;

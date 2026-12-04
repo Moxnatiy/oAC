@@ -332,6 +332,23 @@ of `IKeyEventListener*`), `focusListener` (0x28). `IKeyEventListener`:
 
 Ported: `src/ksgame/keyboard_manager.h` (test `test_ksgame_input`).
 
+**Where the events come from** (read 2026-12-04): `WndProc` (0x140030940)
+passes every WM_KEYDOWN (0x100) to `kglOnKeyDown(wParam)` — lParam's
+repeat bit is not looked at, so a held key's auto-repeats arrive too;
+WM_KEYUP (0x101) to `kglOnKeyUp`, WM_CHAR (0x102) to `kglOnChar`;
+WM_SYSKEYDOWN is not routed (DefWindowProc). RenderWindow's ctor sets
+those to the free `onKeyDown` (0x1401fda30) / `onKeyUp` (0x1401fdaa0),
+which trigger `rw->evOnKeyDown` / `evOnKeyUp` with `{wParam}`. The
+listeners: `ksgui::GUI` (added in `GUI::GUI`, 0x140252132, during
+Game::Game — the first) and the Sim (`Sim::Sim`, 0x1401944df);
+`Console::show` and `Console::operator<<` take and release the focus.
+
+**The app (2026-12-04)**: main.cpp holds Game::Game's KeyboardManager; each
+SDL key-down (auto-repeats included) or key script "down" becomes
+`onKeyDownEvent({VK})` before Game::onIdle; the Sim is its listener
+(`Sim::onKeyDown`: F6, F1). Checked with `--key-script` (F6 at 5 s, shot at
+9 s): F6 gives car 0's car camera, F1 the cockpit, none the start camera.
+
 ## `JoypadManager`, `X360Joypad` — read 2026-12-04
 
 `JoypadManager` (0x8): `unique_ptr<Joypad>`; its ctor (0x140243fa0) makes
