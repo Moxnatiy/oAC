@@ -385,3 +385,25 @@ matrix (vtable +0x20), velocity)`; prev = pos. `setAudioDistanceScale`
 (0x140240020): `AudioEngine::setDistanceScale(distanceScale)`. A child of
 ACCameraManager (cond.). Waits on CameraMouseControlBase (0x14020fc20 …
 0x14020ff30) and the AudioEngine (docs/not-ported.md).
+
+## `Game::~Game`, Game::Game's lambdas, Game::run's tail — read 2026-12-04
+
+* **`Game::~Game`** (0x140241eb0): `deleteGameObjectRec(root)`; the GUI
+  (deleting destructor, vtable +0x10); the AudioEngine; the
+  GraphicsManager (vtable +0x0); `ksShutdownTimer`; the event vectors
+  (evOnShutdownRequested, evOnEndFrame, evOnBeginFrame, evOnPostUpdate,
+  evOnRenderFinished, evOnPostGui, evOnPreGUI); the JoypadManager's pad;
+  `~KeyboardManager`, `~RenderWindow`, `~GameTime`.
+* Lambda **`0af82e1d`** (`_Do_call` 0x1402420e0, on the window's
+  `OnWindowClosedEvent`): `game->isClosing (+0x270) = true`.
+* Lambda **`c037992b`** (`_Do_call` 0x1402420f0, `OnWindowResizeEvent`):
+  `GraphicsManager::onResize(graphics (+0x138), width, height)`.
+* **`Game::run`** (0x140242eb0) after its loop: `AudioEngine::stop`,
+  `isClosing = true`, `shutdownObject` on each of the root's children in
+  order, then the root's `shutdown` (vtable +0x28).
+
+The app: `ksgame::Game`'s destructor runs `deleteGameObjectRec` and
+`ksShutdownTimer` (the GUI, graphics and window are main's own and die
+with its scope); main's `isClosing` is `Game::isClosing`, set by the ESC
+menu's quit (Game::shutdown) and by the window's close (SDL's quit, the
+lambda); after the loop main runs Game::run's tail.

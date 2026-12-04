@@ -14,7 +14,14 @@ class Game {
 public:
     // Game::Game (0x140241880) makes the root: new GameObject(L"ROOT", this).
     Game();
-    // Game::~Game (0x140241eb0) starts with deleteGameObjectRec(root).
+    // Game::~Game (0x140241eb0): deleteGameObjectRec(root); then the GUI
+    // (vtable +0x10, deleting), the AudioEngine, the GraphicsManager
+    // (vtable +0x0, deleting) — those three are the app's, destroyed by
+    // main's scope, not here; ksShutdownTimer(); the event vectors
+    // (evOnShutdownRequested, evOnEndFrame, evOnBeginFrame, evOnPostUpdate,
+    // evOnRenderFinished, evOnPostGui, evOnPreGUI); the JoypadManager's
+    // pad, the KeyboardManager, the RenderWindow, the GameTime (members:
+    // main's here).
     virtual ~Game();
 
     Game(const Game&) = delete;

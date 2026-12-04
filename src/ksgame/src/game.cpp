@@ -1,10 +1,15 @@
 #include "ksgame/game.h"
 
+#include "kscommon/ks_timer.h"
+
 namespace oac::ksgame {
 
 Game::Game() : root(new GameObject(u"ROOT", this)) {}
 
-Game::~Game() { deleteGameObjectRec(root); }
+Game::~Game() {
+    deleteGameObjectRec(root);
+    ks::ksShutdownTimer();
+}
 
 // The four walks read the child vector's end anew on every pass (the
 // original's loop compares its pointer with gameObjects' end each time), so

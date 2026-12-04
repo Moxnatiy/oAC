@@ -214,8 +214,6 @@ int main(int argc, char** argv) {
     bool fixedSetup = false; // RaceManager::initOffline: [RACE] FIXED_SETUP > 0
     app::RaceControlState raceControl;
     std::vector<app::Session> raceSessions;
-    // Game::isClosing (Game::shutdown sets it; Game::run leaves its loop).
-    bool isClosing = false;
     std::optional<app::BenchmarkView> bench;
     if (!opt.benchmark.empty()) {
         std::string error;
@@ -387,6 +385,10 @@ int main(int argc, char** argv) {
     // drawSplashHUD's, below).
     ksgame::Game gameTree;
     auto* splashNode = gameTree.root->addGameObject(new app::GameObjectProxy(u"splash", &gameTree, nullptr));
+    // Game::isClosing (+0x270): Game::shutdown and the window's close
+    // (Game::Game's lambda 0af82e1d on evOnClose) set it; Game::run leaves
+    // its loop.
+    bool& isClosing = gameTree.isClosing;
 
     // Game::Game's ksgui::GUI (the skin, its textures through Screen2D).
     ScreenTextures guiTextures(opt.root, screen);
@@ -550,8 +552,13 @@ int main(int argc, char** argv) {
         return true;
     };
     // Game::run: one onIdle per pass while the window lives.
-    while (device->pumpEvents()) {
-        // Game::run: closing → evOnShutdownRequested, and the loop ends.
+    for (;;) {
+        // RenderWindow::step's messages: the window's close (SDL's quit) is
+        // WM_CLOSE → evOnClose → Game::Game's lambda 0af82e1d (isClosing =
+        // true); the loop goes on to the test below.
+        if (!device->pumpEvents()) isClosing = true;
+        // Game::run: closing → evOnShutdownRequested (no handler ported),
+        // and the loop ends.
         if (isClosing) break;
 
         // RenderWindow::step's messages, before onIdle: the keys and the
@@ -781,6 +788,12 @@ int main(int argc, char** argv) {
         if (sleepTime > 0) SDL_Delay(static_cast<Uint32>(sleepTime)); // ksSleep(sleepTime) unless −1
         if (!endFrame()) break;
     }
+    // Game::run's tail (0x140242eb0): AudioEngine::stop (not ported),
+    // isClosing = true, shutdownObject for each of the root's children, the
+    // root's own shutdown (vtable +0x28).
+    isClosing = true;
+    for (ksgame::GameObject* child : gameTree.root->gameObjects) gameTree.shutdownObject(child);
+    gameTree.root->shutdown();
     // 15. The shutdown.
     std::printf("CLEAN EXIT\n");
     return exitCode;
