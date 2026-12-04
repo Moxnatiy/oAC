@@ -496,14 +496,34 @@ void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std:
     add(car, u"MIRROR_MANAGER", [this](float) { updateCarMirrorManager(); });
     add(car, u"CAR_ANIMATIONS", [this](float dt) { updateCarAnimations(dt); });
     add(car, u"CAR_BRAKE_LIGHTS", [this](float dt) { updateCarBrakeLights(dt); });
+    // 23: SimScreen (its ctor's name, 0x140188540): no update; its render
+    // (0x140188610) is Sim::renderScene — the frame's 3D scene.
+    auto& simScreen = static_cast<GameObjectProxy&>(add(sim, u"SIM_SCREEN", nullptr));
+    simScreen.onRender = [this](float dt) {
+        if (frame && frame->renderSimScreen) frame->renderSimScreen(dt);
+    };
     add(sim, u"CAMERA_MANAGER", [this](float dt) { updateCameraManager(dt); }); // 28
-    add(sim, u"STARTING_LIGHTS", nullptr);                                     // 29: no update of its own ported
+    // 29: no update of its own ported; its renderHUD (0x1401a2e80) the start
+    // lights over the scene.
+    auto& lights = static_cast<GameObjectProxy&>(add(sim, u"STARTING_LIGHTS", nullptr));
+    lights.onRenderHUD = [this](float) { renderStartingLightsHUD(); };
     add(sim, u"PIT_STOP", [this](float dt) { updatePitStop(dt); });             // 37
     add(sim, u"DrivingAIDSManager", [this](float) { updateDrivingAssists(); }); // 42
     add(sim, u"VIRTUAL_MIRROR_RENDERER", [this](float) { updateVirtualMirror(); }); // 47
     // CarAvatar::onPostLoad's CAR_FAKE_SHADOW (the car's last child): its
     // update is not ported.
     add(car, u"CAR_FAKE_SHADOW", nullptr);
+}
+
+void Sim::renderStartingLightsHUD() {
+    // StartingLights::renderHUD (0x1401a2e80) on what it reads from the
+    // RaceManager; the pause menu is not ported (hidden).
+    if (!startingLights || !raceManager || !frame || !frame->drawHUD) return;
+    ui::DrawList out;
+    startingLights->renderHUD({raceManager->hasSessionStarted(), raceManager->currentSession.sessionType,
+                               raceManager->getTimeToSessionStart()},
+                              frame->screenWidth, false, out);
+    frame->drawHUD(out);
 }
 
 void Sim::updatePhysicsAvatar(float dt) {

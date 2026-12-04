@@ -129,7 +129,7 @@ was not read.
 | 17–21 | `RaceEvent`, `HotlapMode`, `TimeAttack`, `DriftMode`, `DragMode` | (cond.): the session's game mode |
 | — | (`TrackAvatar::initPitCrew` at 0x140194453: `LollipopCrew` to the TrackAvatar) | (cond.) |
 | 22 | `PluginManager` | |
-| 23 | `SimScreen` | |
+| 23 | `SimScreen` | name `SIM_SCREEN` (ctor 0x140188540, which also shows the GUI's control at game +0x180 → +0x98); no update; **its `render` (0x140188610) is `Sim::renderScene(dt)`** — the 3D scene is drawn by the render walk at this node |
 | 24 | `RemoteTelemetryUDP` | |
 | 25 | `MouseHider` | |
 | 26 | `WrongWayIndicator` | if the session is not Drift |
@@ -213,7 +213,7 @@ splash's node and the Sim's (`ACS_SIM`, its update the drain of the
 main-thread functions); `Sim::addGameObjects` adds PHYSICS_AVATAR,
 WEATHER_MANAGER, RACE_MANAGER, SUN_ANIMATOR, the track's name (TrackAvatar),
 CAR_AVATAR (with SUSPENSION_AVATAR, MIRROR_MANAGER, CAR_ANIMATIONS,
-CAR_BRAKE_LIGHTS, CAR_FAKE_SHADOW), CAMERA_MANAGER, STARTING_LIGHTS,
+CAR_BRAKE_LIGHTS, CAR_FAKE_SHADOW), SIM_SCREEN, CAMERA_MANAGER, STARTING_LIGHTS,
 PIT_STOP, DrivingAIDSManager, VIRTUAL_MIRROR_RENDERER — the names read
 from each ctor's `GameObject::GameObject` argument (`TrackAvatar` passes
 the track's name). Each is a proxy over the ported object (not-ported.md,
@@ -228,6 +228,33 @@ build's by 0.55–1.56 % of pixels (two runs of the old build differ by
 3401: PhysicsAvatar::update (which moves `stateStepCounter`) runs only in
 frames with deltaT > 0, as Game::onIdle's gate has it, so the counter
 moves in larger jumps.
+
+**The render part (2026-12-04)**, `Game::onIdle` read whole
+(0x140242730): everything from `Game::update` to `ksSleep` is inside
+`deltaT > 0` — `update(root)`, `evOnPostUpdate`,
+`GraphicsManager::beginScene`, `render(root)`, `setScreenSpaceMode`,
+`evOnPreGUI`, then **only when `isRenderingGui`** (Game +0x8; Game::Game
+sets it true) `GUI::render` and `renderHUD(root)`, `evOnPostGui`,
+`renderAudio(root)`, `AudioEngine::update`, `endScene` when
+`isSwappingBuffer` (else `evOnRenderFinished`), `ksSleep(sleepTime)`
+unless −1. `evOnBeginFrame` (after `GameTime::update`) and `evOnEndFrame`
+run every pass. A pass with deltaT = 0 draws and presents nothing.
+
+Who draws what: `Sim::render` (0x14019e4b0) only stores `lastDT` (and in
+`PhysicsEngine::isTestMode` hides the blurred / unblurred nodes and
+sleeps 60 ms); the scene is `SimScreen::render` → `Sim::renderScene`
+(0x14019e570, its only caller, `RefsTo`). `Sim::renderHUD` (0x14019e4f0)
+hides the SessionLeaderboard when Tab (`GetAsyncKeyState(9)`) is up, the
+ESC menu or the end-session displayer is shown. The splash's
+`renderHUD` (0x1401a0f90) is reached by the walk (ROOT's first child) and,
+alone, by `setCurrentMessage` during the load; `StartingLights::renderHUD`
+(0x1401a2e80) by the walk.
+
+The app follows it: main.cpp's pass is GameTime, then (deltaT > 0) the
+walks, the GUI between `render` and `renderHUD`, the camera fade as
+evOnPostGui, the present and the sleep; `endFrame` (evOnEndFrame: the
+splash's postRender) every pass. The splash node's `isActive` is the
+SplashScreen's own.
 
 So one frame's `update` runs, for an offline session: the splash, the track
 objects, then the Sim's own update and its children in the order above —

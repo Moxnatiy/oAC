@@ -123,6 +123,13 @@ struct SimFrame {
     core::CrtRandom* mainRng = nullptr;
     double* gameNow = nullptr;
     RaceControlState* raceControl = nullptr;
+    // The render walk's: SIM_SCREEN's render (SimScreen::render 0x140188610
+    // → Sim::renderScene) as main draws the frame's scene (its camera
+    // options and the screen are main's).
+    std::function<void(float)> renderSimScreen;
+    // The renderHUD walk's: a node's 2D draws onto the screen, in walk order.
+    std::function<void(const ui::DrawList&)> drawHUD;
+    float screenWidth = 0.0f; // video.ini WIDTH (StartingLights::renderHUD)
 };
 
 class Sim {
@@ -166,6 +173,8 @@ public:
     void updatePitStop(float dt);
     void updateDrivingAssists();
     void updateVirtualMirror();
+    // STARTING_LIGHTS' renderHUD through frame->drawHUD.
+    void renderStartingLightsHUD();
 
     // Sim::executeOnMainThread (0x140199240): into chFunctions, from any
     // thread (the physics thread's PhysicsAvatar lambdas).

@@ -2,9 +2,9 @@
 // A stand-in node of the GameObject tree for an object of ours that is not
 // a ksgame::GameObject itself yet: it carries the original's name and place
 // in the tree (docs/functions/ksGame.md, "What the tree holds"), and its
-// update runs that object's update as ported. Game's walk gives the order
-// and isActive; the object itself stays owned where it is (the Sim's
-// members), the proxy by the tree. docs/not-ported.md, "ksGame".
+// update, render and renderHUD run that object's as ported. Game's walks
+// give the order and isActive; the object itself stays owned where it is
+// (the Sim's members), the proxy by the tree. docs/not-ported.md, "ksGame".
 
 #include "ksgame/game.h"
 
@@ -23,6 +23,17 @@ public:
     void update(float dt) override {
         if (onUpdate_) onUpdate_(dt);
     }
+    void render(float dt) override {
+        if (onRender) onRender(dt);
+    }
+    void renderHUD(float dt) override {
+        if (onRenderHUD) onRenderHUD(dt);
+    }
+
+    // The object's render / renderHUD as ported; empty: GameObject's empty
+    // body (0x140017870), or not ported (the register says which).
+    std::function<void(float)> onRender;
+    std::function<void(float)> onRenderHUD;
 
 private:
     std::function<void(float)> onUpdate_;

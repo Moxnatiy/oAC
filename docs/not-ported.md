@@ -168,16 +168,22 @@ Ported 2026-11-26 (acs.md "The mirrors"); what they meet and skip:
 ## ksGame (src/ksgame) — the tree drives the update; the objects are proxies
 
 `GameObject` and Game's walks are ported and tested (docs/functions/ksGame.md).
-main.cpp's frame runs `Game::update` over the root when deltaT > 0, and the
+main.cpp's frame is `Game::onIdle`'s: when deltaT > 0, `Game::update`,
+`render`, the GUI, `renderHUD`, the camera fade (evOnPostGui) and
+`renderAudio` over the root, then the present; evOnEndFrame either way. The
 Sim's ported objects sit in the tree in the original's order, with its names
 (`Sim::addGameObjects`), as `GameObjectProxy` nodes (app/game_object_proxy.h)
-whose update calls the object's ported update.
+whose update, render and renderHUD call the object's ported ones:
+SIM_SCREEN's render is `Sim::renderScene`, the splash's and STARTING_LIGHTS'
+renderHUD theirs.
 
 | function / part | address | called by | waits on | stand-in now |
 |---|---|---|---|---|
 | the objects themselves as `GameObject` subclasses | — | — | each ported class deriving from `ksgame::GameObject` and reaching the Sim through `game` / `getGameObject<T>` | a proxy per object; the object stays a member of `Sim` |
-| `Game::render`, `renderHUD`, `renderAudio` over the root | 0x140242d50, 0x140242e30, 0x140242dc0 | `Game::onIdle` (0x140242730) | the objects' render / renderHUD as virtuals; the audio | main.cpp draws in its own order: `Sim::renderScene`, then the GUI, the splash's renderHUD, StartingLights::renderHUD (that is the tree's order for those three); the render part runs even when deltaT is 0 |
-| `evOnBeginFrame`, `evOnPostUpdate` | Game +0x228, +0x210 | `Game::onIdle` | their handlers (not read) | not triggered |
+| the other nodes' `render` / `renderHUD`: `Sim::render` (lastDT; the test mode's blur nodes and Sleep(60)), `Sim::renderHUD` (the leaderboard hidden when Tab is up) | 0x14019e4b0, 0x14019e4f0 | the walks (the Sim's node) | `lastDT`'s readers, PhysicsEngine::isTestMode, SessionLeaderboard | the Sim's node has no render / renderHUD; every node but SIM_SCREEN, the splash and STARTING_LIGHTS draws nothing |
+| `renderAudio` of any node, `AudioEngine::update` | 0x140242dc0 walks; — | `Game::onIdle` | ksAudioFMOD | the walk runs over nodes with none |
+| `Game::isRenderingGui`'s writers | Game +0x8 | Game::Game sets true; others not searched | — | always true |
+| `evOnBeginFrame`, `evOnPostUpdate`, `evOnRenderFinished` | Game +0x228, +0x210, — | `Game::onIdle` | their handlers (not read) | not triggered (`isSwappingBuffer` is true: the present) |
 | `Game::shutdownObject` over the root, `deleteGameObjectRec` | 0x140242fc0, 0x1402426b0 | `Game::run`, `Game::~Game` | the objects as GameObjects | the proxies are deleted by the tree; the objects by Sim's member order; no `shutdown` virtual called |
 | `GameObject::getGameObject<T>` lookups | e.g. 0x14006bfb0 | the objects that find the Sim, the CarAvatar, the PhysicsAvatar … by type (one instantiation per type; callers not counted) | the same | members of `Sim` reached directly |
 | the TrackObjects (ROOT's children before the Sim), the Sim's unported children, the cameras as ACCameraManager's children, the DriverModels as nodes | — | — | their ports | not in the tree; ACCameraManager's mode switch is one proxy (`CAMERA_MANAGER`); the DriverModels update at the end of CarAvatar::update (car_avatar.cpp), which is their place as its first children |

@@ -381,10 +381,10 @@ int main(int argc, char** argv) {
     }
     app::SplashScreen splash(splashInit);
     // Game::Game's root (src/ksgame) and wWinMain's first child of it, the
-    // splash screen (its proxy: it has no update; its renderHUD is still
-    // drawSplash's, below).
+    // splash screen (its proxy: it has no update; its renderHUD is
+    // drawSplashHUD's, below).
     ksgame::Game gameTree;
-    gameTree.root->addGameObject(new app::GameObjectProxy(u"splash", &gameTree, nullptr));
+    auto* splashNode = gameTree.root->addGameObject(new app::GameObjectProxy(u"splash", &gameTree, nullptr));
 
     // Game::Game's ksgui::GUI (the skin, its textures through Screen2D).
     ScreenTextures guiTextures(opt.root, screen);
@@ -417,8 +417,6 @@ int main(int argc, char** argv) {
     // its fields while its code moves into sim.cpp.
     app::Sim sim;
     auto& cameraFade = sim.cameraFade;
-    auto& raceManager = sim.raceManager;
-    auto& startingLights = sim.startingLights;
     // The main thread's CRT rand; game->gameTime.now.
     core::CrtRandom mainRng;
     double gameNow = 0.0;
@@ -440,33 +438,10 @@ int main(int argc, char** argv) {
         }
     };
 
-    // The 2D layer of a frame, as Game::onIdle orders it: the GUI
-    // (GUI::render), the tree's renderHUD — the splash (the root's first
-    // child), then the Sim's start lights — and evOnPostGui: the camera
-    // manager's fade over everything.
-    auto drawSplash = [&](const gfx::Frame& frame, float dt, bool clear) {
-        screen.begin();
-        ui::DrawList guiDraws;
-        gui.render(dt, guiDraws);
-        drawList(guiDraws);
-        auto postGui = [&] {
-            if (!cameraFade) return;
-            if (startingLights && raceManager) {
-                ui::DrawList lights;
-                startingLights->renderHUD({raceManager->hasSessionStarted(), raceManager->currentSession.sessionType,
-                                           raceManager->getTimeToSessionStart()},
-                                          static_cast<float>(video.width), false, lights);
-                drawList(lights);
-            }
-            ui::DrawList fade;
-            cameraFade->onPostGui(dt, static_cast<float>(video.width), static_cast<float>(video.height), fade);
-            drawList(fade);
-        };
-        if (!splash.isActive()) {
-            postGui();
-            screen.end(frame, clear);
-            return;
-        }
+    // SplashScreen::renderHUD (0x1401a0f90): the splash's draws onto the
+    // screen — the tree's renderHUD reaches it (the root's first child),
+    // and setCurrentMessage calls it alone.
+    auto drawSplashHUD = [&](float dt) {
         for (const app::SplashDraw& d : splash.renderHUD(dt)) {
             if (d.kind == app::SplashDraw::Kind::Quad) {
                 screen.quad(d.x, d.y, d.w, d.h, d.image, d.r, d.g, d.b, d.a);
@@ -477,14 +452,17 @@ int main(int argc, char** argv) {
                 screen.text(d.text, d.x, d.y, d.size, align, d.r, d.g, d.b, d.a);
             }
         }
-        postGui();
-        screen.end(frame, clear);
     };
+    splashNode->onRenderHUD = drawSplashHUD;
+    // setCurrentMessage's frame (acs.md, "SplashScreen"): renderHUD(1.0f) of
+    // the splash alone and GraphicsManager::endScene.
     auto presentSplash = [&](float dt) {
         device->pumpEvents();
         auto frame = device->beginFrame();
         if (!frame) return;
-        drawSplash(*frame, dt, true);
+        screen.begin();
+        drawSplashHUD(dt);
+        screen.end(*frame, true);
         if (opt.splashScreenshot.empty()) device->submit(*frame);
         else if (!device->submitAndSave(*frame, opt.splashScreenshot.c_str(), &error)) std::printf("ERROR: %s\n", error.c_str());
     };
@@ -546,6 +524,22 @@ int main(int argc, char** argv) {
     gameTime.cappedFPS = video.fpsCapMS;
     gameTime.startTime = nowMS();
     int exitCode = 0;
+    // evOnEndFrame, at onIdle's end whether or not the frame was drawn:
+    // SplashScreen::postRender (the Sim built after the first frame); false
+    // when the load failed.
+    auto endFrame = [&]() -> bool {
+        if (splash.wantsLoad() && !loadSim()) {
+            exitCode = 1;
+            return false;
+        }
+        if (!interactive && opt.shotAfter < 0.0 && opt.shotAtStep < 0 && splash.loadedSim() &&
+            (splash.isActive() || (cameraFade && !cameraFade->finished()))) {
+            // A screenshot does not wait for wall time: the fades run out
+            // in 100 ms steps (a viewing aid, ours).
+            gameTime.now = nowMS() - 100.0;
+        }
+        return true;
+    };
     // Game::run: one onIdle per pass while the window lives.
     while (device->pumpEvents()) {
         // Game::run: closing → evOnShutdownRequested, and the loop ends.
@@ -617,11 +611,25 @@ int main(int argc, char** argv) {
         const float dt = gameTime.deltaT;
         simFrame.dt = dt;
         gameNow = gameTime.now;
-        if (dt > 0.0f) gameTree.update(gameTree.root, dt);
-        sim.afterUpdate(simFrame);
+        // The whole of update and render is inside onIdle's deltaT > 0;
+        // without it only evOnEndFrame runs.
+        if (dt <= 0.0f) {
+            if (!endFrame()) break;
+            continue;
+        }
+        // The splash's GameObject +0x30 is SplashScreen's own isActive.
+        splashNode->isActive = splash.isActive();
+        gameTree.update(gameTree.root, dt);
 
+        // GraphicsManager::beginScene.
         auto frame = device->beginFrame();
-        if (!frame) continue;
+        if (!frame) {
+            if (!endFrame()) break;
+            continue;
+        }
+        screen.begin();
+        simFrame.screenWidth = static_cast<float>(video.width);
+        simFrame.drawHUD = drawList;
         if (session) {
             float mdx = 0, mdy = 0;
             device->takeMouseDelta(mdx, mdy);
@@ -640,7 +648,7 @@ int main(int argc, char** argv) {
             if (device->isKeyDown(SDL_SCANCODE_Q)) move({0, 1, 0}, -speed);
 
             const float aspect = static_cast<float>(frame->width) / static_cast<float>(frame->height);
-            gfx::Mat4 viewProj;
+            gfx::Mat4 viewProj{};
             if (bench) {
                 if (interactive) clock.advance(dt, bench->replay.recordIntervalMS, recordedFrames);
                 const app::BenchmarkPose pose =
@@ -684,18 +692,43 @@ int main(int argc, char** argv) {
                 viewProj = gfx::multiply(gfx::perspectiveLH(1.0f, aspect, 0.1f, 5000.0f),
                                          gfx::lookAtLH(eye, {eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z}, {0, 1, 0}));
             }
-            if (session->scene) {
-                sim.renderScene(screen, aspect, opt.freeCamera, fixedCamera ? &*fixedCamera : nullptr, eye, fwd);
-            } else if (bench) {
-                view.draw(*device, *frame, viewProj, items);
-            } else {
-                view.draw(*device, *frame, viewProj);
-            }
-            // The GUI, and the splash over the Sim until its fade-out ends.
-            drawSplash(*frame, dt, false);
-        } else {
-            drawSplash(*frame, dt, true);
+            // SIM_SCREEN's render: Sim::renderScene; the benchmark's and the
+            // scene-less session's debug view are ours.
+            simFrame.renderSimScreen = [&, aspect, viewProj, fwd](float) {
+                if (session->scene) {
+                    sim.renderScene(screen, aspect, opt.freeCamera, fixedCamera ? &*fixedCamera : nullptr, eye, fwd);
+                } else if (bench) {
+                    view.draw(*device, *frame, viewProj, items);
+                } else {
+                    view.draw(*device, *frame, viewProj);
+                }
+            };
         }
+        // Game::render(root).
+        gameTree.render(gameTree.root, dt);
+        // setScreenSpaceMode and evOnPreGUI are drawn in screen.end(). Then,
+        // with isRenderingGui (Game::Game: true; its other writers not
+        // searched), GUI::render — its ESCMenu::render sets the controls
+        // lock (afterUpdate) — and Game::renderHUD(root): the splash, then
+        // the Sim's STARTING_LIGHTS.
+        {
+            ui::DrawList guiDraws;
+            gui.render(dt, guiDraws);
+            drawList(guiDraws);
+        }
+        sim.afterUpdate(simFrame);
+        gameTree.renderHUD(gameTree.root, dt);
+        // evOnPostGui: ACCameraManager's fade over all of it.
+        if (cameraFade) {
+            ui::DrawList fade;
+            cameraFade->onPostGui(dt, static_cast<float>(video.width), static_cast<float>(video.height), fade);
+            drawList(fade);
+        }
+        // Game::renderAudio(root): no node renders audio yet (AudioEngine
+        // not ported).
+        gameTree.renderAudio(gameTree.root, dt);
+        // The recorded 2D over the scene, or over black before the Sim.
+        screen.end(*frame, !session);
 
         // A screenshot is of the session, the splash's fade-out and the
         // camera's fade from black (4 s, ACCameraManager's ctor) both over
@@ -731,18 +764,7 @@ int main(int argc, char** argv) {
         }
         device->submit(*frame);
         if (sleepTime > 0) SDL_Delay(static_cast<Uint32>(sleepTime)); // ksSleep(sleepTime) unless −1
-
-        // evOnEndFrame → SplashScreen::postRender.
-        if (splash.wantsLoad() && !loadSim()) {
-            exitCode = 1;
-            break;
-        }
-        if (!interactive && opt.shotAfter < 0.0 && opt.shotAtStep < 0 && splash.loadedSim() &&
-            (splash.isActive() || (cameraFade && !cameraFade->finished()))) {
-            // A screenshot does not wait for wall time: the fades run out
-            // in 100 ms steps (a viewing aid, ours).
-            gameTime.now = nowMS() - 100.0;
-        }
+        if (!endFrame()) break;
     }
     // 15. The shutdown.
     std::printf("CLEAN EXIT\n");
