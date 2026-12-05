@@ -205,6 +205,19 @@ public:
     // its CarAudioFMOD's onCarHit; out of range prints "ERROR: Trying to
     // send a collision to car out of bounds: %d cars: %u".
     void stepPhysicsEvent();
+    // Sim::update's audio block (0x14019f39d–0x14019f64c), after the
+    // FormRenderStats lines that follow stepPhysicsEvent: with the game's
+    // AudioEngine (game +0x148) present, every connected car's distance to
+    // the listener (AudioEngine::listenerDistance of bodyMatrix's
+    // translation, CarAvatar +0x254..+0x25c) into a Sim::CarItemCmp
+    // {car, dist}; std::sort by dist ascending (the lambda: a.dist < b.dist,
+    // read in _Insertion_sort 0x14032b240); then in that order each car's
+    // CarAudioFMOD gets listenerPriority = the count of earlier cars not in
+    // the pit (+0x4a8, 0x14019f5ea) and listenerDistance = its dist minus
+    // the previous car's (+0x4ac, 0x14019f604; 0 before the first: XMM6).
+    // AudioEngine::getPerformanceStats (0x14019f638) feeds FormRenderStats
+    // only (not ported).
+    void updateCarAudioListeners();
     // acs.pdb CollisionEvent (0x2c), Sim::evOnCollisionEvent's argument.
     struct CollisionEvent {
         int carIndex = 0;                    // 0x0: (uint)param1

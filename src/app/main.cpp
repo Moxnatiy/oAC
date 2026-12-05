@@ -570,10 +570,13 @@ int main(int argc, char** argv) {
         // returns (its own children were added inside it); its update is
         // Sim::update's drain of the main-thread functions, then (after
         // CarNodeSorter::sort and the controls providers, not ported)
-        // stepPhysicsEvent; the rest of Sim::update is not ported.
+        // stepPhysicsEvent, then (after the FormRenderStats lines, not
+        // ported) the cars' listener priority and distance; the rest of
+        // Sim::update is not ported.
         auto* simNode = gameTree.root->addGameObject(new app::GameObjectProxy(u"ACS_SIM", &gameTree, [&sim](float) {
             sim.runMainThreadFunctions();
             sim.stepPhysicsEvent();
+            sim.updateCarAudioListeners();
         }));
         sim.addGameObjects(gameTree, *simNode, track, car, documents);
         // Sim::Sim's game->keyboard->addGodListener(this) (0x1401944df).

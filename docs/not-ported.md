@@ -224,7 +224,8 @@ What feeds it is not, yet:
 
 | function / part | address | called by | waits on | stand-in now |
 |---|---|---|---|---|
-| who writes `CarAudioFMOD::listenerPriority` / `listenerDistance` (+0x4a8 / +0x4ac) | not read | — | the reader of the sound priorities (opponents' cars) | the ctor's 0: car 0 at top priority, distance 0 |
+| `Sim::update`'s FormRenderStats lines around the listener block (`+0x1bc`..`+0x1c8`: the physics' time, the cars count clamped to 10000, the audio's CPU from `getPerformanceStats`) and `audioPerformanceSpew` (+0x202) | 0x14019f1e0–0x14019f837 | `Sim::update` | FormRenderStats (ksGUI), the performance app | not computed; `updateCarAudioListeners` runs without them |
+| `std::_Sort<Sim::CarItemCmp>`'s introsort past 32 cars (`_Unguarded_partition` 0x14032b470, `_Median` 0x140191630, the heap fallback) | 0x1401918e0 | `Sim::update` (0x14019f5c8) | opponents (more than one car) | `std::stable_sort`: equal to `_Insertion_sort` (0x14032b240) up to 32 cars |
 | who writes `AudioEngine::reverbValue` (+0x70) | not read | — | TrackAudio (likely; not read) | 0: engine_ext at its plain volume and played only on external sounds |
 | `evOnDownshiftProtection`'s trigger | not read | Car (the drivetrain's protection) | that event's port | `onDownshiftProtection` is never called |
 | `evOnBackfireTriggered`'s trigger: `BackfireParams::checkBackfire` | 0x1400d26b0 | CarAvatar's update | Flames, BackfireParams (phase 2) | `onBackfireTriggered` is never called |

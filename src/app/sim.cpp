@@ -633,6 +633,47 @@ void Sim::stepPhysicsEvent() {
     }
 }
 
+void Sim::updateCarAudioListeners() {
+    // Sim::update (0x14019ef90): CMP [game +0x148], 0 → JZ past the block.
+    if (audioEngine == nullptr) return;
+    // acs.pdb Sim::CarItemCmp (0x10): car 0x0, dist 0x8.
+    struct CarItemCmp {
+        CarAvatar* car;
+        CarAudioFMOD* audio;
+        bool (*inPit)(Sim&);
+        float dist;
+    };
+    std::vector<CarItemCmp> items;
+    // Sim::cars: car 0, the only car here; CarAvatar::isConnected
+    // (0x1400d8b40) is carNode->isActive, never false for car 0.
+    if (carAudio != nullptr) {
+        const core::mat44f body = carAvatar.bodyMatrix();
+        // {M41, M42, M43} packed into the vec3f at RBP-0x80 (0x14019f3f0).
+        const float d = audioEngine->listenerDistance({body.M41, body.M42, body.M43});
+        items.push_back({&carAvatar, carAudio,
+                         [](Sim& s) {
+                             return app::isInPit(s.carAvatar.physicsState.worldMatrix,
+                                                 s.physicsSession->pitPosition());
+                         },
+                         d});
+    }
+    // std::_Sort (0x1401918e0) with MSVC 2013's _ISORT_MAX = 32: up to 32
+    // cars it is _Insertion_sort alone, which keeps equal distances in their
+    // order — std::stable_sort gives the same order. Past 32 the original's
+    // introsort partitions (not ported: one car here).
+    std::stable_sort(items.begin(), items.end(),
+                     [](const CarItemCmp& a, const CarItemCmp& b) { return a.dist < b.dist; });
+    int priority = 0;   // R14D = R15D = 0 (0x14019f5cd)
+    float previous = 0; // XMM6, zeroed at 0x14019f1ef, callee-saved across the calls
+    for (const CarItemCmp& it : items) {
+        it.audio->listenerPriority = priority;            // 0x14019f5ea
+        it.audio->listenerDistance = it.dist - previous;  // SUBSS (0x14019f5f6)
+        previous = it.dist;
+        // CarAvatar::isInPit (0x14019f614): a car in the pit takes no rank.
+        if (!it.inPit(*this)) ++priority;
+    }
+}
+
 void Sim::updateSunAnimator(float dt) {
     // SunAnimator::update, paused while sim->pauseMenu is visible
     // (0x1401adc35: Sim +0x110 → Control +0x150) — the in-race PauseMenu,

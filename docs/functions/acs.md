@@ -1338,6 +1338,39 @@ ambient, road); `mutex` +0x418; `currentStates` +0x440; `wingStates` +0x458;
 `Sim::update` (0x14019ef90) pops until empty after counting the connected
 cars and before `CarNodeSorter::sort`.
 
+### `Sim::update`'s listener block (0x14019f39d–0x14019f64c) — ported 2026-12-05
+
+After `stepPhysicsEvent` and the FormRenderStats lines (`+0x1c0` = the
+game's double at +0x170 as float; `+0x1c4` = `min(physicsAvatar +0x30c,
+10000)` as float — not ported). Only when `game->audioEngine` (+0x148) is
+not null (JZ 0x14019f851):
+
+1. A local `std::vector<Sim::CarItemCmp>` (acs.pdb, 0x10: `car` 0x0,
+   `dist` 0x8). For each of `Sim::cars` (+0x208..+0x210) with
+   `CarAvatar::isConnected` (0x1400d8b40): `dist =
+   AudioEngine::listenerDistance({+0x254, +0x258, +0x25c})` — the
+   translation row of `bodyMatrix` (+0x224) — call at 0x14019f42d;
+   `push_back`.
+2. `std::_Sort` (0x1401918e0) with the lambda `a.dist < b.dist`
+   (ascending; the COMISS in `_Insertion_sort` 0x14032b240). MSVC 2013's
+   `_ISORT_MAX` is 32: up to 32 elements the result is the insertion
+   sort's, which keeps equal keys in order.
+3. `R14D = 0`, `XMM6 = 0` (zeroed at 0x14019f1ef, callee-saved, read only
+   by COMISS until here). In sorted order: `carAudioFMOD (+0xe18)
+   ->listenerPriority (+0x4a8) = R14D` (0x14019f5ea);
+   `->listenerDistance (+0x4ac) = dist − XMM6` (SUBSS 0x14019f5f6,
+   0x14019f604); `XMM6 = dist`; `CarAvatar::isInPit` (0x1400d8bd0) false
+   → `++R14D`. So the priority is the number of nearer cars that are out
+   of the pit, and the distance is the gap to the next nearer car (the
+   nearest car's own distance).
+4. `AudioEngine::getPerformanceStats` (0x14019f638) into a local; its
+   float at +0x18 → `formRenderStats +0x1c8`; with `audioPerformanceSpew`
+   (+0x202) a line is printed (not ported).
+
+Ours: `Sim::updateCarAudioListeners`, called after `stepPhysicsEvent` in
+the `ACS_SIM` object's update. Car 0 is the only car: priority 0, distance
+its own listener distance.
+
 ### `Sim::stepPhysicsEvent` (0x14019ebd0) — ported 2026-12-05
 
 Called by `Sim::update` at 0x14019f1db: after the chFunctions drain,

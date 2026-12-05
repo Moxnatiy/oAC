@@ -357,8 +357,10 @@ event}, 4>); `enginePosition` 0x428 (0 unspecified, 1 front, 2 rear),
 (not used by any method read), `lastGear` 0x448, `gas` 0x44c and
 `bodyworkVolume` 0x454 (SmoothValue{alpha, value}), `skidVolumes[4]` 0x45c,
 `skidPitches[4]` 0x47c, `tractionControlDecay` 0x49c, `limiterDecay` 0x4a0,
-`turboBovDecay` 0x4a4, `listenerPriority` 0x4a8, `listenerDistance` 0x4ac,
-`usingCache` 0x4b0. Enums: CollisionSound CAR 0, TRACK 1, OBJECT 2, COUNT 3,
+`turboBovDecay` 0x4a4, `listenerPriority` 0x4a8, `listenerDistance` 0x4ac
+(both written each frame by `Sim::update`: the rank among nearer cars out of
+the pit and the gap to the next nearer car — acs.md, "Sim::update's listener
+block"), `usingCache` 0x4b0. Enums: CollisionSound CAR 0, TRACK 1, OBJECT 2, COUNT 3,
 SURFACE 4; GearChangeRequestDirection UpShift 0, DownShift 1;
 EventReverbResponse Off 0, On 1.
 

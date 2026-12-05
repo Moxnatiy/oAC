@@ -165,8 +165,9 @@ public:
     float tractionControlDecay = 0.0f;                          // 0x49c
     float limiterDecay = 10.0f;                                 // 0x4a0
     float turboBovDecay = 10.0f;                                // 0x4a4
-    // listenerPriority / listenerDistance (0x4a8 / 0x4ac): who writes them
-    // is not read (not-ported.md); 0 from the ctor.
+    // listenerPriority / listenerDistance (0x4a8 / 0x4ac): 0 from the ctor,
+    // written each frame by Sim::update (0x14019f5ea / 0x14019f604;
+    // Sim::updateCarAudioListeners).
     int listenerPriority = 0;
     float listenerDistance = 0.0f;
     bool usingCache = false;                                    // 0x4b0
