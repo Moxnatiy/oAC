@@ -185,8 +185,20 @@ AudioEngine::AudioEngine(const std::filesystem::path& root_, const std::filesyst
     check(api.Studio_System_Initialize(system, 0x800, liveUpdate != 0 ? FMOD_STUDIO_INIT_LIVEUPDATE : 0,
                                        FMOD_INIT_3D_RIGHTHANDED, nullptr),
           0x397);
-    // registerPlugin(FMODGetDSPDescription_DistanceFilter / _Gain) (0x399,
-    // 0x39a): not ported — FMOD's own example plugins (docs/not-ported.md).
+    // registerPlugin(FMODGetDSPDescription_DistanceFilter()) (0x399), then
+    // (…_Gain()) (0x39a): FMOD's own example plugins, which acs.exe
+    // compiles in; ours are built from the user's SDK and opened from the
+    // FMOD folder (fmod_api.h, exampleDspDescription). One missing: ours
+    // logs it and goes on (a bank needing it then fails to load in FMOD).
+    int registerLine = 0x399;
+    for (const char* module : {"fmod_distance_filter", "fmod_gain"}) {
+        std::string why;
+        if (const FMOD_DSP_DESCRIPTION* d = fmod::exampleDspDescription(module, why))
+            check(api.Studio_System_RegisterPlugin(system, d), registerLine);
+        else
+            audioLog("AudioEngine.cpp", 0, "error", "%s not registered%s", module, why.c_str());
+        ++registerLine;
+    }
     check(api.System_SetGeometrySettings(lowLevelSystem, 5000.0f), 0x39e); // 0x459c4000
     listDrivers(api, lowLevelSystem);
     check(api.System_SetCallback(lowLevelSystem, fmodCallback, FMOD_SYSTEM_CALLBACK_DEVICELOST), 0x3a3);

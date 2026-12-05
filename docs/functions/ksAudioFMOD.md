@@ -40,12 +40,15 @@ Unchanged in 2.03 (checked): every other call `Api` binds, the
 `FMOD_3D_ATTRIBUTES`, `FMOD_REVERB_PROPERTIES` and `FMOD_GUID` layouts, the
 system callback's signature and `DEVICELOST` (2), `FMOD_INIT_3D_RIGHTHANDED`
 (4), `FMOD_STUDIO_INIT_LIVEUPDATE` (1), `FMOD_OUTPUTTYPE_NOSOUND` (2), the
-playback states. Not adapted, because acs.exe's calls are not ported:
-`registerPlugin`'s `FMOD_DSP_DESCRIPTION` (its layout changed in 2.x).
+playback states. `registerPlugin`'s `FMOD_DSP_DESCRIPTION` changed layout
+in 2.x and needs no adapter: the plugins are built from the runtime's own
+SDK (step 10 of the constructor, below).
 `tests/test_fmod2` runs the adapters and AudioEngine's constructor against a
-stand-in runtime of ours (`tests/fake_fmod2`). The real 2.x runtime is
-**not measured yet**; what 2.x plays differently from 1.08 for the same bank
-is a difference of the dependency, not of the port.
+stand-in runtime of ours (`tests/fake_fmod2`). With the real 2.03.15
+(arm64, 2026-12-05) the session loads common.bank and the car's bank with
+no FMOD error (see "Measured"). What 2.x plays differently from 1.08 for
+the same bank is a difference of the dependency, not of the port, and is
+not measured (no recording of the original's output).
 
 The banks are RIFF "FEV" files, not encrypted: `content/sfx/common.bank`,
 `content/sfx/GUIDs.txt` (3237 lines), each car's `sfx/<car>.bank`.
@@ -103,7 +106,19 @@ The banks are RIFF "FEV" files, not encrypted: `content/sfx/common.bank`,
 9. `Studio initialize(0x800, liveUpdate ? FMOD_STUDIO_INIT_LIVEUPDATE : 0,
    FMOD_INIT_3D_RIGHTHANDED (4), null)` (0x397).
 10. `registerPlugin(FMODGetDSPDescription_DistanceFilter())` (0x399),
-    `(…_Gain())` (0x39a) — FMOD's example plugins, not ported.
+    `(…_Gain())` (0x39a) — FMOD's example plugins (`fmod_distance_filter.cpp`,
+    `fmod_gain.cpp`), compiled into acs.exe (0x1401fc650, 0x1401fd240; their
+    names "FMOD Distance Filter", "FMOD Gain" are in acs.exe's strings). The
+    car banks need them: `lotus_elise_sc.bank` names "FMOD Distance Filter",
+    and without it FMOD refuses the bank (`FMOD_ERR_PLUGIN_MISSING`, measured
+    2026-12-05 with 2.03.15). Ours: FMOD's code, so built from the user's own
+    SDK (`cmake -DOAC_FMOD_SDK=<FMOD Programmers API folder>` → 
+    `build/<preset>/fmod_plugins/fmod_distance_filter`, `fmod_gain`, loadable
+    modules exporting `FMODGetDSPDescription`), put beside the libraries in
+    the `--fmod` folder and registered in the same order. The SDK must be the
+    runtime's version (the description's layout is the SDK's). A missing
+    module is a log line (ours), then FMOD's own error for each bank that
+    needs it.
 11. `setGeometrySettings(5000.0f)` (0x459c4000) (0x39e).
 12. `listDrivers`.
 13. `setCallback(fmodCallback, FMOD_SYSTEM_CALLBACK_DEVICELOST = 2)` (0x3a3).
@@ -544,5 +559,15 @@ Audio log (AudioEngine.cpp:1198): Loading bank content/sfx/common.bank
 ```
 
 Ours without FMOD prints the two `[SETTINGS]` lines at the same place, then
-`Audio error (AudioEngine.cpp:0): FMOD libraries not loaded (…)` with the loader's reason. With the
-user's FMOD the rest is **not measured yet**.
+`Audio error (AudioEngine.cpp:0): FMOD libraries not loaded (…)` with the loader's reason.
+
+Ours with FMOD 2.03.15 on macOS arm64 (`--fmod ~/fmod` with both example
+plugins, the same session, 2026-12-05): the same lines in the same order —
+`FMOD running @48000 speaker mode:0 speakers: 0`, the driver list (the
+Mac's own device, 44100, STEREO, 2 channels), `Currently selected driver:
+0`, then `Audio DSP buffer size: bufferLength 512, numBuffers 4` (the
+original's 1024 in the bottle: the runtime's and device's default),
+`Checking FMOD version 131861 required: 67602` and the original's
+version-mismatch error (0x20315 ≠ 0x10812, as expected), common.bank, and
+after TIME TO INIT the car's bank — with no FMOD call error. Whether what
+is heard matches the original is **not measured**.

@@ -201,11 +201,20 @@ struct Api {
     // header version it is given and passes the runtime's own (2.x checks
     // it against the library's FMOD_VERSION; ours is found by trying).
     int major = 0;
+    std::string directory; // the folder the libraries were opened from
 };
 
 // The process's FMOD: loaded once from `directory` (libfmod.dylib and
 // libfmodstudio.dylib, or the platform's names), the first call deciding;
 // an empty directory: the loader's own search path.
 const Api& api(const std::string& directory = {});
+
+// FMOD's example DSP plugin `module` ("fmod_distance_filter", "fmod_gain"):
+// acs.exe compiles both in and registers their FMODGetDSPDescription_*
+// (AudioEngine::AudioEngine, 0x399 / 0x39a). They are FMOD's code, so ours
+// are built from the user's SDK (CMake OAC_FMOD_SDK) as loadable modules
+// and opened here from api's directory; the module's FMODGetDSPDescription,
+// or null with the reason in `why`.
+const FMOD_DSP_DESCRIPTION* exampleDspDescription(const char* module, std::string& why);
 
 } // namespace oac::audio::fmod

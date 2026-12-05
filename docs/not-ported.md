@@ -209,7 +209,6 @@ libraries; without them every call does nothing.
 
 | function / part | address | called by | waits on | stand-in now |
 |---|---|---|---|---|
-| `FMODGetDSPDescription_DistanceFilter`, `FMODGetDSPDescription_Gain` and their DSP callbacks (FMOD's own example plugins `fmod_distance_filter.cpp`, `fmod_gain.cpp`); `Studio::System::registerPlugin` | 0x1401fc650, 0x1401fd240 | `AudioEngine::AudioEngine` (0x399, 0x39a) | FMOD's SDK present to build them from its examples | not registered: an event that uses them is FMOD's to report |
 | `FMOD_ErrorString` (fmod_errors.h, inlined) | — | `audioFmodCallError` | FMOD's SDK header | the line prints `FMOD_RESULT <n>` in place of the text |
 | `AudioEngine::getPerformanceStats` | 0x1401f98f0 | the performance app | FMOD's `getCPUUsage`, `getBufferUsage`, `getChannelsPlaying` bound | zeros |
 | `fmodCallback`'s `ksGenerateCrash` after "Audio device lost" | 0x1401f9580 | FMOD (DEVICELOST) | the crash reporter | the line is printed, the game goes on |

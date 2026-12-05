@@ -49,6 +49,14 @@ constexpr const char* kLowLevel = "libfmod.so";
 constexpr const char* kStudio = "libfmodstudio.so";
 #endif
 
+#if defined(_WIN32)
+constexpr const char* kModuleSuffix = ".dll";
+#elif defined(__APPLE__)
+constexpr const char* kModuleSuffix = ".dylib";
+#else
+constexpr const char* kModuleSuffix = ".so";
+#endif
+
 // ---- FMOD 2.x ------------------------------------------------------------
 // The 2.x C API as FMOD Engine 2.03's documentation declares it
 // (fmod.com/docs/2.03/api: studio-api-system, studio-api-eventdescription,
@@ -301,6 +309,7 @@ Api load(const std::string& directory) {
         return none;
     }
     a.loaded = true;
+    a.directory = directory;
     return a;
 }
 
@@ -309,6 +318,14 @@ Api load(const std::string& directory) {
 const Api& api(const std::string& directory) {
     static const Api a = load(directory);
     return a;
+}
+
+const FMOD_DSP_DESCRIPTION* exampleDspDescription(const char* module, std::string& why) {
+    using GetDescription = FMOD_DSP_DESCRIPTION* (*)();
+    void* lib = openLibrary(api().directory, (std::string(module) + kModuleSuffix).c_str(), why);
+    auto get = reinterpret_cast<GetDescription>(symbol(lib, "FMODGetDSPDescription"));
+    if (lib != nullptr && get == nullptr) why += std::string("; ") + module + " has no FMODGetDSPDescription";
+    return get != nullptr ? get() : nullptr;
 }
 
 } // namespace oac::audio::fmod
