@@ -2,9 +2,9 @@
 // docs/functions/acs.md "The program's entry"), Game::run's frame loop, the
 // splash screen while the session loads.
 //
-// What the session is today: the track's and the car's kn5 files through the
-// engine's own readers, drawn by the debug geometry view (gfx/debug_view.h —
-// not the original's renderer). No physics in the window yet.
+// What the session is today: race.ini's track and car loaded by the ported
+// Sim, driven by the ported physics, drawn by KunosSim's renderer (the
+// benchmark keeps the debug view), heard through the user's FMOD.
 //
 //   openasetto [--root <install>] [--race-ini <race.ini>]
 //              [--top] [--screenshot <out.bmp> [--frames N]] [--splash-screenshot <out.bmp>]
