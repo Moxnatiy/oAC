@@ -160,7 +160,10 @@ void CameraOnBoard::update(float dt, const OnBoardCar& car, render::Camera& came
     // together): lookBack; otherwise lookLeftRight.
     if (!car.lookingBack && (!car.lookingLeft || !car.lookingRight)) lookLeftRight(dt, car, camera);
     else lookBack(car, camera);
-    // (AudioEngine::setListener: not ported.)
+    // Then, on every path (0x1400ca884–0x1400ca8a7):
+    // AudioEngine::setListener(the camera's world matrix (vtable +0x20),
+    // the car's physicsState.velocity) — the caller's, after this
+    // (Sim::updateCameraManager), with the glance applied.
 }
 
 void CameraOnBoard::lookBack(const OnBoardCar& car, render::Camera& camera) {

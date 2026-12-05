@@ -78,9 +78,10 @@ public:
     void setCurrentCamera(unsigned index, const std::vector<CameraCarDefinition>& cams);
     // update (0x1400c47d0): the index back to 0 when not below the count;
     // the camera's fields (CarCameraOut); then AudioEngine::setListener
-    // at the camera's matrix with the car's physicsState.velocity (not
-    // ported). With no cameras the original reads past the vector: here
-    // nullopt.
+    // at the camera's matrix (+0xc) with the focused car's
+    // physicsState.velocity (tail jump 0x1400c4976) — the caller's
+    // (Sim::updateCameraManager). With no cameras the original reads past
+    // the vector: here nullopt.
     std::optional<CarCameraOut> update(const std::vector<CameraCarDefinition>& cams, const core::mat44f& bodyMatrix,
                                        float minExposure, float maxExposure);
 

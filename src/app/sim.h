@@ -151,6 +151,10 @@ public:
     // CarAvatar::initCommonPostPhysics' CarAudioFMOD (the CAR_AVATAR node's
     // child "CARAUDIO"); null without an audio engine or the car's bank.
     CarAudioFMOD* carAudio = nullptr;
+    // The game's AudioEngine (Game +0x148, which the cameras reach through
+    // their game field for setListener); null without one. Set by
+    // addGameObjects.
+    audio::AudioEngine* audioEngine = nullptr;
     // Sim::onKeyDown (0x14019a940), a KeyboardManager listener (Sim::Sim's
     // addGodListener, 0x1401944df): each WM_KEYDOWN before Game::onIdle,
     // auto-repeats included. Ported: F6 and F1. Sim::onKeyChar is

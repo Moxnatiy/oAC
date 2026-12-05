@@ -214,7 +214,7 @@ libraries; without them every call does nothing.
 | `fmodCallback`'s `ksGenerateCrash` after "Audio device lost" | 0x1401f9580 | FMOD (DEVICELOST) | the crash reporter | the line is printed, the game goes on |
 | `AudioEvent::set3DAttributes`' `%S` arguments (the matrix and velocity printed by ksToString) | 0x1401fb370 | — | — | `(non-finite)` |
 | `ksgui::GUI::setAudioEngine` and the GUI's sounds | — | `Game::Game` | ksGUI's audio | not called |
-| the other listeners: `CameraOnBoard::update`, `CameraCarManager::update`, `CameraTrack`, `CameraHelicopter`, `CameraOnBoardFree`, the start camera, `Sim::update`'s | 0x1401fbb30's callers | the cameras | each camera's velocity source (not read) | only the free camera (`CameraMouseControl`) moves the listener |
+| the unported cameras' `AudioEngine::setListener`: `CameraTrack::update`, `CameraHelicopter::update`, `CinematicFreeCamera::update`, `CameraOnBoardFree::update` (two calls) | 0x1400cc71a, 0x1400c8202, 0x14006dbcd, 0x140116188 / 0x1401162e7 | those cameras' updates | the cameras themselves | in those modes the listener stays where the last ported camera left it |
 | TrackAudio, PitCrew's, ReplayManager's, PauseMenu's, FormVolumes' audio; `onReplayModeChanged`'s | 0x1401c24c0 … | the Sim | their ports (phase 6) | no event is made by them; only car 0's CarAudioFMOD sounds |
 
 ### CarAudioFMOD (src/app/car_audio_fmod) — ported; what it waits on

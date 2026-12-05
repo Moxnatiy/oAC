@@ -111,6 +111,8 @@ DrivableCameraOut CameraDrivableManager::update(float dt, const DrivableCar& car
     case DrivableCamera::Bumper: updateBumper(car, camera, out); break;
     case DrivableCamera::Dash: updateDash(car, camera, out, onboardFov, onboardFar); break;
     }
+    // Each mode's setListener, at its end (DrivableCameraOut::listenerMatrix).
+    out.listenerMatrix = camera.matrix;
     updateLook(dt, car, camera);
     camera.fov = out.fov;
     camera.nearPlane = out.nearPlane;

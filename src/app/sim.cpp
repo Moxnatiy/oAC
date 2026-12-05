@@ -488,6 +488,7 @@ bool Sim::load(SimContext& c) {
 
 void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std::string& trackName,
                          const std::string& carName, const std::filesystem::path& documents) {
+    audioEngine = game.audioEngine;
     // ksGame.md, "What the tree holds": the Sim's children in the order
     // Sim::Sim and RaceManager::initOffline add them, those ported, each as
     // a proxy (game_object_proxy.h) with the original's name. Each body
@@ -833,6 +834,9 @@ void Sim::updateCameraManager(float dt) {
         dc.lookingRight = lookingRight;
         dc.lookingBack = lookingBack;
         drivableOut = drivableCamera->update(dt, dc, drivableCam, onBoardCamera->onBoardFov, onBoardCamera->farPlane);
+        // Each mode's own setListener (the camera before the glance, the
+        // focused car's velocity: CarAvatar +0x4dc, physicsState.velocity).
+        if (audioEngine) audioEngine->setListener(drivableOut.listenerMatrix, ps.velocity);
     }
     // eCockpit: CameraOnBoard::update on car 0 (the glances from the
     // controls provider's getAction — physicsState.actionsState's bits).
@@ -846,9 +850,16 @@ void Sim::updateCameraManager(float dt) {
         oc.lookingRight = lookingRight;
         oc.lookingBack = lookingBack;
         onBoardCamera->update(dt, oc, onBoardCam, *frame->mainRng);
+        // CameraOnBoard::update's last call (0x1400ca8a7): the camera's
+        // world matrix, the glance applied; the car's velocity.
+        if (audioEngine) audioEngine->setListener(onBoardCam.matrix, ps.velocity);
     }
-    if (cameraMode == CameraMode::Car && physicsSession)
+    if (cameraMode == CameraMode::Car && physicsSession) {
         carCameraOut = cameraCar.update(carCameras, session->carNode->matrix, hdrMinExposure, hdrMaxExposure);
+        // CameraCarManager::update's tail (0x1400c4976): the camera's
+        // matrix, the focused car's velocity.
+        if (audioEngine && carCameraOut) audioEngine->setListener(carCameraOut->matrix, ps.velocity);
+    }
     // eStart: the start camera.
     if (cameraMode == CameraMode::Start && startCamera && physicsSession) {
         StartCameraCar sc;
@@ -857,6 +868,13 @@ void Sim::updateCameraManager(float dt) {
         sc.driverEyesPosition = physicsSession->driverEyesPosition();
         sc.pitPosition = physicsSession->pitPosition();
         startCameraOut = startCamera->updateCar(dt, sc, *frame->mainRng);
+        // CameraModeStart::updateCar ends with setListener(camera +0xc, a
+        // zero velocity) (0x140060ae0), and CameraModeStart::update repeats
+        // it after updateCar with the same arguments (0x140060457).
+        if (audioEngine) {
+            audioEngine->setListener(startCameraOut->matrix, {0.0f, 0.0f, 0.0f});
+            audioEngine->setListener(startCameraOut->matrix, {0.0f, 0.0f, 0.0f});
+        }
     }
 }
 

@@ -210,6 +210,21 @@ The banks are RIFF "FEV" files, not encrypted: `content/sfx/common.bank`,
   `ChannelGroup::setReverbProperties(0, 0.001f)` (0x3a83126f). No caller met yet.
 * `setListener(m, v)` (0x1401fbb30): position M41..M43, velocity v, forward
   −(M31, M32, M33) (XORPS), up M21..M23; `setListenerAttributes(0)`.
+  Its callers (RefsTo, 2026-12-05) are the cameras, each at the end of its
+  own update, on every path: `CameraModeStart::updateCar` (0x140060ae0) and
+  `::update` after it (0x140060457), both with a zero velocity;
+  `CameraCarManager::update` (0x1400c4976), `CameraDrivableManager::
+  updateBonnet` / `updateBumper` / `updateChase` / `updateDash` (0x1400c6de4,
+  0x1400c7118, 0x1400c7b46, 0x1400c7dd4: the view before `updateLook`'s
+  glance), `CameraOnBoard::update` (0x1400ca8a7: after the glance) — the
+  camera's matrix and the focused car's `physicsState.velocity` (CarAvatar
+  +0x4dc); `CameraMouseControl::update` (0x140240142); and, not ported,
+  `CinematicFreeCamera::update`, `CameraHelicopter::update`,
+  `CameraTrack::update`, `CameraOnBoardFree::update` (two calls). Ported
+  for the first six (Sim::updateCameraManager): without them the listener
+  stayed at the origin, and every 3D event at the car (the external engine,
+  the wheels, the skids) was heard only near magione's start line (the
+  maintainer's run, 2026-12-05).
 * `setDistanceScale(s)` (0x1401fb790): `set3DSettings(1, 1, s)`.
 * `listenerDistance(p)` (0x1401fa610): `sqrtf((dy·dy + dx·dx) + dz·dz)`
   from the listener; `get3DSettings`' distance factor is fetched and not used.
@@ -538,9 +553,9 @@ What feeds it and is not ported: docs/not-ported.md, "CarAudioFMOD".
 ## The callers (the next pass)
 
 TrackAudio (ctor 0x1401c24c0; 5 KB), PauseMenu
-(0x14011f870), ReplayManager, PitCrew, FormVolumes, the cameras'
-`setListener`, `Sim::onReplayModeChanged`. (`Sim::loadTrack`'s cache and
-`Sim::stepPhysicsEvent` are ported.)
+(0x14011f870), ReplayManager, PitCrew, FormVolumes, the unported cameras'
+`setListener`, `Sim::onReplayModeChanged`. (`Sim::loadTrack`'s cache,
+`Sim::stepPhysicsEvent` and the ported cameras' `setListener` are ported.)
 
 ## Measured
 

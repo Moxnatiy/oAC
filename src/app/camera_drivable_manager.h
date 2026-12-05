@@ -50,6 +50,13 @@ struct DrivableCameraOut {
     float nearPlane = 0.1f;
     float farPlane = 15000.0f;
     float splits[4] = {10.0f, 50.0f, 150.0f, 500.0f};
+    // The camera's matrix as the mode's own function leaves it: each of
+    // updateChase / updateBonnet / updateBumper / updateDash ends with
+    // AudioEngine::setListener(camera +0xc, the focused car's
+    // physicsState.velocity) (tail jumps 0x1400c7b46, 0x1400c6de4,
+    // 0x1400c7118, 0x1400c7dd4), before update's updateLook turns the
+    // camera for a glance. The caller hands it to setListener.
+    core::mat44f listenerMatrix;
 };
 
 class CameraDrivableManager {

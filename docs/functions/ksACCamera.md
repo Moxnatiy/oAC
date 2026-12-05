@@ -91,7 +91,7 @@ maxExposure (0x1a4) = `Sim::hdrLevels` (Sim::initHDRLevels: system/cfg/
 lighting.ini [HDR] MIN_EXPOSURE, MAX_EXPOSURE; ctor 0 / 10000),
 chromaticAberrationEnabled and lensFlare true, `setShadowMapsSplits(1.3,
 80, 250, 500)`, the matrix (0xc) = `XMMatrixMultiply(definition, car's
-bodyTransform->matrix)`; `AudioEngine::setListener` (not ported).
+bodyTransform->matrix)`; `AudioEngine::setListener(the camera matrix, the focused car's physicsState.velocity)` (tail jump 0x1400c4976; ported, Sim::updateCameraManager).
 
 **The mode.** `ACCameraManager::setMode(m, …)` (0x1400340d0): eCar or eFree
 → the camera's nearPlane (0x70) = 0.05 (0x3d4ccccd); eCockpit, eDrivable,
