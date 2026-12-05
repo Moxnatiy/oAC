@@ -586,3 +586,8 @@ original's 1024 in the bottle: the runtime's and device's default),
 version-mismatch error (0x20315 ≠ 0x10812, as expected), common.bank, and
 after TIME TO INIT the car's bank — with no FMOD call error. Whether what
 is heard matches the original is **not measured**.
+
+By ear (the maintainer, 2026-12-05, a driven lap of magione, after the
+cameras' `setListener`): the engine, the tyres and the rest of the car's
+sounds play in the cockpit, chase and bonnet views over the whole lap.
+A listening check, not a comparison with the original's output.
