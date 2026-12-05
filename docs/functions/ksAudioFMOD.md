@@ -544,5 +544,5 @@ Audio log (AudioEngine.cpp:1198): Loading bank content/sfx/common.bank
 ```
 
 Ours without FMOD prints the two `[SETTINGS]` lines at the same place, then
-`Audio error (AudioEngine.cpp:0): FMOD libraries not found …`. With the
+`Audio error (AudioEngine.cpp:0): FMOD libraries not loaded (…)` with the loader's reason. With the
 user's FMOD the rest is **not measured yet**.

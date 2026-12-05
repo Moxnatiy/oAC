@@ -13,13 +13,20 @@ namespace oac::audio::fmod {
 
 namespace {
 
-void* openLibrary(const std::string& directory, const char* name) {
+// The library, or null with the loader's reason appended to `why`.
+void* openLibrary(const std::string& directory, const char* name, std::string& why) {
     const std::string path = directory.empty() ? name : directory + "/" + name;
 #if defined(_WIN32)
-    return reinterpret_cast<void*>(LoadLibraryA(path.c_str()));
+    void* lib = reinterpret_cast<void*>(LoadLibraryA(path.c_str()));
+    if (lib == nullptr) why += "; " + path + ": error " + std::to_string(GetLastError());
 #else
-    return dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+    void* lib = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+    if (lib == nullptr) {
+        const char* e = dlerror();
+        why += "; " + std::string(e != nullptr ? e : path.c_str());
+    }
 #endif
+    return lib;
 }
 
 void* symbol(void* lib, const char* name) {
@@ -192,11 +199,12 @@ FMOD_RESULT getVersion2(FMOD_SYSTEM* system, unsigned int* version) {
 
 Api load(const std::string& directory) {
     Api a;
-    void* low = openLibrary(directory, kLowLevel);
-    void* studio = openLibrary(directory, kStudio);
+    std::string why;
+    void* low = openLibrary(directory, kLowLevel, why);
+    void* studio = openLibrary(directory, kStudio, why);
     if (low == nullptr || studio == nullptr) {
-        a.error = std::string("FMOD libraries not found (") + kLowLevel + ", " + kStudio +
-                  (directory.empty() ? std::string(")") : " in " + directory + ")");
+        a.error = std::string("FMOD libraries not loaded (") + kLowLevel + ", " + kStudio +
+                  (directory.empty() ? std::string(")") : " in " + directory + ")") + why;
         return a;
     }
     std::string missing;
