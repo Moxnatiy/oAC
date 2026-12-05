@@ -403,10 +403,21 @@ int main(int argc, char** argv) {
     // file) → masterVolume; setVolume(masterVolume). ksgui::GUI::
     // setAudioEngine (the GUI's sounds) is not ported (docs/not-ported.md).
     std::unique_ptr<audio::AudioEngine> audioEngine;
+    // Game::~Game (0x140241eb0) deletes the object tree before the
+    // AudioEngine: this guard, destroyed before audioEngine, does it first.
+    struct DeleteTreeFirst {
+        ksgame::Game& game;
+        ~DeleteTreeFirst() { game.deleteTree(); }
+    } deleteTreeFirst{gameTree};
     float masterVolume = 1.0f;
     {
         const auto audioIni = ks::INIReader::open((opt.root / "system" / "cfg" / "audio_engine.ini").string());
         if (!audioIni) std::printf("ERROR: system/cfg/audio_engine.ini not found\n");
+        // On Windows the install's own fmod64.dll / fmodstudio64.dll (the
+        // original's 1.08.12) when --fmod is not given (rule 15a).
+#if defined(_WIN32)
+        if (opt.fmodDirectory.empty()) opt.fmodDirectory = opt.root.string();
+#endif
         if (!audioIni || audioIni->getInt("SETTINGS", "ENABLE_AUDIO") != 0)
             audioEngine = std::make_unique<audio::AudioEngine>(opt.root, documents, opt.fmodDirectory);
         if (const auto levels = ks::INIReader::open((documents / "cfg" / "audio.ini").string())) {
@@ -561,7 +572,7 @@ int main(int argc, char** argv) {
         // Sim::update is not ported).
         auto* simNode = gameTree.root->addGameObject(
             new app::GameObjectProxy(u"ACS_SIM", &gameTree, [&sim](float) { sim.runMainThreadFunctions(); }));
-        sim.addGameObjects(gameTree, *simNode, track);
+        sim.addGameObjects(gameTree, *simNode, track, car, documents);
         // Sim::Sim's game->keyboard->addGodListener(this) (0x1401944df).
         keyboard.addGodListener(&sim);
         return true;

@@ -270,10 +270,223 @@ doubleSided 0x18 (true).
   `updatePolygonAttributes` (0x1401fc260): `getNumPolygons` (0x241), each
   `setPolygonAttributes` (0x245).
 
+## CarAudioFMOD (0x4b8) — read 2026-12-05, ported (`src/app/car_audio_fmod`)
+
+A GameObject "CARAUDIO", child of the CarAvatar. Created by
+`CarAvatar::initCommonPostPhysics` (0x1400d6190) after TyreSmoke and
+EngineSmoke, before CarAnimations, inside a `DebugTimer` "AUDIO LOAD" (the
+original's log.txt: `DEBUG TIMER: AUDIO LOAD:104.055100`), when
+`game->audioEngine` (+0x148) is set and `content/cars/<u>/sfx/<u>.bank`
+exists (`Path::fileExists`); `sfx/GUIDs.txt`, when it exists, goes through
+`parseGUIDs` first. `this->carAudioFMOD` keeps it.
+
+Layout (acs.pdb): `car` 0x58, `cameraManager` 0x60, `hitEvents[3]` 0x68,
+`scrapeEvents[3]` 0x80 (unique_ptr), `scrapeDecays[3]` 0x98, `dirtEvent`
+0xa8, `bank` (AudioBankRef) 0xf0, `mixVolumes` 0x118, `engineExtEvent`
+0x140, `engineIntEvent` 0x188, `gearExtEvent` 0x1d0, `gearIntEvent` 0x218,
+`bodyworkEvent` 0x260, `windEvent` 0x2a8; unique_ptrs `downShiftEvent`
+0x2f0, `hornEvent` 0x2f8, `gearGrindEvent` 0x300, `backfireExtEvent` 0x308,
+`backfireIntEvent` 0x310, `tractionControlExtEvent` 0x318,
+`tractionControlIntEvent` 0x320, `transmissionEvent` 0x328, `limiterEvent`
+0x330, `turboEvent` 0x338; vectors `wheelEvents` 0x340, `skidExtEvents`
+0x358, `skidIntEvents` 0x370; `surfaceEvents` 0x388 (array<SurfaceList{path,
+event}, 4>); `enginePosition` 0x428 (0 unspecified, 1 front, 2 rear),
+`maxTurboBoost` 0x42c, `skidParams` 0x430, `backfireTriggerReady` 0x444
+(not used by any method read), `lastGear` 0x448, `gas` 0x44c and
+`bodyworkVolume` 0x454 (SmoothValue{alpha, value}), `skidVolumes[4]` 0x45c,
+`skidPitches[4]` 0x47c, `tractionControlDecay` 0x49c, `limiterDecay` 0x4a0,
+`turboBovDecay` 0x4a4, `listenerPriority` 0x4a8, `listenerDistance` 0x4ac,
+`usingCache` 0x4b0. Enums: CollisionSound CAR 0, TRACK 1, OBJECT 2, COUNT 3,
+SURFACE 4; GearChangeRequestDirection UpShift 0, DownShift 1;
+EventReverbResponse Off 0, On 1.
+
+**MixVolumes** (0x140064a40; 0x24): defaults wind, tyres, surfaces, dirt,
+engine, opponents 1, transmission −1, tyresMult and engineMult 1.5. When
+Documents' `cfg/audio.ini` (INIReaderDocuments) is ready, `[LEVELS]` WIND,
+TYRES, SURFACES, DIRT_BOTTOM, OPPONENTS: `v ≤ 1 ? (v < 0 ? 0 : v) : 1`;
+ENGINE: `v ≤ 1 ? (0 ≤ v ? v : 0) : 1`; TRANSMISSION only when `hasKey`:
+`v ≤ 1 ? (v < −1 ? −1 : v) : 1`; then transmission == −1 → engineVolume,
+else transmission · 3.0f (0x1414196f8) — inside the ready branch, so
+without the file it stays −1.
+
+**SkidParams** (0x140065110; 0x14): entryPoint 0.5 (0x3f000000), pitchBase
+0.75 (0x3f400000), pitchGain 0.8 (0x3f4ccccd), volumeGain 2.5 (0x40200000),
+smoothAlhpa 59.9999962 (0x426fffff); audio.ini ready with `[SKIDS]` →
+entryPoint = (ENTRY_POINT · 0.5f) · 0.00999999978f (0x1404ae7d8), MULSS
+twice.
+
+**SmoothValue::update(target, dt)** (0x140067eb0): only a finite target
+(`_fdtest < 1`); alpha ≠ 0 (UCOMISS, a NaN counts as 0) and not
+alpha · dt ≥ 1 → `((target − value) · alpha) · dt + value`; else target.
+updateSkids and renderAudio inline the same code.
+
+**The ctor** (0x140062830), in order: GameObject "CARAUDIO"; `dirtEvent`
+("event:/common/dirt", Off); `bank` ("content/cars/<u>/sfx/<u>.bank");
+`mixVolumes`; engine_ext (On), engine_int (Off), gear_ext (On), gear_int,
+bodywork, wind (Off) — each "event:/cars/<u>/<name>"; the unique_ptrs null,
+`enginePosition` 0, `skidParams`, `lastGear` 0, every SmoothValue {0.9, 0},
+tcDecay 0, limiterDecay 10, turboBovDecay 10, priority 0, distance 0,
+usingCache false. Then:
+1. for "car", "track", "object": "event:/collisions/<t>/hit" and ".../scrape"
+   each made when `hasEvent`; scrapeDecays 0;
+2. each when `hasEvent` (Off): horn, "event:/common/ds_protection",
+   gear_grind; backfire_ext (On) + backfire_int and tractioncontrol_ext (On)
+   + tractioncontrol_int only when both of the pair exist; transmission,
+   limiter;
+3. `maxTurboBoost` = 0, then for i = 0, 1, … while `CarAvatar::openINI(
+   "content/cars/<u>/data/engine.ini")` has `[TURBO_i]`: `+= MAX_BOOST`
+   (`v + max`); any section and "/turbo" an event → turboEvent (Off);
+4. `wheelEvents.reserve(4)`, four "/wheel" (Off); `skidExtEvents.reserve(4)`,
+   four "/skid_ext" (On), each `setBaseVolume(0)`; `skidIntEvents.reserve(4)`,
+   four "/skid_int" (Off), each 0 (the reserves keep AudioEvent's move ctor,
+   which resets reverbResponse to Off, from running);
+5. a handler on CarAvatar's `evOnGearChanged` (lambda d03eec0d,
+   `_Do_call` 0x140065910): `(int)current ≠ 1` → `onGearChanged(current ≤
+   (float)lastGear ? DownShift : UpShift)`; `lastGear = (int)current`;
+6. `openINI("…/data/sounds.ini")` ready with `[ENGINE]`: POSITION through
+   `std::transform` with the CRT's lower-case function; "front" → 1, "rear" →
+   2;
+7. `gas.alpha` = isOpponentCar ? 10.0f (0x41200000) : 0;
+   `bodyworkVolume.alpha` = 3.2;
+8. handlers on `evOnDownshiftProtection` (lambda 6ab0168b, 0x1400658a0:
+   downShiftEvent not playing and the event's guid the focused car → start)
+   and `evOnBackfireTriggered` (lambda 4e787c02, 0x140065750: both backfires,
+   neither playing, priority < 7 → the int one when shouldUseInternalSounds,
+   else the ext one);
+9. every skidVolumes/skidPitches alpha = smoothAlhpa; limiterDecay = 0;
+   `engine->updateProperties()`.
+
+The gear trigger: `evOnGearChanged` is CarAvatar's
+`EventTriggerOnChange<int>`, attached by CarAvatar's ctor to
+`physicsState.gear` (old 0), the only entry of `eventTriggers`;
+`CarAvatar::update` (0x1400db830) runs them after makeBodyMatrix;
+`EventTriggerOnChange<int>::update` (0x1400daef0): attached and value ≠ old
+→ handlers({(float)value, (float)old}); old = value.
+
+**Predicates.** `isExternalCamera` (0x1400663d0): a camera manager in eFree
+or eTrack. `isOpponentCar` (0x140066460): guid ≠ 0.
+`shouldUseInternalSounds` (0x140067810): the focused car with a camera
+manager; eCockpit → true, eOnBoardFree → false, eDrivable →
+`CameraDrivableManager::shouldUseInternalSounds` (0x1400c69b0: Chase,
+Chase2 false; Bonnet `!bonnetExternalSound` (+0x35); Bumper
+`!bumperExternalSound` (+0x34); Dash true), eCar →
+`!car->cameras[cameraCar->currentCameraIndex].externalSound` (0x4c each,
++0x48); otherwise false.
+
+**`onGearChanged(dir)`** (0x140066670): ev = internal ? gearInt : gearExt;
+not playing and priority < 7 → stop, "state" = (dir ≠ DownShift), start.
+Returns true.
+
+**`renderAudio(dt)`** (0x1400669b0): the camera manager looked up once
+(`getGameObject<ACCameraManager>` on the Sim); `startStopEvents`;
+`setEventVolumes`; with `carNode->isActive` (Node +0xd8) false: usingCache →
+each surface event released (the pointer kept), usingCache false — and
+return. Else: the listener position; vel = physicsState.velocity, (0,0,0)
+when any component is not finite; km/h = speed · 3.5999999f (0x40666666), 0
+when not finite; four zeroed matrices through `computeTransforms`;
+`gas.update(physicsState.gas, dt)`; tcDecay += dt, 0 while
+`isTcInAction`; each scrape event: decay += dt, ≤ 1 → "decay", "speed",
+start if not playing; else stop. Dirt = (((d0 + d1) + d2) + d3) ·
+0.100000001f, clamped to [0, 1]: set3D(m1, vel), "dirtiness", "speed".
+engine_ext and engine_int: set3D(m2), "rpms" max(rpm, 1), "throttle"
+gas. gear_int and gear_ext set3D(m1). bodywork: its SmoothValue with
+`bodyWorkVolume`, clamped to [0, 1], set3D(m1), "susp_travel_speed". wind:
+set3D(m4), "speed", "air_pressure" airDensity (1.21019995f, 0x3f9ae7d5,
+when 0). horn, gear_grind set3D(m1); ds_protection `set3DAttributes()` (the
+listener's). Backfires (both): set3D(m3), "throttle". TC pair: set3D(m2),
+"decay". transmission: set3D(m2), "drivetrain_speed", "throttle".
+limiter: decay += dt, 0 while `isEngineLimiterOn`; set3D(m2), "decay".
+turbo: bovDecay += dt, 0 while turboBov > 0; set3D(m2), "boost"
+turboBoost / maxTurboBoost, "bov", "bov_decay". Then updateWheels(vel),
+updateSkids(vel, listener, dt), updateSurfaces(dt, vel).
+
+**`computeTransforms(m1, m2, m3, m4)`** (0x140065f20): cockpit = the
+focused car in eCockpit. m1 = worldMatrix; m2, m3, m4 its rows 1–3 with row
+4 moved, `M3k · c + v` per component. Not cockpit: front = (t0.M4k +
+t1.M4k) · 0.5 (tyreMatrix 0, 1), rear likewise (2, 3); m2 row 4 = world's
+(unspecified), front (FRONT), rear + row3 · 0.5 (REAR); m3 = rear + row3 ·
+−0.5 (0x1404ae808); m4 = rear + row3 · 0.5. Cockpit, L the listener: m2 =
+row3 · 0.5 + L (FRONT), row3 · −0.5 + L (REAR), L; m3 = row3 · −0.5 + L; m4
+= row3 · 0.5 + L.
+
+**`setEventVolumes`** (0x140067330): ext = isExternalCamera; em = ext ? 2.5
+: engineMult; base = (focused || ext ? engineVolume : opponentsVolume) · em;
+k = 1 − listenerDistance · 0.0133333337f (0x3c5a740e). horn = base (·
+opponents for another car), · k at priority 5–6; bf, lim = base, k · at
+5–6; turb = k · base at 4–5; surf = focused ? surfacesVolume : opponents ·
+0.3 (0x3e99999a), with ext surfacesVolume (· k at 3–4); scr =
+surfacesVolume (· k at 5–6). dirt → dirtVolume; ds_protection → base;
+rv = `engine->reverbValue` (+0x70), 0 when `(double)rv < 0.05`
+(0x3fa999999999999a); engine_ext → lim, · rv for the focused car with
+internal sounds and rv ≥ 0; engine_int, gear_ext, gear_int, bodywork, the
+TC pair → base; wind → windVolume; horn; backfires → bf; transmission → em ·
+transmissionVolume; limiter → lim; turbo → turb; wheels → tyresVolume;
+surface events → surf; hit and scrape → (focused ? 1 : opponents) · scr.
+
+**`startStopEvents`** (0x1400678c0): each event through a lambda
+(a584cdb7): car node inactive or condition false → stop; paused → resume;
+not playing → start. nf = not the focused car, in =
+shouldUseInternalSounds, engineOn = fuel > 0 and engineLifeLeft > 0, hp =
+priority > 6, rvNonZero = !nf && in && reverbValue ≠ 0. In order: dirt
+(!nf && in && the dirt sum > 0), bodywork (!nf && in &&
+!`CarAvatar::isInPit`), wind (!nf), horn (actionsState bit 6 &&
+isWithinRange && !hp), gear_grind (!nf && isGearGrinding), tc_ext (!in &&
+tcDecay ≤ 10 && !hp), tc_int (!nf && in && tcDecay ≤ 10), transmission (!nf
+&& in), engine_ext (engineOn && !(in && !rvNonZero) && isWithinRange &&
+!hp), engine_int (!nf && engineOn && in), turbo (priority ≤ 5), each wheel
+(!nf), limiter (limiterDecay ≤ 10 && !hp).
+
+**`updateSkids(vel, listener, dt)`** (0x140067f30): the int set when
+shouldUseInternalSounds, else the ext set (the other set stopped after the
+loop). Mean load (((l1 + l0) + l2) + l3) · 0.125 (0x3e000000), 0 →
+0.00999999978. Per wheel (vol 0, pitch 0), on a surface with gripMod ≥
+0.899999976 (0x3f666666): a locked wheel — not ((speed ≤ 1 and
+|wheelAngularSpeed| ≤ 8) or |slipRatio| ≤ 0.8) — pitch 1.2 (0x3f99999a),
+vol = km/h · 0.05 (0x3d4ccccd) in [0, 1]; else speed > 1 and ndSlip ≥
+entryPoint: t = (ndSlip − entry) · 0.166666672 (0x3e2aaaab) in [0, 1], r =
+load / mean (≤ 0.2 → 0.2, 0x3e4ccccd), vol = (t · volumeGain) · r in [0,
+1], pitch = t · pitchGain + pitchBase, > 1.2 → 1.2, < pitchBase →
+pitchBase. pitch ≤ 0.1 → 0.1. skidPitches, skidVolumes smoothed; priority <
+4 → start if not playing, else volume value 0 and stop. Volume =
+(skid · tyresVolume) · f, f = 1 for the focused car, else (external camera
+? 1 : 0.6) · opponents; · tyresMult without internal sounds; (1 − d ·
+0.0133333337) · v at priority 2–3. setBaseVolume, setBasePitch,
+set3DAttributes(tyreMatrix[i], vel). The listener argument is not used.
+
+**`updateWheels(vel)`** (0x140068730): per wheel set3D(tyreMatrix[i], vel),
+"brake", "speed" (km/h), "inflation" tyreInflation[i],
+"suspension_damage" susDamage[i].
+
+**`updateSurfaces(dt, vel)`** (0x140068450): (no camera manager or not
+eTrack/eFree) and the focused car → play; otherwise priority ≥ 3 → every
+surface event released and nulled, return; else play. Play: per wheel the
+copied `tyreSurfaceDef[i].wavString` (surfaces.ini WAV): empty → the event
+released, nulled; else `playSurface(i, "event:/surfaces/" + the name
+without its last four characters)`. **`playSurface`** (0x140066700): an
+event with another path → released, nulled; none → `getCachedEvent(path)`,
+the entry's path set, usingCache true; with an event: start if not playing,
+set3D(tyreMatrix[i], vel), "speed". The cached events come from
+`AudioEngine::addCache`, called by `Sim::loadTrack` (0x14019a663; not
+ported).
+
+**`onCarHit(f, pos, n, a, speed, category)`** (0x140066480), called by
+`Sim::stepPhysicsEvent` (0x14019ed57; not ported): km/h = Speed(speed) ·
+3.5999999 < 2.0 → nothing. m = identity with row 4 = pos. Index: category 1
+→ TRACK, 4 or 8 → CAR, 0x10 → OBJECT, else TRACK. pri = priority < 7.
+hit: present and not playing → set3D(m, 0), "impact_speed", start if not
+playing and pri. scrape: start if not playing and pri; resume if paused and
+pri; set3D(m, 0); its decay 0.
+
+**`~CarAudioFMOD`** (0x1400653e0): the surface events released to the
+cache, then the members in reverse order. Game::~Game deletes the tree
+before the AudioEngine, so the events go back to a living engine (ours:
+main's `DeleteTreeFirst`).
+
+What feeds it and is not ported: docs/not-ported.md, "CarAudioFMOD".
+
 ## The callers (the next pass)
 
-CarAudioFMOD (ctor 0x140062830, `renderAudio` 0x1400669b0, `updateWheels`
-0x140068730; 18 KB), TrackAudio (ctor 0x1401c24c0; 5 KB), PauseMenu
+TrackAudio (ctor 0x1401c24c0; 5 KB), PauseMenu
 (0x14011f870), ReplayManager, PitCrew, FormVolumes, the cameras'
 `setListener`, `Sim::loadTrack` (0x14019a4c0), `Sim::onReplayModeChanged`.
 

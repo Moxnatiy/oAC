@@ -73,8 +73,8 @@ OpenBattlefield2 names its modules after `BF2_r.exe`'s source tree.
 |---|---|---|
 | **ODE** (Open Dynamics Engine) | `ode_single.lib` (90 objects); `dGetConfiguration`'s string `ODE ODE_EXT_no_debug ODE_EXT_trimesh ODE_EXT_opcode ODE_OPC_16bit_indices ODE_OPC_new_collider ODE_EXT_mt_collisions ODE_EXT_threading ODE_single_precision` | rigid bodies and collision are ODE, single precision, OPCODE trimeshes, threading (0.13 or later). Pin the exact version and build it the same way — rule 15 |
 | YEBIS 2 (Silicon Studio) | `ext/yebis2/lib/2013/ppfx_dx11_x64.lib` (2173 functions, 643 KB) | the post-processing. **Its CPU side is ported** (the maintainer, 2026-11-21): resources, passes, constants; its shaders are not rewritten — all it creates are DXBC embedded in acs.exe, run through our translator. Measured by `tools/yebis_oracle` (docs/functions/yebis.md) |
-| FMOD Studio + low level | `fmodstudio64_vc.lib`, `fmod64_vc.lib`, `fmod*.dll`; `sdk/audio/ac_fmod_sdk_1_9` | the sound is FMOD banks; whether we use the FMOD runtime (its licence) or read the banks ourselves is a decision |
-| Python 3.3 | `python33.dll` | the in-game apps' API is ours to reproduce; the interpreter is a decision |
+| FMOD Studio + low level | `fmodstudio64_vc.lib`, `fmod64_vc.lib`, `fmod*.dll`; `sdk/audio/ac_fmod_sdk_1_9` | the sound is FMOD banks: **FMOD's own runtime** (1.08.12), a user-supplied dependency (rule 15a, `--fmod <dir>`); Kunos's layer is `src/audio` (docs/functions/ksAudioFMOD.md) |
+| Python 3.3 | `python33.dll` | the in-game apps' API is ours to reproduce; the interpreter is CPython (open source, rule 15a), the version to settle when the apps start |
 | Steamworks, LibOVR, OpenVR, Fanatec SDK, `acSDK` (Evotek), FW1FontWrapper, DirectX SDK (d3dx11, d3dcompiler, dinput8, XInput, DirectWrite) | the PDB's module list | identified, not reversed |
 
 ## Not established yet
@@ -331,6 +331,31 @@ collider and 16-bit indices, threading), and verify the match against acs.pdb's
 ODE types and functions. Reversing ODE's code out of `acs.exe` would be wasted
 work. The same goes for the CRT and the STL (Ghidra's Function ID), FMOD, YEBIS,
 Python: find where Kunos's code calls them, reverse *that*.
+
+### 15a. An available SDK is a dependency, not a rewrite
+
+When the library acs.exe uses (or its SDK) can be obtained openly — open
+source, or a vendor SDK anyone can download — we **take it as a dependency and
+call it**, the same version as the original's (or the nearest that is
+available, the difference written down), instead of rewriting it from scratch
+(the maintainer, 2026-12-05). Our work is Kunos's code on top of it.
+
+* **Where it lives** by its licence: an MIT-compatible one is vendored or
+  fetched by the build (`third_party/`, pinned like ODE); one that may not be
+  redistributed (FMOD's EULA) is a **user-supplied** dependency — not in git,
+  opened at run time from a path the user gives (`--fmod <dir>`), with the
+  engine working (silently, with a log line) without it. Never copy its code
+  or headers into `src/`.
+* **Write it down**: `docs/research/00-prior-art.md` gets the library, the
+  version, where it comes from and its licence; the module's notes say which
+  of its functions we call and where the version differs from the
+  original's.
+* **It is still measured**: a library computing what the original computes
+  (the physics' ODE, the CRT) must give the same bits (rules 14, 15); a
+  library whose output is not a number we compare (the sound card's output,
+  the font rasteriser) is checked by its calls and their arguments.
+* A downloadable SDK needing an account or a licence click is fetched by the
+  maintainer, not by an agent: say which version and where to put it.
 
 ### 16. The PDB is the dictionary
 

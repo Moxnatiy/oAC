@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <map>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <set>
 #include <string>
@@ -37,6 +38,12 @@ struct CarAvatarFrame {
     bool dash = false;                         // eDrivable's eDash on the focused car (this)
     core::mat44f worldMatrix;                  // physicsState.worldMatrix
     core::mat44f sceneCamera;                  // Sim::getSceneCamera()->matrix (DriverModel's cull)
+};
+
+// acs.pdb OnValueChanged: an EventTriggerOnChange's handler argument.
+struct OnValueChanged {
+    float currentValue = 0.0f;
+    float oldValue = 0.0f;
 };
 
 // acs.pdb CarPhysicsInfo (0x140): what CarAvatar::initPhysics (0x1400d7660)
@@ -286,6 +293,15 @@ public:
     // caller drains the queues), the event triggers, getAIState, ERS, skid
     // marks, the filtered speed.
     void update(const CarAvatarFrame& f);
+    // The event triggers' walk in update (0x1400db830, after makeBodyMatrix):
+    // each trigger's update. The only trigger the ctor puts in eventTriggers
+    // is evOnGearChanged, an EventTriggerOnChange<int> attached to
+    // physicsState.gear with old 0; its update (0x1400daef0): when the
+    // attached value differs from old, the handlers get {(float)current,
+    // (float)old}; then old = current.
+    void updateEventTriggers();
+    std::vector<std::function<void(const OnValueChanged&)>> evOnGearChanged; // the trigger's handlers
+    int evOnGearChangedOld = 0;                                              // the trigger's old value
 
     // acs.pdb fields (the ones these methods use).
     // physics (the Car): set in initPhysics; after the physics thread

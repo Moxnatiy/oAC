@@ -21,6 +21,7 @@
 #include "camera_mouse_control.h"
 #include "camera_on_board.h"
 #include "car_animations.h"
+#include "car_audio_fmod.h"
 #include "car_avatar.h"
 #include "car_brake_lights.h"
 #include "car_fake_shadow.h"
@@ -143,7 +144,13 @@ public:
     // ksGame.md, "What the tree holds"): each a GameObjectProxy whose update
     // is one of the update* below. Game::update walks them once per frame
     // with deltaT > 0, `frame` pointing at the frame's inputs.
-    void addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std::string& trackName);
+    // `carName`: car 0's folder; `documents`: Documents/Assetto Corsa
+    // (CarAudioFMOD's audio.ini).
+    void addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std::string& trackName,
+                        const std::string& carName, const std::filesystem::path& documents);
+    // CarAvatar::initCommonPostPhysics' CarAudioFMOD (the CAR_AVATAR node's
+    // child "CARAUDIO"); null without an audio engine or the car's bank.
+    CarAudioFMOD* carAudio = nullptr;
     // Sim::onKeyDown (0x14019a940), a KeyboardManager listener (Sim::Sim's
     // addGodListener, 0x1401944df): each WM_KEYDOWN before Game::onIdle,
     // auto-repeats included. Ported: F6 and F1. Sim::onKeyChar is

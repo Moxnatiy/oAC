@@ -32,7 +32,7 @@ struct CameraCarDefinition {
     core::mat44f matrix;        // 0x0: in the car's body frame
     float fov = 0.0f;           // 0x40
     float exposure = 0.0f;      // 0x44
-    bool externalSound = false; // 0x48: not used yet (the audio is not ported)
+    bool externalSound = false; // 0x48: CarAudioFMOD::shouldUseInternalSounds
 };
 
 // CarAvatar::initCameraCar (0x1400d47c0) on CarAvatar::openINI("content/

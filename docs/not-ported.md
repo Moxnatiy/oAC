@@ -39,7 +39,7 @@ ported") and are added here when a port meets them again.
 | `CarAvatar::getEdlOutLevel`, `isEdlEnabled` | 0x1400d3470, 0x1400d8ba0 | apps | EDL | not provided | — |
 | `CarAvatar::updateSkidMarks` | 0x1400dd780 | CarAvatar's update | SkidMarkBuffer (phase 2) | none drawn | — |
 | `BackfireParams::BackfireParams`, `checkBackfire`; `CarAvatar::resetFlames` | 0x1400cccb0, 0x1400d26b0, 0x1400d9a30 | CarAvatar | Flames (phase 2) | none | — |
-| `CarAvatar::setMultVolume`, `resetMultVolume` | 0x1400da3d0, 0x1400d9ab0 | the replay, the menu | CarAudioFMOD (phase 6) | none | read: tyres/engine mult 1.5 or 1.0 |
+| `CarAvatar::setMultVolume`, `resetMultVolume` | 0x1400da3d0, 0x1400d9ab0 | the replay, the menu | their callers (ReplayManager, the menu); CarAudioFMOD is ported | none: CarAudioFMOD keeps audio.ini's mults | read: tyres/engine mult 1.5 or 1.0 |
 | `CarAvatar::initGhostCar`, `onStartReplay`, `onStopReplay`, `onPostLoad` | 0x1400d7510, 0x1400d9400, 0x1400d9520, 0x1400d92b0 | the Sim | ReplayManager, GhostCar (phase 5) | none | — |
 | `CarAvatar::getColliderManager`, `getSuspensionDebugLines`; `assignColliderMaterials`, `makeTyresDoubleFacedShadows` | 0x1400d3140, 0x1400d37d0, 0x1400d2350, 0x1400d9020 | debug views | CarColliderManager as a class, the debug lines | none | — |
 
@@ -180,7 +180,7 @@ renderHUD theirs.
 |---|---|---|---|---|
 | the objects themselves as `GameObject` subclasses | — | — | each ported class deriving from `ksgame::GameObject` and reaching the Sim through `game` / `getGameObject<T>` | a proxy per object; the object stays a member of `Sim` |
 | the other nodes' `render` / `renderHUD`: `Sim::render` (lastDT; the test mode's blur nodes and Sleep(60)), `Sim::renderHUD` (the leaderboard hidden when Tab is up) | 0x14019e4b0, 0x14019e4f0 | the walks (the Sim's node) | `lastDT`'s readers, PhysicsEngine::isTestMode, SessionLeaderboard | the Sim's node has no render / renderHUD; every node but SIM_SCREEN, the splash and STARTING_LIGHTS draws nothing |
-| `renderAudio` of any node | 0x140242dc0 walks | `Game::onIdle` | CarAudioFMOD, TrackAudio, the GUI's and PitCrew's sounds (phase 6) | the walk runs over nodes with none; `AudioEngine::update` follows it (ported) |
+| `renderAudio` of any node | 0x140242dc0 walks | `Game::onIdle` | TrackAudio, the GUI's and PitCrew's sounds (phase 6) | the walk reaches CarAudioFMOD's (ported) and nodes with none; `AudioEngine::update` follows it (ported) |
 | `Game::isRenderingGui`'s writers | Game +0x8 | Game::Game sets true; others not searched | — | always true |
 | `kglSetFontLocale` | (kgl) | `acLocaleSetLocale` for `chs` / `cht` (0x140240980) | kgl's font locale (kglCreateFont's `with locale %S`) | not called: the fonts keep the empty locale |
 | `acLocaleSetLocale`'s relative paths | 0x140240980 | `initLocalization` | — (the original reads from its working directory, the install) | ours prefixes `--root`: its error line names the file with that folder in front |
@@ -215,7 +215,24 @@ libraries; without them every call does nothing.
 | `AudioEvent::set3DAttributes`' `%S` arguments (the matrix and velocity printed by ksToString) | 0x1401fb370 | — | — | `(non-finite)` |
 | `ksgui::GUI::setAudioEngine` and the GUI's sounds | — | `Game::Game` | ksGUI's audio | not called |
 | the other listeners: `CameraOnBoard::update`, `CameraCarManager::update`, `CameraTrack`, `CameraHelicopter`, `CameraOnBoardFree`, the start camera, `Sim::update`'s | 0x1401fbb30's callers | the cameras | each camera's velocity source (not read) | only the free camera (`CameraMouseControl`) moves the listener |
-| CarAudioFMOD, TrackAudio, PitCrew's, ReplayManager's, PauseMenu's, FormVolumes' audio; `Sim::loadTrack`'s and `onReplayModeChanged`'s | 0x140062830, 0x1401c24c0 … | the Sim | their ports (phase 6) | no event is made: the engine runs with no sound |
+| TrackAudio, PitCrew's, ReplayManager's, PauseMenu's, FormVolumes' audio; `Sim::loadTrack`'s and `onReplayModeChanged`'s | 0x1401c24c0 … | the Sim | their ports (phase 6) | no event is made by them; only car 0's CarAudioFMOD sounds |
+
+### CarAudioFMOD (src/app/car_audio_fmod) — ported; what it waits on
+
+The object is ported whole (docs/functions/ksAudioFMOD.md, "CarAudioFMOD").
+What feeds it is not, yet:
+
+| function / part | address | called by | waits on | stand-in now |
+|---|---|---|---|---|
+| `AudioEngine::addCache` for the surfaces' events | 0x14019a663 in `Sim::loadTrack` (0x14019a4c0) | the Sim | Sim::loadTrack's audio part | `getCachedEvent` finds no free event: `playSurface` makes none, the surface sounds are silent |
+| `CarAudioFMOD::onCarHit` | 0x14019ed57 in `Sim::stepPhysicsEvent` (0x14019ebd0) | the physics' collision events | Sim::stepPhysicsEvent | never called: no hit or scrape sound |
+| who writes `CarAudioFMOD::listenerPriority` / `listenerDistance` (+0x4a8 / +0x4ac) | not read | — | the reader of the sound priorities (opponents' cars) | the ctor's 0: car 0 at top priority, distance 0 |
+| who writes `AudioEngine::reverbValue` (+0x70) | not read | — | TrackAudio (likely; not read) | 0: engine_ext at its plain volume and played only on external sounds |
+| `evOnDownshiftProtection`'s trigger | not read | Car (the drivetrain's protection) | that event's port | `onDownshiftProtection` is never called |
+| `evOnBackfireTriggered`'s trigger: `BackfireParams::checkBackfire` | 0x1400d26b0 | CarAvatar's update | Flames, BackfireParams (phase 2) | `onBackfireTriggered` is never called |
+| `DebugTimer` "AUDIO LOAD" around the creation | in `CarAvatar::initCommonPostPhysics` (0x1400d6190) | — | DebugTimer (its line `DEBUG TIMER: AUDIO LOAD:%f` is in the original's log.txt) | not printed |
+| `Sim::getFocusedCarIndex`, `carNode->isActive` (CarAvatar::isConnected), `getGameObject<ACCameraManager>` | 0x140199330, Node +0xd8, 0x140062740 | every CarAudioFMOD method | the focus change, network cars, ACCameraManager as one object | car 0 focused, always connected, the Sim's camera fields through `CarAudioHost` |
+| the creation's place: inside CarAvatar's initCommonPostPhysics, before CarAnimations | 0x1400d6190 | CarAvatar | CarAvatar as one game object | made in `Sim::addGameObjects` after MIRROR_MANAGER, after the session has loaded |
 
 ## ksCommon (src/kscommon) — where the platform stands in, and callers not ported
 

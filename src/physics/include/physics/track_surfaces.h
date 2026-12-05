@@ -21,9 +21,14 @@
 
 namespace oac::physics {
 
-// SurfaceDef (acs.pdb, 0xc8): the fields the physics reads.
+// SurfaceDef (acs.pdb, 0xc8). `key` is ours (the map's key); `userPointer`
+// (0x88) is not used yet.
 struct SurfaceDef {
     std::string key;
+    // 0x0 wchar_t[64]: WAV, copied with an unbounded wcscpy (a name of 64
+    // characters or more overruns the field in the original; ours keeps it).
+    ks::wstring wavString;
+    float wavPitchSpeed = 0.0f;    // 0x80: WAV_PITCH (not used by the physics)
     float gripMod = 1.0f;          // FRICTION
     int sectorID = 0;
     float dirtAdditiveK = 0.0f;    // DIRT_ADDITIVE

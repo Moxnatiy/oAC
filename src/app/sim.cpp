@@ -486,7 +486,8 @@ bool Sim::load(SimContext& c) {
     return true;
 }
 
-void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std::string& trackName) {
+void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std::string& trackName,
+                         const std::string& carName, const std::filesystem::path& documents) {
     // ksGame.md, "What the tree holds": the Sim's children in the order
     // Sim::Sim and RaceManager::initOffline add them, those ported, each as
     // a proxy (game_object_proxy.h) with the original's name. Each body
@@ -507,6 +508,35 @@ void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std:
     // of CarAvatar::update, which is the same place (car_avatar.cpp).
     add(car, u"SUSPENSION_AVATAR", [this](float) { updateSuspensionAvatar(); });
     add(car, u"MIRROR_MANAGER", [this](float) { updateCarMirrorManager(); });
+    // CarAvatar::initCommonPostPhysics (0x1400d6190), after TyreSmoke and
+    // EngineSmoke (not ported), inside a DebugTimer "AUDIO LOAD" (not
+    // ported): with the game's AudioEngine and content/cars/<car>/sfx/
+    // <car>.bank present (Path::fileExists), sfx/GUIDs.txt through
+    // parseGUIDs when it exists, then CarAudioFMOD as the CarAvatar's child.
+    if (game.audioEngine && physicsSession) {
+        const ks::wstring u = ks::widen(carName);
+        const std::string sfx = "content/cars/" + carName + "/sfx/";
+        if (std::filesystem::exists(installRoot / (sfx + carName + ".bank"))) {
+            if (std::filesystem::exists(installRoot / (sfx + "GUIDs.txt")))
+                game.audioEngine->parseGUIDs(u"content/cars/" + u + u"/sfx/GUIDs.txt");
+            const auto audioIni = ks::INIReader::open((documents / "cfg" / "audio.ini").string());
+            CarAudioHost host;
+            host.focusedCarIndex = [] { return 0; }; // Sim::getFocusedCarIndex: car 0 (the only car)
+            host.cameraMode = &cameraMode;
+            host.cameraCar = &cameraCar;
+            host.carCameras = &carCameras;
+            host.drivable = &drivableCamera;
+            host.isInPit = [this] {
+                return app::isInPit(carAvatar.physicsState.worldMatrix, physicsSession->pitPosition());
+            };
+            host.isConnected = [] { return true; }; // carNode->isActive: car 0 is never disconnected
+            host.openCarIni = [this](const std::string& name) { return physicsSession->carDataIni(name); };
+            carAudio = car.addGameObject(new CarAudioFMOD(&carAvatar, &game, game.audioEngine, u,
+                                                          audioIni ? &*audioIni : nullptr, std::move(host)));
+            // The ctor's handler on CarAvatar::evOnGearChanged.
+            carAvatar.evOnGearChanged.push_back([a = carAudio](const OnValueChanged& v) { a->onGearChangedEvent(v); });
+        }
+    }
     add(car, u"CAR_ANIMATIONS", [this](float dt) { updateCarAnimations(dt); });
     add(car, u"CAR_BRAKE_LIGHTS", [this](float dt) { updateCarBrakeLights(dt); });
     // 23: SimScreen (its ctor's name, 0x140188540): no update; its render

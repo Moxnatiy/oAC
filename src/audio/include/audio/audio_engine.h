@@ -34,8 +34,9 @@ inline bool logged = false;
 class AudioEvent;
 
 // acs.pdb EventReverbResponse: AudioEvent +0x40 (0 Off — updateProperties
-// sends reverb only to events with 0).
-enum class EventReverbResponse : int { Off = 0 };
+// sends reverb only to events with 0; 1 On — CarAudioFMOD's external
+// events).
+enum class EventReverbResponse : int { Off = 0, On = 1 };
 
 // acs.pdb AudioStats (0x1c).
 struct AudioStats {

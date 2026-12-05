@@ -30,8 +30,8 @@ struct DrivableCameraDef {
     float chaseCameraPitch = 0.0f;    // 0x20: 0 (nothing in the ctor writes it)
     core::vec3f dashCameraPos;        // 0x24: data/dash_cam.ini [DASH_CAM] POS
     float rotationOffset = 0.0f;      // 0x30: 0 (likewise)
-    bool bumperExternalSound = false; // 0x34: camera_manager.ini [AUDIO] BUMPER_EXTERNAL (not used yet)
-    bool bonnetExternalSound = false; // 0x35: [AUDIO] BONNET_EXTERNAL (not used yet)
+    bool bumperExternalSound = false; // 0x34: camera_manager.ini [AUDIO] BUMPER_EXTERNAL (CarAudioFMOD)
+    bool bonnetExternalSound = false; // 0x35: [AUDIO] BONNET_EXTERNAL (CarAudioFMOD)
 };
 
 // What update reads of the focused car.

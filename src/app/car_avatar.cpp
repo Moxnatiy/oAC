@@ -468,7 +468,20 @@ float CarAvatar::getGraphicSteerDeg() const {
     return (physicsState.steer / physicsInfo.steerLock) * graphicSteerLockDegrees;
 }
 
+void CarAvatar::updateEventTriggers() {
+    // EventTriggerOnChange<int>::update (0x1400daef0) for evOnGearChanged.
+    const int cur = physicsState.gear;
+    if (cur != evOnGearChangedOld) {
+        const OnValueChanged v{static_cast<float>(cur), static_cast<float>(evOnGearChangedOld)};
+        for (auto& h : evOnGearChanged) h(v);
+    }
+    evOnGearChangedOld = cur;
+}
+
 void CarAvatar::update(const CarAvatarFrame& f) {
+    // update (0x1400db830): after makeBodyMatrix (ours: bodyMatrix(), on
+    // demand), the event triggers.
+    updateEventTriggers();
     // The steering wheel: unless lockVirtualSteer on board,
     // steerTransformHR = XMMatrixMultiply(createFromAxisAngle((0,0,1),
     // getGraphicSteerDeg() · 0.017453f (0x3c8ef998)), orgSteerMatrix); else

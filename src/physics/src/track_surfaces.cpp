@@ -80,6 +80,10 @@ void TrackSurfaces::loadSurfaceDefinitions(const ks::INIReader& ini) {
         SurfaceDef d;
         d.key = ini.getString(s, "KEY");
         d.dirtAdditiveK = ini.getFloat(s, "DIRT_ADDITIVE");
+        // WAV (getString, copied into wavString) and WAV_PITCH (getFloat)
+        // (0x1401afad0).
+        d.wavString = ini.getString(ks::widen(s), u"WAV");
+        d.wavPitchSpeed = ini.getFloat(s, "WAV_PITCH");
         d.gripMod = ini.getFloat(s, "FRICTION");
         d.blackFlagTime = ini.getFloat(s, "BLACK_FLAG_TIME");
         d.isValidTrack = ini.getInt(s, "IS_VALID_TRACK") != 0;

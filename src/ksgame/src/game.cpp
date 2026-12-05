@@ -7,8 +7,13 @@ namespace oac::ksgame {
 Game::Game() : root(new GameObject(u"ROOT", this)) {}
 
 Game::~Game() {
-    deleteGameObjectRec(root);
+    deleteTree();
     ks::ksShutdownTimer();
+}
+
+void Game::deleteTree() {
+    if (root) deleteGameObjectRec(root);
+    root = nullptr;
 }
 
 // The four walks read the child vector's end anew on every pass (the

@@ -50,6 +50,11 @@ public:
     // the last first, recursively; the object's child list then emptied
     // (so its own destructor deletes nothing more) and the object deleted.
     void deleteGameObjectRec(GameObject* o);
+    // ~Game's first step, deleteGameObjectRec(root), as a call of its own
+    // (ours): main runs it before destroying the AudioEngine, the order
+    // ~Game keeps (the tree's objects release their events into a living
+    // engine). Root null afterwards; ~Game then deletes nothing.
+    void deleteTree();
 
     // Game::renderHUDOnDemand (0x140242ea0): renderHUD(root, dt).
     void renderHUDOnDemand(float dt) { renderHUD(root, dt); }
