@@ -79,12 +79,25 @@ public:
     void addMeshCollider(const std::vector<float>& vertices, const std::vector<std::uint16_t>& indices,
                          const core::mat44f& offset, unsigned category, unsigned collide, unsigned subspace);
 
+    // acs.pdb RBCollisionMesh (0x20): a body mesh collider's geom data.
+    // getGroup (0x1402ce420) is `group`.
+    class RBCollisionMesh : public ICollisionObject {
+    public:
+        RBCollisionMesh(RigidBody* b, std::uint32_t g, std::uint32_t m) : group(g), mask(m), body(b) {}
+        std::uint32_t getGroup() const override { return group; }
+        std::uint32_t group = 0;     // 0x8: the category
+        std::uint32_t mask = 0;      // 0xc: the collide bits
+        RigidBody* body = nullptr;   // 0x10
+        void* userPointer = nullptr; // 0x18: not used yet
+    };
+
 private:
     struct CollisionMesh {
         std::vector<float> vertices;
         std::vector<std::uint16_t> indices;
         dTriMeshDataID data = nullptr;
         dGeomID geom = nullptr;
+        std::unique_ptr<RBCollisionMesh> userData; // dGeomSetData's
     };
     PhysicsCore& core_;
     dBodyID id_ = nullptr;

@@ -114,7 +114,7 @@ struct CarPhysicsState {
     float kersCharge = 0.0f;                // 0x7ec: not ported (KERS/ERS): 0
     float kersInput = 0.0f;                 // 0x7f0: not ported: 0
     float gearRpmWindow = 1.0f;             // 0x7f4: not ported (Drivetrain::getRpmWindowStatus): the ctor's 1
-    float susDamage[4] = {};                // 0x7f8: not ported (suspension damage): 0
+    float susDamage[4] = {};                // 0x7f8: each suspension's getDamage (ISuspension +0x88)
     float tyreFlatSpot[4] = {};             // 0x808
     float water = 0.0f;                     // 0x818: not ported (the water temperature): 0
     TyreThermalState tyreThermalStates[4];  // 0x81c

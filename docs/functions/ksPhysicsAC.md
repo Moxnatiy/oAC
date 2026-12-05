@@ -250,6 +250,124 @@ the `(cat1 & col2) && (cat2 & col1)` test against road and wall; the box's
 collide 1 takes the road only. At rest neither touches: the respawn diff is
 unchanged with them.
 
+## Collisions: the callback, the damage, the event queue — ported 2026-12-05
+
+The chain: `PhysicsCore::onCollision` calls its `collisionCallback` per
+contact joint (ksPhysicsCoreODE.md) → `PhysicsEngine::onCollisionCallBack`
+→ every car's `Car::onCollisionCallBack` → an `ACPhysicsEvent` on
+`PhysicsEngine::eventQueue`, drained on the main thread by
+`Sim::stepPhysicsEvent` (acs.md). It runs inside `PhysicsCore::step`'s
+collision half, i.e. before `dWorldStep`, on the physics thread.
+
+### `PhysicsEngine::onCollisionCallBack(b1, gd1, b2, gd2, normal, pos, depth)` (0x140264020)
+
+The ICollisionCallback (+8) the core calls. Over `cars` (std::vector<Car*>):
+`found1` = some car's `body` (+0x118) is `b1`, `found2` = some car's body
+is `b2`. **`!found1 && found2` → the pairs are swapped** (b1 ↔ b2, gd1 ↔
+gd2), so the car's side comes first when only one side is a car. Then
+**every** car's `Car::onCollisionCallBack(b1, gd1, b2, gd2, normal, pos,
+depth)` (the call at 0x14026416f; normal and pos copied each time).
+
+### `Car::onCollisionCallBack(b1, gd1, b2, gd2, normal, pos, depth)` (0x140274650)
+
+From the disassembly (registers: R14 = b1, RBX = gd1, R15 = b2, RSI = gd2
+(stack +0x60), normal at RBP+0x68, pos at RBP+0x70, depth at RBP+0x78):
+
+1. **Nothing unless `b1` or `b2` is this car's `body`** (+0x118).
+   `other = b1 == body ? b2 : b1` (CMOVZ).
+2. `otherStatic` (R13B) = `gd2 != null && gd2->getGroup()` (ICollisionObject
+   +0x18) **∈ {1, 0x10}**; `ownStatic` (R12B) the same for `gd1`.
+   getGroup is called twice when the first test fails.
+3. `lastCollisionTime` (+0x3508, double) = `ksPhysics->physicsTime` (+0x20).
+4. `local = body->worldToLocal(pos)` (IRigidBody +0x58).
+5. `o = other ? other->getPointVelocity(pos)` (IRigidBody +0x108) `: (0, 0,
+   0)`; `v = body->getPointVelocity(pos)`.
+6. **`relativeSpeed = −((((v.y − o.y) · n.y) + (v.x − o.x) · n.x) + (v.z −
+   o.z) · n.z) · 3.5999999f)`** — 3.6 at 0x1404acd78 (0x40666666), the
+   sign by XORPS (0x1414197a0); the order of the sum from the
+   instructions: y first, then x, then z.
+7. `b1 && b2 && !otherStatic && !ownStatic` → `lastCollisionWithCarTime`
+   (+0x3c30) = physicsTime (the write at 0x140274823).
+8. **`relativeSpeed > 0 && !ownStatic && !otherStatic`** (0x14027482d):
+   * `relativeSpeed · ksPhysics->mechanicalDamageRate` (+0x108) **> 150.0f**
+     (0x1404abb80) → `Engine::blowUp(&drivetrain.acEngine)` (Car +0x3f0;
+     0x140285a30: `lifeLeft` (+0x320, double) = **−100.0**
+     (0xc059000000000000)).
+   * The zone: `h = (local.x, 0, local.z)`; `len = sqrt(z·z + x·x)` (XMM1 =
+     z², += x²); `len ≠ 0` (UCOMISS, JZ — NaN takes the jump too) → `inv =
+     1.0f / len`, `h = (inv · x, 0 · inv, z · inv)`; `d = (h.x · 0 + h.y · 0) +
+     h.z`; **`|d| > 0.707f`** (0x1404f7874, 0x3f34fdf4):
+     `local.z > 0` → zone 0 (front), else zone 1 (rear); otherwise
+     `local.x ≥ 0` (JNC — NaN goes to 3) → zone 2, else zone 3.
+   * `damageZoneLevel[zone] = (v > level) ? v : level` with `v =
+     relativeSpeed · mechanicalDamageRate` (COMISS / JA); **zone 4 the
+     same, always**.
+9. **The suspensions' damage, on every call** (0x1402749dd; XMM8 = 0.5f
+   0x1414196ec), each through ISuspension +0x78 `setDamage(float)`:
+   * zone0 > 0 && zone2 > 0 → `suspensions[0]->setDamage((zone2 + zone0) ·
+     0.5f)`;
+   * zone0 > 0 && zone3 > 0 → `suspensions[1]`, `(zone3 + zone0) · 0.5f`;
+   * zone1 > 0 && zone2 > 0 → `suspensions[2]`, `(zone2 + zone1) · 0.5f`;
+   * zone1 > 0 && zone3 > 0 → `suspensions[3]`, `(zone3 + zone1) · 0.5f`
+   (the zones re-read after each call).
+10. **The event, on every call**: `ACPhysicsEvent` {type 0, `param1 =
+    (float)physicsGUID` (+0x3238, CVTSI2SS of the zero-extended 64-bit
+    value), `param2 = depth`, `param3 = −1.0f` (0x1404abb9c), `param4 =
+    relativeSpeed`, `vParam1 = pos`, `vParam2 = normal`, `voidParam0/1 =
+    null`, `ulParam0 = gd2->getGroup()`} — getGroup called **without a null
+    test** — `_Internal_push`ed onto `ksPhysics->eventQueue` (+0x30).
+11. `relativeSpeed > 0 && !ownStatic && !otherStatic` → `evOnCollisionEvent`
+    (Car +0xa0, `Event<OnCollisionEvent>`, a vector of 0x28-byte handlers,
+    the std::function's impl at +0x20, null → `_Xbad_function_call`) with
+    `OnCollisionEvent` {`body` 0x0 = other, `relativeSpeed` 0x8, `worldPos`
+    0xc = pos, `relPos` 0x18 = local, `colliderGroup` 0x24 =
+    `gd2->getGroup()` (a third call)}.
+
+So the curbs and the road (category 1) neither damage nor set the times
+but for `lastCollisionTime`, and still push an event per contact; a wall
+(2) or another car's mesh (4) damages. The box collider (collide 1) only
+meets the road; damage comes from the mesh collider (collide 0x1e).
+
+### `ACPhysicsEvent` (acs.pdb, 0x48)
+
+| offset | type | name |
+|---|---|---|
+| 0x0 | `eACEventType` (int; 0 = the collision — the only type pushed by the code read) | `type` |
+| 0x4 | float | `param1` |
+| 0x8 | float | `param2` |
+| 0xc | float | `param3` |
+| 0x10 | float | `param4` |
+| 0x14 | vec3f | `vParam1` |
+| 0x20 | vec3f | `vParam2` |
+| 0x30 | void* | `voidParam0` |
+| 0x38 | void* | `voidParam1` |
+| 0x40 | unsigned long | `ulParam0` |
+
+`PhysicsEngine::eventQueue` (+0x30) is a `Concurrency::concurrent_queue
+<ACPhysicsEvent>` (MSVCP120): pushed on the physics thread, popped on the
+main thread.
+
+### The damage's other functions
+
+| function | address | what |
+|---|---|---|
+| `Car::setDamageLevel(float)` | 0x140275b20 | all five `damageZoneLevel` = the value |
+| `Car::setDamageLevel(float, int zone)` | 0x140275b50 | `damageZoneLevel[zone]` = the value |
+| `Car::resetSuspensionDamageLevel` | 0x140275970 | every suspension's ISuspension +0x80 `resetDamage` |
+| `Suspension::setDamage(v)` | 0x1402c31e0 | `v > minVelocity` (COMISS, JBE) → `d = (v − minVelocity) · damageGain`, `damageAmount = (maxDamage < d) ? maxDamage : d` (an assignment: a smaller hit lowers it); then `isDebug && v != lastAmount` (UCOMISS) → `lastAmount = v` |
+| `Suspension::resetDamage` | 0x1402c31d0 | `damageAmount = 0` |
+| `Suspension::getDamage` | 0x1402c1500 | `maxDamage != 0 ? damageAmount / maxDamage : 0` (CarPhysicsState `susDamage`, ISuspension +0x88) |
+| `SuspensionStrut::setDamage` | 0x1402c6160 | the same on `SusStrutDamageDef` at +0x1c4 |
+| `SuspensionML::setDamage` | 0x1402ca980 | the same on `SusDamageDef` at +0x9c |
+| `SuspensionAxle::setDamage` | 0x140017870 | an empty function (shared with resetDamage) |
+
+`SusDamageDef` (0x1c): `damageAmount` 0x0, `damageDirection` 0x4,
+`minVelocity` 0x8 (the ctor: 15), `damageGain` 0xc, `maxDamage` 0x10,
+`isDebug` 0x14, `lastAmount` 0x18. `damageAmount` is read by
+`setSteerLengthOffset` (the toe link, below) and `getDamage`. The respawn
+(`CarAvatar::forcePosition`'s lambda, acs.md) calls `setDamageLevel(0)` and
+`resetSuspensionDamageLevel`.
+
 ## `Car::Car` (0x14026bf00) — construction order
 
 From the disassembly's call targets (`car_ctor.asm`): component constructors
@@ -1332,7 +1450,7 @@ From the disassembly:
 
 ```
 side = refPoint.x > 0 ? 1.0f : (refPoint.x < 0 ? -1.0f (0x1404abb9c) : 0)   (dataRelToWheel.refPoint, +0xf8)
-dataRelToBody.carSteer.x = ((damageAmount(+0x1f4) · damageDirection(+0x1f0) + offset)
+dataRelToBody.carSteer.x = ((damageDirection(+0x1f4) · damageAmount(+0x1f0) + offset)
                             + side · toeOUT_Linear(+0x28)) + baseCarSteerPosition.x
 dataRelToBody.carSteer.y, .z = baseCarSteerPosition.y, .z
 core->reseatDistanceJointLocal(joints[4], dataRelToBody.carSteer, dataRelToWheel.tyreSteer)   (IPhysicsCore +0x50)
@@ -1663,11 +1781,11 @@ Still open, in the order the comparison asks for them:
 * in `Car::forcePosition` (ported, "Placing the car" above): `Car::reset`'s
   water temperature, penalties, KERS/ERS and collisions,
   `TimeTransponder::invalidate`, `evOnForcedPositionCompleted`,
-  `SplineLocator::reset`, `setDamageLevel`, `resetSuspensionDamageLevel`;
-  what runs between the two `goToSpawnPosition PIT` calls and for how many
-  steps (docs/research/03-car-at-rest.md, sixth pass);
-* `DynamicWingController` (67 cars), `SlipStream`, `DRS`, the damage
-  zones' levels (`Car::damageZoneLevel`);
+  `SplineLocator::reset`; what runs between the two `goToSpawnPosition
+  PIT` calls and for how many steps (docs/research/03-car-at-rest.md,
+  sixth pass) — `setDamageLevel`, `resetSuspensionDamageLevel` are ported
+  since 2026-12-05 ("Collisions");
+* `DynamicWingController` (67 cars), `SlipStream`, `DRS`;
 * the anti-roll bars' `DynamicController` (`ctrl_arb_*.ini`) and setup
   items; heave springs; the wear curve. (The tyre's normal rotation when
   `cosA <= 0.96` and the surface's damping force on the body are ported

@@ -22,8 +22,7 @@ ported") and are added here when a port meets them again.
 | `CarAvatar::~CarAvatar` | 0x1400ceb10 | the Sim | — | members' destructors | — |
 | `AbsNotifier::update` / `action`, `TractionControlNotifier`, `EngineBrakeNotifier`, `BrakeBiasNotifier`, `MGUHModeNotifier`, `MGUKDeliveryNotifier`, `MGUKRecoveryNotifier`, `TurboBoostNotifier` (ctors, `update`, `action`) | 0x1400daf90, 0x1400dca70, 0x1400dbde0, 0x1400db510, 0x1400dc170, 0x1400dc480, 0x1400dc770, 0x1400dd070 … | CarAvatar's update | `SystemMessage` (phase 3) | none: no message is shown | not read |
 | `SystemMessage::addMessage` | 0x1401b61c0 | `cycleAbsMode`, `cycleTcMode`, `setTurboBoost`, PhysicsAvatar's DRS lambda | phase 3 | a `SYSTEM MESSAGE (not ported)` line on stdout | — |
-| `CarAvatar::setDamageLevel` → `Car::setDamageLevel` | 0x1400da020 → 0x140275b20 / 0x140275b50 | RaceManager, the forcePosition lambda | the damage model | nothing (damage stays 0) | acs.md "CarAvatar's queued calls" |
-| `Car::resetSuspensionDamageLevel` | 0x140275970 | the forcePosition lambda 08739c0c | the damage model | nothing | same |
+| `CarAvatar::setDamageLevel` (RaceManager's calls) | 0x1400da020 | RaceManager | RaceManager's callers of it | not called (`Car::setDamageLevel` itself is ported, and the forcePosition lambda's call) | acs.md "CarAvatar's queued calls" |
 | `CarAvatar::setBlackFlag` → `Car::setBlackFlag` | 0x1400d9e70 → 0x1402759f0 | the penalties | PenaltyManager | nothing (`blackFlagged` false) | same |
 | `CarAvatar::resetPenalty` | 0x1400d9ae0 | RaceManager (mandatory pit) | PenaltyManager (Car +0x3a38) | nothing | same |
 | `CarAvatar::getPitstopTime` → `Car::getPitstopTime` | 0x1400d3570 → 0x140271e60 | `lockControlsUntilTime(…, forceToPits)` | the pit stop | the lock lasts `time` only, with a WARNING | same |
@@ -41,6 +40,9 @@ ported") and are added here when a port meets them again.
 | `BackfireParams::BackfireParams`, `checkBackfire`; `CarAvatar::resetFlames` | 0x1400cccb0, 0x1400d26b0, 0x1400d9a30 | CarAvatar | Flames (phase 2) | none | — |
 | `CarAvatar::setMultVolume`, `resetMultVolume` | 0x1400da3d0, 0x1400d9ab0 | the replay, the menu | their callers (ReplayManager, the menu); CarAudioFMOD is ported | none: CarAudioFMOD keeps audio.ini's mults | read: tyres/engine mult 1.5 or 1.0 |
 | `CarAvatar::initGhostCar`, `onStartReplay`, `onStopReplay`, `onPostLoad` | 0x1400d7510, 0x1400d9400, 0x1400d9520, 0x1400d92b0 | the Sim | ReplayManager, GhostCar (phase 5) | none | — |
+| `SuspensionStrut::setDamage`, `SuspensionML::setDamage` (and their `resetDamage`, `getDamage`) | 0x1402c6160, 0x1402ca980, 0x1402c6150, 0x1402ca970 | `Car::onCollisionCallBack`, the respawn | SuspensionStrut, SuspensionML (only the DWB `Suspension` is ported) | — (no such car builds) | read: the same as Suspension's on their own SusDamageDef (ksPhysicsAC.md "The damage's other functions") |
+| `ICollisionObject::release`, `setUserPointer`, `getUserPointer`, `getMask` of `RBCollisionMesh` / `CollisionMeshODE` | ICollisionObject +0x0, +0x8, +0x10, +0x20 | not read | their callers | only `getGroup` is ported (`physics/collision.h`) | — |
+| `Car::onCollisionCallBack` on a null `gd2` | 0x140274b25 | — | — | the original calls `getGroup` through null; ours gives 0 (not reachable with the ported colliders) | ksPhysicsAC.md "Collisions" |
 | `CarAvatar::getColliderManager`, `getSuspensionDebugLines`; `assignColliderMaterials`, `makeTyresDoubleFacedShadows` | 0x1400d3140, 0x1400d37d0, 0x1400d2350, 0x1400d9020 | debug views | CarColliderManager as a class, the debug lines | none | — |
 
 ## The physics state (Car::getPhysicsState 0x140270d70) — fields left at a default
@@ -56,7 +58,6 @@ ported") and are added here when a port meets them again.
 | drift fields | DriftMode | phase 3 | 0 / false |
 | `performanceMeter*` | `PerformanceMeter::getCurrentSplit` | PerformanceMeter | 0 |
 | `isGearGrinding`, `gearRpmWindow` | Drivetrain, `getRpmWindowStatus` 0x140266d70 | gear grinding | false, 1 (the ctor's) |
-| `susDamage` | ISuspension +0x88 | the damage model | 0 |
 | `rideHeight` below 2 m/s with a MIN_HEIGHT | `RaceEngineer::evalFrontRideHeight` 0x14027a0f0, `evalRearRideHeight` 0x14027a850 | RaceEngineer's ride height | the previous values |
 | `antiSquat`, `caster` (car 0) | `RaceEngineer::getAntiSquat` 0x14027b710, `getCasterRAD` 0x14027bb20 | RaceEngineer | 0 |
 | `setupState` | SetupManager's rules check | the setup rules (`checkRules`) | Legal (the ctor's) |
@@ -94,7 +95,7 @@ ported") and are added here when a port meets them again.
 | `Sim::addNetCar` | 0x140197c30 | the network (phase 8) | — |
 | `Sim::~Sim`, `Sim::shutdown` | 0x1401956d0, 0x14019e9e0 | — | members' destructors; the physics joined |
 | `Sim::nextCar`, `previousCar`, `setFocusedCarIndex` | 0x14019a740, 0x14019e180, 0x14019e6b0 | more than one car | car 0 |
-| `Sim::stepPhysicsEvent` | 0x14019ebd0 | not read | — |
+| `Sim::evOnCollisionEvent`'s and `Car::evOnCollisionEvent`'s subscribers | Sim +0xa8, Car +0xa0 | who adds handlers is not read | — | no handler: the events are raised to empty lists |
 | `Sim::unloadMeshResources` | 0x14019edd0 | not read (frees the meshes' CPU copies) | kept |
 | `Sim::getTrackData`, `getNationFlag`, `setSplashLoadingCar`, `writeOutputJson`, `addForm`, `activatePauseMenu`, `render`, `renderHUD` | 0x140199640, 0x140199350, 0x14019e7e0, 0x14019f950, 0x140197ae0, 0x140197840, 0x14019e4b0, 0x14019e4f0 | the apps, the pause menu, the output json | `renderHUD`'s start lights are in main.cpp's drawSplash |
 
@@ -197,7 +198,7 @@ renderHUD theirs.
 | `Game::run`'s `evOnShutdownRequested`; Game::Game's resize lambda `c037992b` → `GraphicsManager::onResize` | 0x140242eb0; 0x1402420f0 | Game::run; RenderWindow's evOnResize | their handlers; GraphicsManager::onResize (row above) | not triggered; no resize handling. The close lambda `0af82e1d` (0x1402420e0: isClosing = true) is ported: SDL's quit sets `Game::isClosing` |
 | `GameObject::getGameObject<T>` lookups | e.g. 0x14006bfb0 | the objects that find the Sim, the CarAvatar, the PhysicsAvatar … by type (one instantiation per type; callers not counted) | the same | members of `Sim` reached directly |
 | the TrackObjects (ROOT's children before the Sim), the Sim's unported children, the cameras as ACCameraManager's children, the DriverModels as nodes | — | — | their ports | not in the tree; ACCameraManager's mode switch is one proxy (`CAMERA_MANAGER`); the DriverModels update at the end of CarAvatar::update (car_avatar.cpp), which is their place as its first children |
-| `Sim::update` beyond the drain of the main-thread functions | 0x14019ef90 | the walk (the Sim's node) | — (read in part: connected cars, CarNodeSorter::sort, the camera manager's active flag, stepPhysicsEvent, the audio listener) | only `runMainThreadFunctions` |
+| `Sim::update` beyond the drain of the main-thread functions and `stepPhysicsEvent` | 0x14019ef90 | the walk (the Sim's node) | — (read in part: connected cars, CarNodeSorter::sort, the camera manager's active flag, the audio listener) | only `runMainThreadFunctions`, then `stepPhysicsEvent` |
 
 ## ksAudioFMOD (src/audio) — Kunos's layer ported, FMOD the user's
 
@@ -215,7 +216,7 @@ libraries; without them every call does nothing.
 | `AudioEvent::set3DAttributes`' `%S` arguments (the matrix and velocity printed by ksToString) | 0x1401fb370 | — | — | `(non-finite)` |
 | `ksgui::GUI::setAudioEngine` and the GUI's sounds | — | `Game::Game` | ksGUI's audio | not called |
 | the other listeners: `CameraOnBoard::update`, `CameraCarManager::update`, `CameraTrack`, `CameraHelicopter`, `CameraOnBoardFree`, the start camera, `Sim::update`'s | 0x1401fbb30's callers | the cameras | each camera's velocity source (not read) | only the free camera (`CameraMouseControl`) moves the listener |
-| TrackAudio, PitCrew's, ReplayManager's, PauseMenu's, FormVolumes' audio; `Sim::loadTrack`'s and `onReplayModeChanged`'s | 0x1401c24c0 … | the Sim | their ports (phase 6) | no event is made by them; only car 0's CarAudioFMOD sounds |
+| TrackAudio, PitCrew's, ReplayManager's, PauseMenu's, FormVolumes' audio; `onReplayModeChanged`'s | 0x1401c24c0 … | the Sim | their ports (phase 6) | no event is made by them; only car 0's CarAudioFMOD sounds |
 
 ### CarAudioFMOD (src/app/car_audio_fmod) — ported; what it waits on
 
@@ -224,8 +225,6 @@ What feeds it is not, yet:
 
 | function / part | address | called by | waits on | stand-in now |
 |---|---|---|---|---|
-| `AudioEngine::addCache` for the surfaces' events | 0x14019a663 in `Sim::loadTrack` (0x14019a4c0) | the Sim | Sim::loadTrack's audio part | `getCachedEvent` finds no free event: `playSurface` makes none, the surface sounds are silent |
-| `CarAudioFMOD::onCarHit` | 0x14019ed57 in `Sim::stepPhysicsEvent` (0x14019ebd0) | the physics' collision events | Sim::stepPhysicsEvent | never called: no hit or scrape sound |
 | who writes `CarAudioFMOD::listenerPriority` / `listenerDistance` (+0x4a8 / +0x4ac) | not read | — | the reader of the sound priorities (opponents' cars) | the ctor's 0: car 0 at top priority, distance 0 |
 | who writes `AudioEngine::reverbValue` (+0x70) | not read | — | TrackAudio (likely; not read) | 0: engine_ext at its plain volume and played only on external sounds |
 | `evOnDownshiftProtection`'s trigger | not read | Car (the drivetrain's protection) | that event's port | `onDownshiftProtection` is never called |

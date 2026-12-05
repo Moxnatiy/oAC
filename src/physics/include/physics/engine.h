@@ -7,6 +7,7 @@
 #include "config/curve.h"
 #include "core/math.h"
 #include "physics/core.h"
+#include "physics/physics_event.h"
 #include "physics/time_line.h"
 #include "physics/track_ai.h"
 
@@ -31,6 +32,12 @@ public:
     virtual void getPhysicsState(CarPhysicsState&) {}
     virtual void getWingState(std::vector<WingState>&) {}
     virtual ICarControlsProvider* getControlsProvider() { return nullptr; } // Car::getControlsProvider
+    // Car::body (+0x118), which PhysicsEngine::onCollisionCallBack compares
+    // the contact's bodies with; null: none.
+    virtual const RigidBody* collisionBody() const { return nullptr; }
+    // Car::onCollisionCallBack (0x140274650).
+    virtual void onCollisionCallBack(RigidBody*, ICollisionObject*, RigidBody*, ICollisionObject*,
+                                     const core::vec3f& /*normal*/, const core::vec3f& /*pos*/, float /*depth*/) {}
 };
 
 // SessionInfo (acs.pdb): what PhysicsEngine knows of the session.
@@ -42,9 +49,23 @@ struct SessionInfo {
     int index = 0;
 };
 
-class PhysicsEngine {
+class PhysicsEngine : public ICollisionCallback {
 public:
-    explicit PhysicsEngine(PhysicsCore& core) : core_(core) {}
+    // The ctor's core->setCollisionCallback(this) (IPhysicsCore +0x48,
+    // 0x140262430; ksPhysicsAC.md "PhysicsEngine's constructor").
+    explicit PhysicsEngine(PhysicsCore& core) : core_(core) { core_.setCollisionCallback(this); }
+    ~PhysicsEngine() override = default;
+    PhysicsEngine(const PhysicsEngine&) = delete;
+    PhysicsEngine& operator=(const PhysicsEngine&) = delete;
+
+    // onCollisionCallBack (0x140264020): when only b2 is some car's body,
+    // the pairs are swapped (the car first); then every car's
+    // Car::onCollisionCallBack.
+    void onCollisionCallBack(RigidBody* b1, ICollisionObject* gd1, RigidBody* b2, ICollisionObject* gd2,
+                             core::vec3f normal, core::vec3f pos, float depth) override;
+    // eventQueue (+0x30): Car::onCollisionCallBack's events, popped by
+    // Sim::stepPhysicsEvent on the main thread.
+    PhysicsEventQueue eventQueue;
     PhysicsCore& getCore() { return core_; } // PhysicsEngine::getCore (0x140263a80)
 
     // In the original's order: times and counter, evOnPreStep, Track::step,

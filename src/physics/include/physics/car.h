@@ -93,7 +93,8 @@ public:
     // (0x14026fe10) with `pos` on the ground (lifted by getBaseCarHeight +
     // 0.01), both as CarAvatar::forcePosition's physics-thread lambda calls
     // them (forcePosition's TimeTransponder::invalidate included). The
-    // spline locator, the damage: not ported.
+    // spline locator: not ported. The lambda's setDamageLevel(0) and
+    // resetSuspensionDamageLevel are the caller's.
     void forceRotation(const core::vec3f& dir);
     void forcePosition(const core::vec3f& pos, bool invalidateLap);
     // Car::initColliderMesh (0x140273b20), called by CarAvatar::initPhysics
@@ -114,6 +115,39 @@ public:
 
     void stepPreCacheValues(float dt) override;
     void step(float dt) override;
+
+    // Collisions (docs/functions/ksPhysicsAC.md, "Collisions").
+    const RigidBody* collisionBody() const override { return body_.get(); }
+    // Car::onCollisionCallBack (0x140274650): the times, the engine's
+    // blow-up, the damage zones, the suspensions' damage, the event pushed
+    // onto PhysicsEngine::eventQueue, evOnCollisionEvent.
+    void onCollisionCallBack(RigidBody* b1, ICollisionObject* gd1, RigidBody* b2, ICollisionObject* gd2,
+                             const core::vec3f& normal, const core::vec3f& pos, float depth) override;
+    // setDamageLevel(v) (0x140275b20): all five zones; (v, zone)
+    // (0x140275b50): one.
+    void setDamageLevel(float v) {
+        for (float& z : damageZoneLevel_) z = v;
+    }
+    void setDamageLevel(float v, int zone) { damageZoneLevel_[zone] = v; }
+    // resetSuspensionDamageLevel (0x140275970): every suspension's
+    // resetDamage (ISuspension +0x80).
+    void resetSuspensionDamageLevel() {
+        for (auto& s : suspensions_) s->resetDamage();
+    }
+    const float* damageZoneLevel() const { return damageZoneLevel_; }
+    double lastCollisionTime() const { return lastCollisionTime_; }
+    double lastCollisionWithCarTime() const { return lastCollisionWithCarTime_; }
+    // acs.pdb OnCollisionEvent (0x28).
+    struct OnCollisionEvent {
+        const RigidBody* body = nullptr; // 0x0: the other body (null: static)
+        float relativeSpeed = 0.0f;      // 0x8: km/h
+        core::vec3f worldPos;            // 0xc
+        core::vec3f relPos;              // 0x18: body-local
+        std::uint32_t colliderGroup = 0; // 0x24
+    };
+    // Car::evOnCollisionEvent (+0xa0, Event<OnCollisionEvent>): who
+    // subscribes is not read (docs/not-ported.md); empty here.
+    std::vector<std::function<void(const OnCollisionEvent&)>> evOnCollisionEvent;
 
     // What the setup screen does to the player's car when the session loads
     // (physics/setup_screen.h): the default compound and every setup.ini item
@@ -303,8 +337,12 @@ private:
     std::unique_ptr<Drivetrain> drivetrain_;
     AntirollBar antirollBars_[2]; // Car::antirollBars: front (hubs 0, 1), rear (2, 3)
     SteeringSystem steering_;
-    // Car::damageZoneLevel (+0x3de0, float[5]): damage is not ported, so 0.
+    // Car::damageZoneLevel (+0x3de0, float[5]): front, rear, left, right,
+    // and the overall (4); onCollisionCallBack raises them, setDamageLevel
+    // sets them.
     float damageZoneLevel_[5] = {};
+    double lastCollisionTime_ = 0.0;        // Car::lastCollisionTime (+0x3508; 0 from the ctor)
+    double lastCollisionWithCarTime_ = 0.0; // Car::lastCollisionWithCarTime (+0x3c30; 0 from the ctor)
     AeroCar aeroCar_;
     AeroMap aero_; // Car::aeroMap
     ABS abs_;                         // Car::abs (+0x958)

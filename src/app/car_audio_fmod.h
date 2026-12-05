@@ -109,8 +109,11 @@ public:
     void onGearChangedEvent(const OnValueChanged& v);
     // onGearChanged(dir) (0x140066670).
     bool onGearChanged(GearChangeRequestDirection dir);
-    // onCarHit (0x140066480). `speed`: the Speed (m/s); `category`: the
-    // other body's collision category.
+    // onCarHit (0x140066480), from Sim::stepPhysicsEvent: `force` the
+    // event's param2 (Car::onCollisionCallBack's contact depth), `a` its
+    // param3 (−1), `speed` its relative speed along the normal (already
+    // · 3.5999999 in Car::onCollisionCallBack; onCarHit's Speed conversion
+    // multiplies again); `category`: the other geom's getGroup.
     void onCarHit(float force, const core::vec3f& pos, const core::vec3f& normal, float a, float speed, unsigned category);
     // The ctor's handlers on evOnDownshiftProtection (lambda 6ab0168b,
     // 0x1400658a0) and evOnBackfireTriggered (lambda 4e787c02,

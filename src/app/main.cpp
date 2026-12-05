@@ -568,10 +568,13 @@ int main(int argc, char** argv) {
         if (!sim.load(ctx)) return false;
         // SplashScreen::postRender: the Sim added to the root after Sim::Sim
         // returns (its own children were added inside it); its update is
-        // Sim::update's drain of the main-thread functions (the rest of
-        // Sim::update is not ported).
-        auto* simNode = gameTree.root->addGameObject(
-            new app::GameObjectProxy(u"ACS_SIM", &gameTree, [&sim](float) { sim.runMainThreadFunctions(); }));
+        // Sim::update's drain of the main-thread functions, then (after
+        // CarNodeSorter::sort and the controls providers, not ported)
+        // stepPhysicsEvent; the rest of Sim::update is not ported.
+        auto* simNode = gameTree.root->addGameObject(new app::GameObjectProxy(u"ACS_SIM", &gameTree, [&sim](float) {
+            sim.runMainThreadFunctions();
+            sim.stepPhysicsEvent();
+        }));
         sim.addGameObjects(gameTree, *simNode, track, car, documents);
         // Sim::Sim's game->keyboard->addGodListener(this) (0x1401944df).
         keyboard.addGodListener(&sim);

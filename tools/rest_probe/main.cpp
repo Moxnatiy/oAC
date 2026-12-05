@@ -449,6 +449,8 @@ int main(int argc, char** argv) {
         float y = pit.M42;
         for (int u = 0; u < std::abs(ulpY); ++u) y = std::nextafter(y, ulpY > 0 ? 1e9f : -1e9f);
         c.forcePosition({pit.M41 + shift, y, pit.M43 + shift}, true);
+        c.setDamageLevel(0.0f);
+        c.resetSuspensionDamageLevel();
     }
 
     // --lcp-case: the first LCP of the logged steps (step 0: after the respawn

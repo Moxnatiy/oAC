@@ -466,11 +466,15 @@ without its last four characters)`. **`playSurface`** (0x140066700): an
 event with another path → released, nulled; none → `getCachedEvent(path)`,
 the entry's path set, usingCache true; with an event: start if not playing,
 set3D(tyreMatrix[i], vel), "speed". The cached events come from
-`AudioEngine::addCache`, called by `Sim::loadTrack` (0x14019a663; not
-ported).
+`AudioEngine::addCache`, called by `Sim::loadTrack` (0x14019a663; ported
+2026-12-05, acs.md).
 
 **`onCarHit(f, pos, n, a, speed, category)`** (0x140066480), called by
-`Sim::stepPhysicsEvent` (0x14019ed57; not ported): km/h = Speed(speed) ·
+`Sim::stepPhysicsEvent` (0x14019ed57; ported 2026-12-05, acs.md) with the
+event's param2 (the contact depth), vParam1 (pos), vParam2 (normal),
+param3 (−1), param4 and ulParam0 (ksPhysicsAC.md, "Collisions"). param4 is
+already in km/h (Car::onCollisionCallBack's · 3.5999999); onCarHit's
+Speed conversion multiplies by 3.5999999 **again**: km/h = Speed(speed) ·
 3.5999999 < 2.0 → nothing. m = identity with row 4 = pos. Index: category 1
 → TRACK, 4 or 8 → CAR, 0x10 → OBJECT, else TRACK. pri = priority < 7.
 hit: present and not playing → set3D(m, 0), "impact_speed", start if not
@@ -488,7 +492,8 @@ What feeds it and is not ported: docs/not-ported.md, "CarAudioFMOD".
 
 TrackAudio (ctor 0x1401c24c0; 5 KB), PauseMenu
 (0x14011f870), ReplayManager, PitCrew, FormVolumes, the cameras'
-`setListener`, `Sim::loadTrack` (0x14019a4c0), `Sim::onReplayModeChanged`.
+`setListener`, `Sim::onReplayModeChanged`. (`Sim::loadTrack`'s cache and
+`Sim::stepPhysicsEvent` are ported.)
 
 ## Measured
 

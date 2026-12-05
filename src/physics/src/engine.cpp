@@ -56,6 +56,23 @@ void PhysicsEngine::getPhysicsStates(std::vector<CarPhysicsState>& states, std::
     }
 }
 
+void PhysicsEngine::onCollisionCallBack(RigidBody* b1, ICollisionObject* gd1, RigidBody* b2, ICollisionObject* gd2,
+                                        core::vec3f normal, core::vec3f pos, float depth) {
+    // PhysicsEngine::onCollisionCallBack (0x140264020): which side is a
+    // car's body (+0x118); only the second → swapped.
+    bool found1 = false, found2 = false;
+    for (ICarStep* c : cars_) {
+        if (c->collisionBody() == b1) found1 = true;
+        if (c->collisionBody() == b2) found2 = true;
+    }
+    if (!cars_.empty() && !found1 && found2) {
+        std::swap(b1, b2);
+        std::swap(gd1, gd2);
+    }
+    // Every car (the call at 0x14026416f); each returns unless it is one side.
+    for (ICarStep* c : cars_) c->onCollisionCallBack(b1, gd1, b2, gd2, normal, pos, depth);
+}
+
 void PhysicsEngine::stepPaused() {
     if (cars_.empty()) return;
     if (ICarControlsProvider* p = cars_[0]->getControlsProvider()) {

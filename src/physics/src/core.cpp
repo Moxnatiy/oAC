@@ -139,7 +139,20 @@ void PhysicsCore::onCollision(const dContactGeom* contacts, int n, dGeomID g1, d
         if (!make) continue;
         dJointID joint = dJointCreateContact(world_, currentContactGroup_, &c);
         dJointAttach(joint, dGeomGetBody(g1), dGeomGetBody(g2));
-        // The collision callback (ICollisionCallback +8) is not wired yet.
+        // The collision callback (ICollisionCallback +8, the call at
+        // 0x1402cd011): the bodies' data (null without a body), the geoms'
+        // data, the contact's normal, position and depth.
+        if (collisionCallback_ != nullptr) {
+            const dBodyID b1 = dGeomGetBody(g1);
+            const dBodyID b2 = dGeomGetBody(g2);
+            RigidBody* r1 = b1 != nullptr ? static_cast<RigidBody*>(dBodyGetData(b1)) : nullptr;
+            RigidBody* r2 = b2 != nullptr ? static_cast<RigidBody*>(dBodyGetData(b2)) : nullptr;
+            const dContactGeom& cg = contacts[i];
+            collisionCallback_->onCollisionCallBack(
+                r1, collisionObjectOf(dGeomGetData(g1)), r2, collisionObjectOf(dGeomGetData(g2)),
+                core::vec3f{cg.normal[0], cg.normal[1], cg.normal[2]}, core::vec3f{cg.pos[0], cg.pos[1], cg.pos[2]},
+                cg.depth);
+        }
     }
 }
 

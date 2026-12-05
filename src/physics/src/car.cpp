@@ -353,6 +353,93 @@ void Car::forcePosition(const core::vec3f& p, bool invalidateLap) {
     splineLocator_.reset(); // the call at 0x14027000c
 }
 
+void Car::onCollisionCallBack(RigidBody* b1, ICollisionObject* gd1, RigidBody* b2, ICollisionObject* gd2,
+                              const core::vec3f& normal, const core::vec3f& pos, float depth) {
+    // Car::onCollisionCallBack (0x140274650), from the disassembly
+    // (ksPhysicsAC.md, "Collisions").
+    RigidBody* body = body_.get();
+    if (b1 != body && b2 != body) return;
+    RigidBody* other = b1 == body ? b2 : b1; // CMOVZ
+    // A geom of group 1 or 0x10 (getGroup, ICollisionObject +0x18).
+    auto staticGroup = [](const ICollisionObject* g) {
+        if (g == nullptr) return false;
+        const std::uint32_t group = g->getGroup();
+        return group == 1u || group == 0x10u;
+    };
+    const bool otherStatic = staticGroup(gd2); // R13B
+    const bool ownStatic = staticGroup(gd1);   // R12B
+    lastCollisionTime_ = engine_.physicsTime(); // ksPhysics->physicsTime (+0x20)
+    const core::vec3f local = body->worldToLocal(pos); // IRigidBody +0x58
+    core::vec3f o{0.0f, 0.0f, 0.0f};
+    if (other != nullptr) o = other->getPointVelocity(pos); // IRigidBody +0x108
+    const core::vec3f v = body->getPointVelocity(pos);
+    // The relative speed along the normal in km/h: y, then x, then z; · 3.6f
+    // (0x1404acd78, 0x40666666); the sign by XORPS.
+    float s = (v.y - o.y) * normal.y;
+    s = s + (v.x - o.x) * normal.x;
+    s = s + (v.z - o.z) * normal.z;
+    const float relativeSpeed = -(s * 3.5999999f);
+    if (b1 != nullptr && b2 != nullptr && !otherStatic && !ownStatic) lastCollisionWithCarTime_ = engine_.physicsTime();
+
+    if (relativeSpeed > 0.0f && !ownStatic && !otherStatic) {
+        // > 150.0f (0x1404abb80) → Engine::blowUp (0x140285a30).
+        if (relativeSpeed * engine_.mechanicalDamageRate > 150.0f) drivetrain_->acEngine.blowUp();
+        // The zone from the hit's horizontal direction in the body frame.
+        float hx = local.x, hy = 0.0f, hz = local.z;
+        const float len = std::sqrt(local.z * local.z + local.x * local.x);
+        if (!(len == 0.0f || std::isnan(len))) { // UCOMISS / JZ: a NaN skips too
+            const float inv = 1.0f / len;
+            hx = inv * hx;
+            hy = 0.0f * inv;
+            hz = hz * inv;
+        }
+        const float d = (hx * 0.0f + hy * 0.0f) + hz;
+        int zone = 0;
+        if (std::fabs(d) > 0.707f) { // 0x1404f7874 (0x3f34fdf4)
+            zone = local.z > 0.0f ? 0 : 1;
+        } else {
+            zone = local.x >= 0.0f ? 2 : 3; // JNC: a NaN goes to 3
+        }
+        // Each level = v > level ? v : level (COMISS / JA); zone 4 always.
+        const float lv = relativeSpeed * engine_.mechanicalDamageRate;
+        damageZoneLevel_[zone] = lv > damageZoneLevel_[zone] ? lv : damageZoneLevel_[zone];
+        damageZoneLevel_[4] = lv > damageZoneLevel_[4] ? lv : damageZoneLevel_[4];
+    }
+
+    // The suspensions' damage, every call (0x1402749dd): the mean of the two
+    // zones by each wheel · 0.5f (0x1414196ec) through ISuspension +0x78.
+    const float* z = damageZoneLevel_;
+    if (z[0] > 0.0f && z[2] > 0.0f) suspensions_[0]->setDamage((z[2] + z[0]) * 0.5f);
+    if (z[0] > 0.0f && z[3] > 0.0f) suspensions_[1]->setDamage((z[3] + z[0]) * 0.5f);
+    if (z[1] > 0.0f && z[2] > 0.0f) suspensions_[2]->setDamage((z[2] + z[1]) * 0.5f);
+    if (z[1] > 0.0f && z[3] > 0.0f) suspensions_[3]->setDamage((z[3] + z[1]) * 0.5f);
+
+    // The event, every call, onto ksPhysics->eventQueue (+0x30). getGroup
+    // is called on gd2 without a null test in the original; the ported
+    // colliders always give gd2 here (a car's box meets only the track).
+    const std::uint32_t group = gd2 != nullptr ? gd2->getGroup() : 0u;
+    ACPhysicsEvent e;
+    e.type = ACEventType::Collision;
+    e.param1 = static_cast<float>(static_cast<std::int64_t>(physicsGUID_)); // CVTSI2SS of the zero-extended GUID
+    e.param2 = depth;
+    e.param3 = -1.0f; // 0x1404abb9c
+    e.param4 = relativeSpeed;
+    e.vParam1 = pos;
+    e.vParam2 = normal;
+    e.ulParam0 = group;
+    engine_.eventQueue.push(e);
+
+    if (relativeSpeed > 0.0f && !ownStatic && !otherStatic) {
+        OnCollisionEvent ev;
+        ev.body = other;
+        ev.relativeSpeed = relativeSpeed;
+        ev.worldPos = pos;
+        ev.relPos = local;
+        ev.colliderGroup = gd2 != nullptr ? gd2->getGroup() : 0u;
+        for (auto& h : evOnCollisionEvent) h(ev);
+    }
+}
+
 void Car::postStep(float dt) {
     // evOnStepComplete handlers, SlipStream::setPosition: not ported.
     const core::vec3f pos = body_->getPosition();
@@ -542,7 +629,7 @@ void Car::getPhysicsState(CarPhysicsState& s) {
             s.wearMult[i] = st.wearMult;
         }
         s.tyreFlatSpot[i] = static_cast<float>(st.flatSpot);
-        s.susDamage[i] = 0.0f; // ISuspension +0x88: the damage is not ported
+        s.susDamage[i] = suspensions_[i]->getDamage(); // ISuspension +0x88
         s.tyreInflation[i] = st.inflation;
         s.tyreGrain[i] = static_cast<float>(st.grain);
         s.tyreBlister[i] = static_cast<float>(st.blister);
@@ -873,7 +960,7 @@ void Car::step(float dt) {
     {
         LapInvalidatorInputs in;
         in.physicsTime = engine_.physicsTime();
-        in.lastCollisionWithCarTime = 0.0; // car–car collisions: not ported
+        in.lastCollisionWithCarTime = lastCollisionWithCarTime_;
         for (int i = 0; i < 4; ++i) in.surfaces[static_cast<std::size_t>(i)] = tyres_[i]->surfaceDef();
         in.penaltyMode = static_cast<PenaltyMode>(engine_.penaltyMode);
         in.allowedTyresOut = engine_.allowedTyresOut;

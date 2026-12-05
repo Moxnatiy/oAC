@@ -8,8 +8,9 @@
 // Not ported: DynamicWingController (aero.ini DYNAMIC_CONTROLLER_n — the
 // sections are counted and reported, their wings marked hasController as
 // the original does), SlipStream (only its two aero.ini multipliers are
-// read), DRS, the damage zones' levels (Car::damageZoneLevel stays 0 — the
-// damage branch then leaves cd and cl unchanged, bit for bit).
+// read), DRS. The damage zones' levels come from Car::damageZoneLevel
+// (Car::onCollisionCallBack raises them; at 0 the damage branch leaves cd
+// and cl unchanged, bit for bit).
 
 #include "config/curve.h"
 #include "kscommon/ini_reader.h"

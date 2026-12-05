@@ -194,6 +194,26 @@ public:
     // connected-cars count and before CarNodeSorter::sort, every queued
     // function until the channel is empty.
     void runMainThreadFunctions() { chFunctions.drain(); }
+    // Sim::stepPhysicsEvent (0x14019ebd0), Sim::update's call at 0x14019f1db
+    // (after the drain, CarNodeSorter::sort and the controls providers —
+    // not ported): every event popped from PhysicsEngine::eventQueue; type
+    // 0 → the evOnCollisionEvent handlers, then, for a car index in range,
+    // its CarAudioFMOD's onCarHit; out of range prints "ERROR: Trying to
+    // send a collision to car out of bounds: %d cars: %u".
+    void stepPhysicsEvent();
+    // acs.pdb CollisionEvent (0x2c), Sim::evOnCollisionEvent's argument.
+    struct CollisionEvent {
+        int carIndex = 0;                    // 0x0: (uint)param1
+        float normalForce = 0.0f;            // 0x4: param2 (the contact depth)
+        core::vec3f pos;                     // 0x8: vParam1
+        core::vec3f normal;                  // 0x14: vParam2
+        float impactAngle = 0.0f;            // 0x20: param3
+        float relativeSpeed = 0.0f;          // 0x24: param4
+        std::uint32_t colliderCategory = 0;  // 0x28: ulParam0
+    };
+    // Sim::evOnCollisionEvent (+0xa8, Event<CollisionEvent>): who subscribes
+    // is not read (docs/not-ported.md); empty here.
+    std::vector<std::function<void(const CollisionEvent&)>> evOnCollisionEvent;
 
     ConcurrentFunctionQueue chFunctions; // 0x288 (BufferedChannel<std::function<void()>>)
 

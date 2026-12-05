@@ -4,6 +4,8 @@
 // (acs.exe 1.16.4; docs/functions/ksPhysicsCoreODE.md). ODE is the same
 // version and configuration (third_party/ode, 0.13.1).
 
+#include "physics/collision.h"
+
 #include <ode/ode.h>
 
 #include <cstdint>
@@ -59,6 +61,9 @@ public:
     // nearCallback (0x1402ccc70) and onCollision (0x1402ccda0); public for
     // the ODE callback trampoline.
     void nearCallback(dGeomID g1, dGeomID g2);
+    // setCollisionCallback (IPhysicsCore +0x48, 0x1402cd590): collisionCallback
+    // (+0x58). The PhysicsEngine ctor passes itself.
+    void setCollisionCallback(ICollisionCallback* cb) { collisionCallback_ = cb; }
 
     // Instruments, not behaviour: called right before and right after
     // dWorldStep (tools/ode_oracle snapshots the world there). Empty: nothing.
@@ -81,6 +86,7 @@ private:
     dJointGroupID contactGroupDynamic_ = nullptr;
     dJointGroupID currentContactGroup_ = nullptr;
     dGeomID ray_ = nullptr;
+    ICollisionCallback* collisionCallback_ = nullptr; // +0x58
     int noCollisionCounter_ = 0;
     std::uint32_t currentFrame_ = 0;
     int geomCollideTestCount_ = 0; // a global in the original

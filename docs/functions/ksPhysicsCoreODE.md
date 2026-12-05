@@ -142,8 +142,28 @@ collision with no body attached` and still makes the joint.
 
 The joint: `dJointCreateContact(id, currentContactGroup, &contact)`,
 `dJointAttach(joint, body(g1), body(g2))`. Then, if a `collisionCallback` is
-set, it is called (vtable +8) with both bodies' user data, both geoms' user
-data, the contact normal, position and depth.
+set (+0x58; `setCollisionCallback` 0x1402cd590, IPhysicsCore +0x48 — the
+PhysicsEngine ctor passes itself), it is called (ICollisionCallback +8,
+the call at 0x1402cd011) once **per contact joint made** (a box–trimesh
+contact dropped by the 0.9 test calls nothing) with, in order (from the
+disassembly, 0x1402ccf31–0x1402cd011): `dBodyGetData(dGeomGetBody(g1))`
+(null when g1 has no body), `dGeomGetData(g1)`, `dBodyGetData(dGeomGetBody(
+g2))`, `dGeomGetData(g2)`, the contact's **normal** (dContactGeom +0x10),
+its **position** (+0x0), both by value as vec3f, and its **depth** (+0x20).
+The body data is the `RigidBodyODE` (its ctor's `dBodySetData`); the geom
+data an `ICollisionObject` — `RBCollisionMesh` on a body's mesh collider,
+`CollisionMeshODE` on a static mesh; a body's box collider has none (null).
+
+### `ICollisionObject` and its two classes
+
+Vtable (acs.pdb): +0x0 `release`, +0x8 `setUserPointer`, +0x10
+`getUserPointer`, +0x18 `getGroup`, +0x20 `getMask`, +0x28 the deleting
+dtor.
+
+| class | size | fields | `getGroup` |
+|---|---|---|---|
+| `RBCollisionMesh` (a body's mesh collider) | 0x20 | `group` 0x8, `mask` 0xc (unsigned long), `body` 0x10 (RigidBodyODE*), `userPointer` 0x18 | 0x1402ce420: `group` — the category addMeshCollider was given |
+| `CollisionMeshODE` (a static mesh, the track's) | 0x30 | `trimeshData` 0x8, `trimesh` 0x10, `lvertices` 0x18, `lindices` 0x20, `userPointer` 0x28 | 0x1402ced70: `dGeomGetCategoryBits(trimesh)` (`mov rcx,[rcx+0x10]; jmp`) |
 
 Constants: 0.25 `0x3e800000`, 0.01 `0x3c23d70a`, 1e-4 `0x38d1b717`, 0.1
 `0x3dcccccd`, 0.71428573 `0x3f36db6e`, 0.00095238094 `0x3a79a934` (immediates
@@ -184,7 +204,7 @@ written into the struct).
 | `setEnabled(b)` | 0x1402ce870 | false: `dBodyDisable`; true: `dBodyEnable` inlined (clear the disabled flag, reload the auto-disable counters) |
 | `setAutoDisable(b)` | 0x1402ce840 | `dBodySetAutoDisableFlag(b, b ? 1 : 0)` |
 | `addBoxCollider(pos, size, category, collide, subspace)` | 0x1402cddb0 | `dCreateBox(PhysicsCore::getDynamicSubSpace(sub), size)`, `dGeomSetBody`, `dGeomSetOffsetPosition(pos)`, `dGeomSetRotation(geom, dBodyGetRotation(b))`, pushed to `geoms`, `dGeomSetCollideBits(collide)`, `dGeomSetCategoryBits(category)`; returns the geom (ported) |
-| `addMeshCollider(verts, nVerts, indices, nIndices, matrix, category, collide, subspace)` | 0x1402ce080 | a `BodyCollisionMesh` {copies of verts (×3 floats) and u16 indices, geom}; `dGeomTriMeshDataCreate`, `dGeomTriMeshDataBuildSingle(data, verts, 12, nVerts, indices, nIndices, 6)`, `dCreateTriMesh(0, data)`, `dSpaceAdd(getDynamicSubSpace(sub))`, `dGeomSetBody`, `dGeomSetData(new RBCollisionMesh {category, collide, this})`, `dRSetIdentity` + the 3×3 (row i of the matrix → column i of R), `dGeomSetOffsetRotation`, `dGeomSetOffsetPosition(row 4)`, `dGeomSetCollideBits`, `dGeomSetCategoryBits`, kept in `collisionMeshes` (ported, without the RBCollisionMesh data) |
+| `addMeshCollider(verts, nVerts, indices, nIndices, matrix, category, collide, subspace)` | 0x1402ce080 | a `BodyCollisionMesh` {copies of verts (×3 floats) and u16 indices, geom}; `dGeomTriMeshDataCreate`, `dGeomTriMeshDataBuildSingle(data, verts, 12, nVerts, indices, nIndices, 6)`, `dCreateTriMesh(0, data)`, `dSpaceAdd(getDynamicSubSpace(sub))`, `dGeomSetBody`, `dGeomSetData(new RBCollisionMesh {category, collide, this})`, `dRSetIdentity` + the 3×3 (row i of the matrix → column i of R), `dGeomSetOffsetRotation`, `dGeomSetOffsetPosition(row 4)`, `dGeomSetCollideBits`, `dGeomSetCategoryBits`, kept in `collisionMeshes` (ported, the RBCollisionMesh data since 2026-12-05) |
 | `setBoxColliderMask(geom, collide)` | 0x1402ce860 | `dGeomSetCollideBits` |
 
 `PhysicsCore::getDynamicSubSpace(index)` (0x1402cc920): 0 → `spaceDynamic`;

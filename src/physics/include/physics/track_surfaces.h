@@ -98,6 +98,8 @@ public:
         rayHook;
 
     std::size_t meshCount() const { return meshes_.size(); }
+    // SurfacesManager::surfaces, in key order (Sim::loadTrack walks it).
+    const std::map<std::string, SurfaceDef>& surfaces() const { return surfaces_; }
     // An instrument (tools/ode_oracle op 10): the vertices and indices of the
     // mesh behind a track geom; false for any other geom.
     bool meshData(dGeomID g, const std::vector<float>*& vertices, const std::vector<std::uint16_t>*& indices) const {
@@ -112,7 +114,11 @@ public:
     std::size_t unmatched() const { return unmatched_; }
 
 private:
-    struct Mesh {
+    // A static mesh: CollisionMeshODE's part (its geom data, an
+    // ICollisionObject) and the surface (its userPointer).
+    struct Mesh : ICollisionObject {
+        // CollisionMeshODE::getGroup (0x1402ced70): dGeomGetCategoryBits(trimesh).
+        std::uint32_t getGroup() const override { return static_cast<std::uint32_t>(dGeomGetCategoryBits(geom)); }
         std::vector<float> vertices;
         std::vector<std::uint16_t> indices;
         dTriMeshDataID data = nullptr;

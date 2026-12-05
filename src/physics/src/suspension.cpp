@@ -110,7 +110,25 @@ void Suspension::loadINI(const ks::INIReader& ini, int index) {
     staticCamber_ = -(ini.getFloat(s, "STATIC_CAMBER") * 0.017453f);
     if (index % 2 != 0) staticCamber_ = -staticCamber_;
     packerRange_ = ini.getFloat(s, "PACKER_RANGE");
-    // [DAMAGE] keys and [RIGIDITY] are read too (damage only) — not used yet.
+    // [DAMAGE], only when the section exists (hasSection): MIN_VELOCITY,
+    // GAIN, MAX_DAMAGE (getFloat), DEBUG_LOG (getInt ≠ 0) into damageData.
+    if (ini.hasSection("DAMAGE")) {
+        damageData.minVelocity = ini.getFloat("DAMAGE", "MIN_VELOCITY");
+        damageData.damageGain = ini.getFloat("DAMAGE", "GAIN");
+        damageData.maxDamage = ini.getFloat("DAMAGE", "MAX_DAMAGE");
+        damageData.isDebug = ini.getInt("DAMAGE", "DEBUG_LOG") != 0;
+    }
+    // [RIGIDITY]: hasSection, and nothing done with it.
+}
+
+void Suspension::setDamage(float v) {
+    // Suspension::setDamage (0x1402c31e0), from the disassembly.
+    SusDamageDef& d = damageData;
+    if (v > d.minVelocity) {
+        const float amount = (v - d.minVelocity) * d.damageGain;
+        d.damageAmount = d.maxDamage < amount ? d.maxDamage : amount;
+    }
+    if (d.isDebug && v != d.lastAmount) d.lastAmount = v;
 }
 
 Suspension::Suspension(PhysicsCore& core, RigidBody& carBody, const ks::INIReader& ini, int index,
@@ -118,7 +136,9 @@ Suspension::Suspension(PhysicsCore& core, RigidBody& carBody, const ks::INIReade
     : core_(core), carBody_(carBody), index_(index) {
     // Before loadINI (0x1402c08d6..0x1402c0910): ((float)rand() · 3.0518509e-5f)
     // · 100.0f (0x1404abb78); below 50.0f (0x1404ad320) → −1, else +1.
-    if (random) damageDirection = static_cast<float>(random->rand()) * 3.0518509e-5f * 100.0f < 50.0f ? -1.0f : 1.0f;
+    // damageData.minVelocity = 15 just before (the field's initialiser).
+    if (random)
+        damageData.damageDirection = static_cast<float>(random->rand()) * 3.0518509e-5f * 100.0f < 50.0f ? -1.0f : 1.0f;
     loadINI(ini, index);
     auto& d = dataRelToWheel_;
     if (0.0f < d.refPoint.x) {
@@ -147,12 +167,12 @@ void Suspension::setSteerLengthOffset(float offset) {
     // offset and the toe-out (signed by the side: 1.0f for refPoint.x > 0,
     // -1.0f (0x1404abb9c) for < 0, 0 at 0), added in that order; y and z stay.
     // Then IPhysicsCore +0x50, reseatDistanceJointLocal(joints[4], carSteer,
-    // dataRelToWheel.tyreSteer). The damage term (damageAmount ·
-    // damageDirection) is 0 until damage is reversed (damageAmount starts at 0).
+    // dataRelToWheel.tyreSteer). The damage term: damageDirection (+0x1f4)
+    // · damageAmount (+0x1f0) (MULSS XMM2,[RCX + 0x1f0] at 0x1402c3314).
     if (steerLengthHook) steerLengthHook(*this, false, offset);
     const float rx = dataRelToWheel_.refPoint.x;
     const float side = 0.0f < rx ? 1.0f : (rx < 0.0f ? -1.0f : 0.0f);
-    const float damage = 0.0f;
+    const float damage = damageData.damageDirection * damageData.damageAmount;
     dataRelToBody_.carSteer.x = damage + offset + side * toeOutLinear_ + baseCarSteerPosition_.x;
     dataRelToBody_.carSteer.y = baseCarSteerPosition_.y;
     dataRelToBody_.carSteer.z = baseCarSteerPosition_.z;
@@ -206,7 +226,7 @@ std::vector<std::uint8_t> Suspension::acsImage() const {
     // 0x1a8, status 0x1c0, index 0x1c8, casterOffset 0x1cc, physicsEngine
     // 0x1d0, steerLinkBaseLength 0x1d8, steerTorque 0x1dc,
     // baseCarSteerPosition 0x1e0, steerAngle 0x1ec, damageData 0x1f0
-    // (damageAmount 0 — damage not ported), casterOffsetCache 0x20c.
+    // (SusDamageDef 0x1c), casterOffsetCache 0x20c.
     static_assert(sizeof(SDWSuspensionData) == 0x7c && sizeof(Damper) == 0x18 && sizeof(core::vec3f) == 12);
     std::vector<std::uint8_t> img(kAcsSize, 0);
     auto put = [&img](std::size_t off, const void* p, std::size_t n) { std::memcpy(img.data() + off, p, n); };
@@ -222,6 +242,12 @@ std::vector<std::uint8_t> Suspension::acsImage() const {
     put(0x1c8, &idx, 4);
     put(0x1d8, &steerLinkBaseLength_, 4);
     put(0x1e0, &baseCarSteerPosition_, 12);
+    const SusDamageDef& dd = damageData;
+    const float dmg[] = {dd.damageAmount, dd.damageDirection, dd.minVelocity, dd.damageGain, dd.maxDamage};
+    put(0x1f0, dmg, sizeof dmg);
+    const std::uint8_t debug = dd.isDebug ? 1 : 0;
+    put(0x204, &debug, 1);
+    put(0x208, &dd.lastAmount, 4);
     return img;
 }
 

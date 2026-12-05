@@ -502,6 +502,19 @@ void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std:
     // loadTrack's TrackAvatar (named after the track), addCar's CarAvatar.
     add(sim, u"SUN_ANIMATOR", [this](float dt) { updateSunAnimator(dt); });
     add(sim, ks::widen(trackName), [this](float dt) { updateTrackAvatar(dt); });
+    // Sim::loadTrack (0x14019a4c0), after the TrackAvatar: with the game's
+    // AudioEngine (+0x148), each SurfacesManager surface in key order whose
+    // WAV is not empty → AudioEngine::addCache("event:/surfaces/" + the WAV
+    // without its last 4 characters) (the call at 0x14019a663). A WAV
+    // shorter than 4 would make the original throw (a negative length);
+    // none is.
+    if (game.audioEngine && physicsSession) {
+        for (const auto& [key, def] : physicsSession->trackSurfaces().surfaces()) {
+            const ks::wstring& wav = def.wavString;
+            if (wav.empty() || wav.size() < 4) continue;
+            game.audioEngine->addCache(u"event:/surfaces/" + wav.substr(0, wav.size() - 4));
+        }
+    }
     ksgame::GameObject& car = add(sim, u"CAR_AVATAR", [this](float dt) { updateCarAvatar(dt); });
     // The CarAvatar's own, in init3D's and initCommonPostPhysics' order.
     // initDriver's DriverModels come first; ours updates them at the end
@@ -588,6 +601,35 @@ void Sim::updatePhysicsAvatar(float dt) {
     // PhysicsAvatar::update (0x140122480): car 0's physicsState from the
     // last step (the physics runs on its own thread).
     if (physicsSession && physicsAvatar) physicsAvatar->update(dt, {&carAvatar});
+}
+
+void Sim::stepPhysicsEvent() {
+    // Sim::stepPhysicsEvent (0x14019ebd0): _Internal_pop_if_present until
+    // the queue is empty.
+    if (!physicsSession) return;
+    physics::PhysicsEventQueue& queue = physicsSession->engine().eventQueue;
+    physics::ACPhysicsEvent e;
+    while (queue.tryPop(e)) {
+        if (e.type != physics::ACEventType::Collision) continue;
+        CollisionEvent ev;
+        ev.carIndex = static_cast<int>(e.param1); // CVTTSS2SI R14D (0x14019ec72)
+        ev.normalForce = e.param2;
+        ev.pos = e.vParam1;
+        ev.normal = e.vParam2;
+        ev.impactAngle = e.param3;
+        ev.relativeSpeed = e.param4;
+        ev.colliderCategory = e.ulParam0;
+        for (auto& h : evOnCollisionEvent) h(ev);
+        // Sim::cars: car 0, the only car here.
+        const std::size_t carCount = 1;
+        if (ev.carIndex < 0 || carCount <= static_cast<std::size_t>(ev.carIndex)) {
+            std::printf("ERROR: Trying to send a collision to car out of bounds: %d cars: %u\n", ev.carIndex,
+                        static_cast<unsigned>(carCount));
+        } else if (carAudio != nullptr) {
+            // cars[i]->carAudioFMOD (CarAvatar +0xe18).
+            carAudio->onCarHit(e.param2, e.vParam1, e.vParam2, e.param3, e.param4, e.ulParam0);
+        }
+    }
 }
 
 void Sim::updateSunAnimator(float dt) {

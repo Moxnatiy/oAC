@@ -807,7 +807,15 @@ the curve's points (0, 0) and, for i = 1..n, `(i · 7.2e8 / n, ksRand(−20,
 printed per car; `resetCurrentLaps`, `resetMandatoryPit`.
 
 **`Sim::loadTrack`** (0x14019a4c0): `new TrackAvatar(sim, track, layout)`,
-then the surfaces' sounds cached (`event:/surfaces/<wav>`).
+`addGameObject`, `Sim::track` = it, `playerPitPosition` = the argument; then,
+with the game's `audioEngine` (Game +0x148): over
+`track->surfacesManager.surfaces` (a `std::map<wstring, SurfaceDef>`, key
+order) each pair copied, its `wav` (a wchar array, wcslen) into a wstring;
+non-empty → the wav without its last 4 characters (`.wav`; a shorter one
+would assign a negative length) → `AudioEngine::addCache("event:/surfaces/"
++ name)` (the call at 0x14019a663). Ported in `Sim::addGameObjects` (after
+the track's node, before the car's CarAudioFMOD — the same order of audio
+calls).
 **`TrackAvatar::TrackAvatar`** (0x1401c5250), the call order: GameObject;
 **`Track::Track`** (0x140277100: `ksPhysics`, empty surfaces and time
 lines, `worldMatrix` zero, no AI recorder, no DRS manager, `dynamicTrack`
@@ -1127,7 +1135,7 @@ named by its acs.pdb offset.
 | `setControlsLock(b)` | 0x1400d9f00 | fcfb54b1 | `Car::lockControls(b)` |
 | `setControlsProvider(p)` | 0x1400d9f90 | da14ae35 | `Car::setControllerProvider(p)` |
 | `lockControlsUntilTime(t, s, pits)` | 0x1400d8e20 | 82079022 | pits: `lockControlsUntil(getPitstopTime(…).total · 1000 + t, s)`, car 0 a main-thread message (not ported); else `lockControlsUntil(t, s)` |
-| `forcePosition(m)` | 0x1400d2f30 | 08739c0c | first, on the main thread, car 0's `sim->pitStop->state = Undefined`; then `forceRotation(−row 3)`, `forcePosition(row 4, true)`, `setDamageLevel(0)`, `resetSuspensionDamageLevel` (the damage: not ported) |
+| `forcePosition(m)` | 0x1400d2f30 | 08739c0c | first, on the main thread, car 0's `sim->pitStop->state = Undefined`; then `forceRotation(−row 3)`, `forcePosition(row 4, true)`, `setDamageLevel(0)`, `resetSuspensionDamageLevel` (ported: `physics::forceSpawnPosition`) |
 | `goToSpawnPosition(set)` | 0x1400d3ae0 | — | main thread: `goToSpawnPosition %S`, `TrackAvatar::getSpawnPosition(set, raceInfo index)`, `fuelLapEvaluator.setIgnoreLap(true)` (not ported), `forcePosition` |
 | `armFirstLap` | 0x1400d2300 | b580276a | `transponder.armFirstLap()` |
 | `resetTimeTransponder` | 0x1400d9b70 | 0d49ab5f | `transponder.reset()` (also `onNewSession`'s) |
@@ -1329,6 +1337,29 @@ ambient, road); `mutex` +0x418; `currentStates` +0x440; `wingStates` +0x458;
 `_Internal_push` into `Sim::chFunctions` (+0x288, a `BufferedChannel`).
 `Sim::update` (0x14019ef90) pops until empty after counting the connected
 cars and before `CarNodeSorter::sort`.
+
+### `Sim::stepPhysicsEvent` (0x14019ebd0) — ported 2026-12-05
+
+Called by `Sim::update` at 0x14019f1db: after the chFunctions drain,
+`CarNodeSorter::sort`, the six `CarAvatar::getControlsProvider` calls and
+`Node::setActive`. `_Internal_pop_if_present` on
+`physicsAvatar->engine.eventQueue` (ksPhysicsAC.md, "ACPhysicsEvent") until
+empty (the local event's defaults before the first pop: −1 floats, zero
+vectors and pointers). Per event of type 0:
+
+1. `CollisionEvent` (acs.pdb, 0x2c) {`carIndex` 0x0 = `param1` by
+   CVTTSS2SI (32-bit, 0x14019ec72), `normalForce` 0x4 = `param2`, `pos` 0x8
+   = `vParam1`, `normal` 0x14 = `vParam2`, `impactAngle` 0x20 = `param3`,
+   `relativeSpeed` 0x24 = `param4`, `colliderCategory` 0x28 = `ulParam0`}
+   to every `Sim::evOnCollisionEvent` (+0xa8) handler (a null std::function
+   → `_Xbad_function_call`).
+2. `carIndex < 0` or ≥ `cars.size()` → `printf("ERROR: Trying to send a
+   collision to car out of bounds: %d cars: %u\n")`; else, when
+   `cars[carIndex]->carAudioFMOD` (CarAvatar +0xe18) exists,
+   `CarAudioFMOD::onCarHit(param2, &vParam1, &vParam2, param3, param4,
+   ulParam0)` (ksAudioFMOD.md).
+
+Other event types are popped and dropped.
 
 ### `PhysicsEngine::getPhysicsStates` (0x140263ac0)
 

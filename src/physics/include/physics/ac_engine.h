@@ -52,6 +52,9 @@ public:
 
     void step(const EngineInput& input, float dt); // 0x1402880e0
     void reset() { lifeLeft = 1000.0; }            // 0x140287f90 (no turbos to reset)
+    // blowUp (0x140285a30): lifeLeft (+0x320) = −100.0 (the immediate
+    // 0xc059000000000000). Car::onCollisionCallBack's hard hits.
+    void blowUp() { lifeLeft = -100.0; }
     float getThrottleResponseGas(float gas, float rpm) const; // 0x140285b90
 
     // The fields as acs.pdb names them.

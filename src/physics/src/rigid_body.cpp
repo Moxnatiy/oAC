@@ -43,8 +43,10 @@ void RigidBody::addMeshCollider(const std::vector<float>& vertices, const std::v
     m->geom = dCreateTriMesh(nullptr, m->data, nullptr, nullptr, nullptr);
     dSpaceAdd(core_.getDynamicSubSpace(subspace), m->geom);
     dGeomSetBody(m->geom, id_);
-    // The RBCollisionMesh user data (category, collide, body) is not
-    // reproduced: nothing in this port reads a dynamic geom's data yet.
+    // dGeomSetData(new RBCollisionMesh(this, category, collide)): what
+    // PhysicsCore::onCollision hands the collision callback.
+    m->userData = std::make_unique<RBCollisionMesh>(this, category, collide);
+    dGeomSetData(m->geom, static_cast<ICollisionObject*>(m->userData.get()));
     dMatrix3 r;
     dRSetIdentity(r);
     r[0] = offset.M11; r[4] = offset.M12; r[8] = offset.M13;

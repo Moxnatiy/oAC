@@ -102,7 +102,7 @@ public:
     void lockControlsUntilTime(double time, double start, bool forceToPits);
     // forcePosition(m) (0x1400d2f30): car 0 with a PitStop → its state
     // Undefined; the lambda (08739c0c) forceRotation(−row 3),
-    // forcePosition(row 4, true), the damage reset (not ported).
+    // forcePosition(row 4, true), the damage reset (physics::forceSpawnPosition).
     void forcePosition(const core::mat44f& m);
     // goToSpawnPosition(set) (0x1400d3ae0): "goToSpawnPosition %S"; the
     // track's spawn at getSpawnPositionIndex(set); the fuel-lap evaluator's

@@ -23,7 +23,7 @@ enum class PenaltyMode : int { CutGas = 0, InvalidateLap = 1, RecoverTime = 2, N
 
 struct LapInvalidatorInputs {
     double physicsTime = 0.0;              // PhysicsEngine::physicsTime (ms)
-    double lastCollisionWithCarTime = 0.0; // Car::lastCollisionWithCarTime (0 from the ctor; car–car collisions not ported)
+    double lastCollisionWithCarTime = 0.0; // Car::lastCollisionWithCarTime (Car::onCollisionCallBack)
     std::array<const SurfaceDef*, 4> surfaces{}; // each Tyre::surfaceDef
     PenaltyMode penaltyMode = PenaltyMode::Nothing; // PhysicsEngine::penaltyMode
     int allowedTyresOut = -1;              // PhysicsEngine::allowedTyresOut

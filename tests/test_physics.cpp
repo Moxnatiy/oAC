@@ -119,5 +119,70 @@ int main() {
         const auto back = box.getWorldMatrix();
         CHECK(back.M13 == 1.0f && back.M31 == -1.0f && back.M22 == 1.0f);
     }
+
+    // --- collisions: PhysicsCore::onCollision's callback (0x1402cd011) and
+    // PhysicsEngine::onCollisionCallBack's swap (0x140264020) ---
+    {
+        PhysicsCore core;
+        PhysicsEngine engine(core); // the ctor's setCollisionCallback(this)
+        RigidBody box(core);
+        box.setMassBox(100.0f, 1.0f, 1.0f, 1.0f);
+        box.addBoxCollider({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 4, 1, 1);
+        RigidBody other(core);
+        other.setMassBox(100.0f, 1.0f, 1.0f, 1.0f);
+        dBodySetPosition(other.id(), 10.0f, 0.0f, 0.0f);
+        // A static plane of category 1, sunk 1 cm into the box.
+        const dGeomID plane = dCreatePlane(core.staticSpace(), 0.0f, 1.0f, 0.0f, -0.49f);
+        dGeomSetCategoryBits(plane, 1);
+        dGeomSetCollideBits(plane, 0x14);
+        struct CallCar : ICarStep {
+            const RigidBody* body = nullptr;
+            int calls = 0;
+            RigidBody *b1 = nullptr, *b2 = nullptr;
+            ICollisionObject *g1 = nullptr, *g2 = nullptr;
+            float depth = 0.0f;
+            oac::core::vec3f normal;
+            void stepPreCacheValues(float) override {}
+            void step(float) override {}
+            const RigidBody* collisionBody() const override { return body; }
+            void onCollisionCallBack(RigidBody* a, ICollisionObject* ga, RigidBody* b, ICollisionObject* gb,
+                                     const oac::core::vec3f& n, const oac::core::vec3f&, float d) override {
+                ++calls;
+                b1 = a, g1 = ga, b2 = b, g2 = gb, normal = n, depth = d;
+            }
+        } car;
+        car.body = &box;
+        engine.addCar(&car);
+        core.step(0.003f); // even: dynamic/dynamic — nothing touches
+        CHECK(car.calls == 0);
+        core.step(0.003f); // odd: dynamic/static — the box on the plane
+        CHECK(car.calls > 0 && car.b1 == &box && car.b2 == nullptr && car.g1 == nullptr && car.g2 == nullptr);
+        CHECK(car.depth > 0.0f && std::fabs(car.normal.y) > 0.99f);
+
+        // Only the second body is a car's: the pairs are swapped.
+        struct Group : ICollisionObject {
+            std::uint32_t g;
+            explicit Group(std::uint32_t v) : g(v) {}
+            std::uint32_t getGroup() const override { return g; }
+        } ga(2), gb(4);
+        car.calls = 0;
+        engine.onCollisionCallBack(&other, &ga, &box, &gb, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.1f);
+        CHECK(car.calls == 1 && car.b1 == &box && car.g1 == &gb && car.b2 == &other && car.g2 == &ga);
+        dGeomDestroy(plane);
+    }
+
+    // --- the event queue (PhysicsEngine::eventQueue): FIFO ---
+    {
+        PhysicsEventQueue q;
+        ACPhysicsEvent e;
+        e.param1 = 1.0f;
+        q.push(e);
+        e.param1 = 2.0f;
+        q.push(e);
+        ACPhysicsEvent out;
+        CHECK(q.tryPop(out) && out.param1 == 1.0f);
+        CHECK(q.tryPop(out) && out.param1 == 2.0f);
+        CHECK(!q.tryPop(out));
+    }
     return CHECK_RESULT();
 }

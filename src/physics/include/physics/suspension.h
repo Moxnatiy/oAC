@@ -43,12 +43,30 @@ public:
     // Suspension::Suspension (0x1402c0720): loadINI, mirroring, the hub body,
     // attach, the joints' ERP/CFM.
     // `random` is the main thread's CRT rand state (the ctor draws the
-    // damage direction from it); null draws nothing (damageDirection 0).
+    // damage direction from it); null draws nothing (damageData.damageDirection 0).
     Suspension(PhysicsCore& core, RigidBody& carBody, const ks::INIReader& suspensionsIni, int index,
                core::CrtRandom* random = nullptr);
-    // SusDamageDef::damageDirection (Suspension +0x1f4): ±1, drawn in the
-    // ctor (0x1402c08d6). The damage itself is not ported.
-    float damageDirection = 0.0f;
+    // acs.pdb SusDamageDef (0x1c), Suspension::damageData (+0x1f0).
+    struct SusDamageDef {
+        float damageAmount = 0.0f;    // 0x0: setDamage; read by setSteerLengthOffset, getDamage
+        float damageDirection = 0.0f; // 0x4: ±1, drawn in the ctor (0x1402c08d6)
+        float minVelocity = 15.0f;    // 0x8: the ctor's 15 (0x1402c0720), then [DAMAGE] MIN_VELOCITY
+        float damageGain = 0.0f;      // 0xc: [DAMAGE] GAIN
+        float maxDamage = 0.0f;       // 0x10: [DAMAGE] MAX_DAMAGE
+        bool isDebug = false;         // 0x14: [DAMAGE] DEBUG_LOG (getInt ≠ 0)
+        float lastAmount = 0.0f;      // 0x18: setDamage's, when isDebug
+    } damageData;
+    // setDamage (ISuspension +0x78, 0x1402c31e0): v > minVelocity → d = (v −
+    // minVelocity) · damageGain, damageAmount = maxDamage < d ? maxDamage :
+    // d; then isDebug && v != lastAmount → lastAmount = v.
+    void setDamage(float v);
+    // resetDamage (ISuspension +0x80, 0x1402c31d0): damageAmount = 0.
+    void resetDamage() { damageData.damageAmount = 0.0f; }
+    // getDamage (ISuspension +0x88, 0x1402c1500): maxDamage != 0 (UCOMISS) →
+    // damageAmount / maxDamage, else 0.
+    float getDamage() const {
+        return damageData.maxDamage != 0.0f ? damageData.damageAmount / damageData.maxDamage : 0.0f;
+    }
 
     void step(float dt);                       // 0x1402c3390
     void setERPCFM(float erp, float cfm);      // 0x1402c3230

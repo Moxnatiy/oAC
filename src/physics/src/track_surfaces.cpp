@@ -160,7 +160,7 @@ void TrackSurfaces::addNode(const model::Kn5Node& node) {
             dGeomTriMeshDataBuildSingle(m->data, m->vertices.data(), 12, static_cast<int>(node.vertices.size()), m->indices.data(),
                                         static_cast<int>(m->indices.size()), 6);
             m->geom = dCreateTriMesh(staticSubSpace(sub), m->data, nullptr, nullptr, nullptr);
-            dGeomSetData(m->geom, m.get());
+            dGeomSetData(m->geom, static_cast<ICollisionObject*>(m.get()));
             dGeomSetCategoryBits(m->geom, category);
             dGeomSetCollideBits(m->geom, 0x14);
             meshes_.push_back(std::move(m));
@@ -183,7 +183,7 @@ RayHit TrackSurfaces::rayCast(const core::vec3f& from, const core::vec3f& dir, f
         hit.normal = {best.contact.normal[0], best.contact.normal[1], best.contact.normal[2]};
         // The mesh is whichever geom of the pair is not the ray.
         const dGeomID g = best.contact.g1 == ray_ ? best.contact.g2 : best.contact.g1;
-        m = static_cast<const Mesh*>(dGeomGetData(g));
+        m = static_cast<const Mesh*>(collisionObjectOf(dGeomGetData(g)));
         hit.surface = m ? m->surface : nullptr;
     }
     if (rayHook) rayHook(from, dir, length, hit, m ? &m->vertices : nullptr, m ? &m->indices : nullptr);
