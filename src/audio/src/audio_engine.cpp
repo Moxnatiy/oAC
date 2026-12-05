@@ -161,6 +161,8 @@ AudioEngine::AudioEngine(const std::filesystem::path& root_, const std::filesyst
         audioLog("AudioEngine.cpp", 0, "error", "%s; the audio is off", api.error.c_str());
         return;
     }
+    if (api.major == 2)
+        audioLog("AudioEngine.cpp", 0, "log", "ours: an FMOD 2.x runtime, called through the 1.08 adapters");
     check(api.Studio_System_Create(&system, 0x10812), 0x364);
     if (system == nullptr) return;
     // Every driver whose getDriverInfo equals DRIVER_NAME is selected

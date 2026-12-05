@@ -60,3 +60,19 @@ oac_test(test_kgl_dxbc oac_kgl)
 oac_test(test_render oac_render)
 oac_test(test_animation oac_render)
 oac_test(test_yebis oac_yebis)
+
+# src/audio's FMOD 2.x adapters against a stand-in runtime of ours
+# (tests/fake_fmod2: libfmod + libfmodstudio built from one C file).
+if(NOT WIN32)
+  foreach(part IN ITEMS fmod fmodstudio)
+    add_library(fake_${part} SHARED fake_fmod2/fake_fmod2.c)
+    set_target_properties(fake_${part} PROPERTIES OUTPUT_NAME ${part}
+      LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/fake_fmod2
+      C_VISIBILITY_PRESET hidden)
+  endforeach()
+  target_compile_definitions(fake_fmod PRIVATE FAKE_STUDIO=0)
+  target_compile_definitions(fake_fmodstudio PRIVATE FAKE_STUDIO=1)
+  oac_test(test_fmod2 oac_audio)
+  add_dependencies(test_fmod2 fake_fmod fake_fmodstudio)
+  target_compile_definitions(test_fmod2 PRIVATE OAC_FAKE_FMOD2_DIR="${CMAKE_CURRENT_BINARY_DIR}/fake_fmod2")
+endif()

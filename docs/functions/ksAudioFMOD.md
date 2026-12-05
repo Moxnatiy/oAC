@@ -15,6 +15,38 @@ run time from `--fmod <dir>` and binds the C API's functions, all or nothing;
 the build never needs the SDK. Without them `AudioEngine::available()` is
 false and every call is skipped (ours).
 
+### FMOD 2.x (ours, macOS arm64)
+
+FMOD 1.08 has no arm64 macOS build; the nearest available runtime is FMOD
+Engine 2.x (the maintainer, 2026-12-05). FMOD's forum states a bank built
+by any FMOD Studio version loads in every later Studio API, so 2.x reads
+the game's 1.08 banks. `fmod_api.cpp` tells the lines apart by
+`FMOD_Studio_System_GetCoreSystem` (2.x only) and keeps one 1.08-shaped
+table for AudioEngine; the 2.x signatures are from fmod.com/docs/2.03/api
+(read 2026-12-05). What differs, and what the adapter does:
+
+| 1.08 call acs.exe makes | 2.03 | adapter |
+|---|---|---|
+| `Studio::System::create(&s, 0x10812)` | the header version must be the runtime's own `FMOD_VERSION` (0x0002bbcc) | tries 2.00.00–2.09.99 until one is accepted (ours) |
+| `Studio::System::getLowLevelSystem` | `getCoreSystem` | the same signature, the new name |
+| `Studio::System::setAdvancedSettings` (0x14 bytes) | 0x20 bytes: + `streamingscheduledelay`, `encryptionkey` | the five fields copied, the new two 0 |
+| `System::setAdvancedSettings` (0x78 bytes) | 0x68 bytes: no `maxPCMCodecs`, HRTF settings, stack sizes, `commandQueueSize`; + `maxOpusCodecs`, `maxConvolutionThreads`, `maxSpatialObjects` | the shared fields copied by name (acs.exe sets only `vol0virtualvol`); 2.x checks `cbSize`, so the layout is 2.03's |
+| `Studio::System::get/setListenerAttributes(s, i, a)` | + `attenuationposition` | null (the listener's own position) |
+| `EventDescription::getMaximumDistance` | `getMinMaxDistance(min, max)` | max |
+| `EventInstance::setParameterValue(name, v)` | `setParameterByName(name, v, ignoreseekspeed)` | `ignoreseekspeed` false |
+| `System::getVersion(&v)` | `getVersion(&v, &build)` | build dropped; the check against 0x10812 then fails and prints the original's error line, as it would |
+
+Unchanged in 2.03 (checked): every other call `Api` binds, the
+`FMOD_3D_ATTRIBUTES`, `FMOD_REVERB_PROPERTIES` and `FMOD_GUID` layouts, the
+system callback's signature and `DEVICELOST` (2), `FMOD_INIT_3D_RIGHTHANDED`
+(4), `FMOD_STUDIO_INIT_LIVEUPDATE` (1), `FMOD_OUTPUTTYPE_NOSOUND` (2), the
+playback states. Not adapted, because acs.exe's calls are not ported:
+`registerPlugin`'s `FMOD_DSP_DESCRIPTION` (its layout changed in 2.x).
+`tests/test_fmod2` runs the adapters and AudioEngine's constructor against a
+stand-in runtime of ours (`tests/fake_fmod2`). The real 2.x runtime is
+**not measured yet**; what 2.x plays differently from 1.08 for the same bank
+is a difference of the dependency, not of the port.
+
 The banks are RIFF "FEV" files, not encrypted: `content/sfx/common.bank`,
 `content/sfx/GUIDs.txt` (3237 lines), each car's `sfx/<car>.bank`.
 

@@ -12,6 +12,14 @@
 // The structures are acs.pdb's (the FMOD 1.08 headers' layouts, as the game
 // was built with them), each offset asserted. Only what acs.exe touches is
 // declared.
+//
+// FMOD 1.08 has no arm64 macOS build; there the nearest available runtime
+// is FMOD Engine 2.x (rule 15a, docs/research/00-prior-art.md), whose
+// Studio API reads 1.08's banks. When the user's libraries are 2.x (they
+// export FMOD_Studio_System_GetCoreSystem), `load` binds the 2.x functions
+// behind the same 1.08-shaped table below: eight calls changed name,
+// arguments or structure (fmod_api.cpp, docs/functions/ksAudioFMOD.md
+// "FMOD 2.x"); the rest have the same C signatures in both.
 
 #include <cstddef>
 #include <cstdint>
@@ -188,6 +196,11 @@ struct Api {
 
     bool loaded = false; // every function found
     std::string error;   // why not, when not
+    // Ours: the runtime's major line — 1 (acs.exe's 1.08) or 2 (the 2.x
+    // adapters, fmod_api.cpp). With 2, Studio_System_Create ignores the
+    // header version it is given and passes the runtime's own (2.x checks
+    // it against the library's FMOD_VERSION; ours is found by trying).
+    int major = 0;
 };
 
 // The process's FMOD: loaded once from `directory` (libfmod.dylib and
