@@ -65,7 +65,8 @@ wstring getPlatformSpecificPath(const wstring& p);
 // into a wstringstream, str(); a file that does not open → L"".
 wstring readAllText(const wstring& p);
 
-// Ours: the platform path of a ks::wstring (its UTF-8).
+// Ours: the platform path of a ks::wstring (its UTF-8), every
+// backslash turned into '/'.
 std::string platformPath(const wstring& p);
 
 // Ours: the engine's UTF-8 side — each widens (ksDecodeUtf8), calls the

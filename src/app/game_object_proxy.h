@@ -29,11 +29,17 @@ public:
     void renderHUD(float dt) override {
         if (onRenderHUD) onRenderHUD(dt);
     }
+    void shutdown() override {
+        if (onShutdown) onShutdown();
+    }
 
     // The object's render / renderHUD as ported; empty: GameObject's empty
     // body (0x140017870), or not ported (the register says which).
     std::function<void(float)> onRender;
     std::function<void(float)> onRenderHUD;
+    // The object's shutdown (+0x28) as ported; empty: GameObject's empty
+    // body, or not ported.
+    std::function<void()> onShutdown;
 
 private:
     std::function<void(float)> onUpdate_;

@@ -243,6 +243,26 @@ bool Sim::load(SimContext& c) {
         // Sim::addCar: the car's PIT and START spawn indices = its index (0).
         carAvatar.spawnPositionIndices["PIT"] = 0;
         carAvatar.spawnPositionIndices["START"] = 0;
+        // CarAvatar's ctor: unixName (+0x138) and currentSkin (the model
+        // and the skin initOffline hands Sim::addCar); initOffline's
+        // setDriverInfo (0x1400da0b0) for car 0: race.ini [CAR_0]
+        // DRIVER_NAME, NATION_CODE when the key exists, team and
+        // nationality "".
+        carAvatar.unixName = ks::widen(car);
+        carAvatar.currentSkin = ks::widen(request.skin);
+        carAvatar.driverInfo.name = raceIniData->getString(u"CAR_0", u"DRIVER_NAME");
+        if (raceIniData->hasKey(u"CAR_0", u"NATION_CODE"))
+            carAvatar.driverInfo.nationCode = raceIniData->getString(u"CAR_0", u"NATION_CODE");
+        // initCommonPostPhysics' end (0x1400d6190), car 0 (guid 0) only:
+        // INIReaderDocuments("cfg/user_ff.ini", false) ready and with a
+        // section named unixName → setUserFFGain([unixName] VALUE) and
+        // "User FF gain loaded and set to %f".
+        if (const auto userFF = ks::INIReader::open((documents / "cfg" / "user_ff.ini").string());
+            userFF && userFF->hasSection(carAvatar.unixName)) {
+            const float gain = userFF->getFloat(carAvatar.unixName, u"VALUE");
+            carAvatar.setUserFFGain(gain);
+            std::printf("User FF gain loaded and set to %f\n", static_cast<double>(gain));
+        }
         carAvatar.bodyTransform = session->carNode;
         carAvatar.steerTransformHR = session->steerTransform;
         carAvatar.orgSteerMatrix = session->orgSteerMatrix;
@@ -507,6 +527,11 @@ void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std:
     add(sim, u"WEATHER_MANAGER", nullptr);                                       // 9: update not ported
     auto& raceManagerNode = static_cast<GameObjectProxy&>(
         add(sim, u"RACE_MANAGER", [this](float dt) { updateRaceManager(dt); })); // 11
+    // RaceManager::shutdown (0x140141320): ReplayManager's hasLoadedReplay
+    // false (ReplayManager not ported).
+    raceManagerNode.onShutdown = [this] {
+        if (raceManager) raceManager->shutdown(false);
+    };
     raceManagerNode.onRenderHUD = [this](float) { renderRaceManagerHUD(); };
     // RaceManager::loadSessions → initOffline: initLighting's SunAnimator,
     // loadTrack's TrackAvatar (named after the track), addCar's CarAvatar.
@@ -588,6 +613,14 @@ void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std:
     // lights over the scene.
     auto& lights = static_cast<GameObjectProxy&>(add(sim, u"STARTING_LIGHTS", nullptr));
     lights.onRenderHUD = [this](float) { renderStartingLightsHUD(); };
+    // 32: JsonOutputFile (ctor 0x14010c0e0), its handler on the race
+    // manager's evOnSessionEnd. No update or shutdown of its own: Sim::
+    // shutdown writes the file.
+    if (raceManager && physicsSession && trackAvatar) {
+        jsonOutputFile.emplace(*raceManager, ks::widen(trackName), ks::widen(trackAvatar->getConfig()));
+        jsonOutputFile->cars.push_back({carAvatar.guid, carAvatar.driverInfo.name, carAvatar.unixName, carAvatar.currentSkin});
+        add(sim, u"JSON_OUTPUT_FILE", nullptr);
+    }
     add(sim, u"PIT_STOP", [this](float dt) { updatePitStop(dt); });             // 37
     add(sim, u"DrivingAIDSManager", [this](float) { updateDrivingAssists(); }); // 42
     add(sim, u"VIRTUAL_MIRROR_RENDERER", [this](float) { updateVirtualMirror(); }); // 47
@@ -615,6 +648,22 @@ void Sim::setModeGlobalCameraIndex() {
     if (cameraMode == CameraMode::Cockpit) currentGlobalCameraIndex = 0;
     else if (cameraMode == CameraMode::Drivable && drivableCamera)
         currentGlobalCameraIndex = static_cast<int>(drivableCamera->currentMode) + static_cast<int>(DrivableCamera::Chase2);
+}
+
+void Sim::shutdown() {
+    // ksgui::GameScreen::shutdown (0x1402510c0: the apps' visibility, each
+    // Form's vtable +0xb0) and ESCMenu::onShutdown (0x1400fdf80: the setup
+    // saved to setups/<car>/generic/last.ini) are not ported.
+    writeOutputJson();
+    // The user FF gain written to Documents/Assetto Corsa/cfg/user_ff.ini
+    // ([unixName] VALUE = "%0.3f", WritePrivateProfileStringW): not ported
+    // (no profile writer).
+}
+
+void Sim::writeOutputJson() {
+    // The first game object that is a JsonOutputFile (__RTDynamicCast) →
+    // writeOutputFile.
+    if (jsonOutputFile) jsonOutputFile->writeOutputFile();
 }
 
 void Sim::systemMessage(const std::string& title, const std::string& text) {

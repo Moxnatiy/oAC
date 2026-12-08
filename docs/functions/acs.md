@@ -1431,6 +1431,92 @@ the comparison from the disassembly of `_Insertion_sort1` (0x14006b2e0).
 Ported: `src/app/car_node_sorter.h`, `session_view.cpp` (CARS),
 `sim.cpp`; test `tests/test_car_node_sorter.cpp`.
 
+### The session's exit: `RaceManager::shutdown`, `Sim::shutdown`, `JsonOutputFile` — ported 2026-12-08
+
+Decompilations: `ghidra_projects/decomp/sim_shutdown.c`,
+`json_output_file.c`, `shutdown_gui.c`; the lap loop's bounds and the
+later loops' starts from `disasm_jof.txt`. Game::run's shutdown walk goes
+children first (ksGame.md), so the RACE_MANAGER node's shutdown runs before
+the ACS_SIM node's: the session is finalized, then the file written.
+
+* **`RaceManager::shutdown`** (0x140141320, 33 bytes): `sim->replayManager`
+  (Sim +0x1b0) not null and its `hasLoadedReplay` (+0xb8) false → tail
+  jump to `finalizeCurrentSession` (0x140136b30), which raises
+  `evOnSessionEnd`.
+* **`Sim::shutdown`** (0x14019e9e0): `gameScreen` → `ksgui::GameScreen::
+  shutdown` (0x1402510c0: each `oldAppsOpened` index's control
+  `setVisible(true)`, then every Form child's vtable +0xb0); `escMenu` →
+  `ESCMenu::onShutdown` (0x1400fdf80: with a SetupScreen, car 0 and a
+  ReplayManager without a loaded replay, `createFolder` of
+  `Documents\Assetto Corsa\setups`, `…\setups\<unixName>`, `…\generic`,
+  then `SetupScreen::saveSetupAbsolutePath(…\generic\last.ini)`);
+  `writeOutputJson`; `swprintf_s(50, L"%0.3f", car 0's getUserFFGain)` →
+  `WritePrivateProfileStringW(car 0's unixName, L"VALUE", it,
+  getDocumentPath() + L"/Assetto Corsa/cfg/user_ff.ini")`.
+* **`Sim::writeOutputJson`** (0x14019f950): the first game object of the
+  Sim that `__RTDynamicCast`s to JsonOutputFile → `writeOutputFile`.
+* **The user FF gain's reader**: `CarAvatar::initCommonPostPhysics`'s end
+  (after DynamicCarEffects), guid 0 only: `INIReaderDocuments(L"cfg/
+  user_ff.ini", false)` ready and `hasSection(unixName)` → `setUserFFGain(
+  getFloat(unixName, L"VALUE"))`, `User FF gain loaded and set to %f`.
+
+**`JsonOutputFile`** (acs.pdb 0xc0: GameObject, `sim` 0x58,
+`currentSessionType` 0x60, `root` 0x68, `sessions` 0x88, `sessionCounter`
+0xa8), the Sim's child 32 "JSON_OUTPUT_FILE":
+
+* **ctor** (0x14010c0e0): `sessionCounter.resize(getSessionCount())`; root
+  `"track"` = the TrackAvatar's name, or `name + "-" + getConfig()` when
+  the config is not empty (not escaped); `"number_of_sessions"`; a handler
+  on `evOnSessionEnd` (lambda 3b84ba4a, `_Do_call` 0x14010c4f0 → a jump to
+  `endSession`).
+* **`endSession(ev)`** (0x14010d310): an Object: `"event"` =
+  `sessionCounter[getCurrentSessionIndex()]`, `"name"` (escaped),
+  `"type"` (int), `"lapsCount"` (`laps`), `"duration"` (`durationMinutes`,
+  Value(float) 0x14023cbb0); `Sim::client` null → `offlineEndSession`,
+  else `onlineEndSession` (0x14010e1b0, not read); the counter + 1; the
+  Object appended to `sessions`.
+* **`offlineEndSession(o, ev)`** (0x14010d730): `lapTotals` (int, one per
+  car, 0) and `best` (JSONLap {lapCount 0, lapTime 0xffffffff} —
+  `_Uninit_def_fill_n` 0x14010c000). Per car i (Sim::cars order), when
+  `ev.result.laps` is not empty: a copy of `laps[i]` (by index, 0x14010d839);
+  `limit = count >= session.laps ? session.laps : count` (signed: CMP;
+  CMOVGE 0x14010d883), 0 → count; for j < limit (unsigned): an Object
+  `"lap"` j, `"car"` guid, `"sectors"` (the splits), `"time"` = −1 when
+  the lap is invalid and the session is not a Race (OR EDX,−1 at
+  0x14010da4f) else the time, `"cuts"`, `"tyre"` (the compound, escaped),
+  appended to `laps`; then `time < best[guid].lapTime` (unsigned) and
+  `time ≠ 0` and `isValid` → `best[guid] = {j, time}`; `lapTotals[guid]` + 1.
+  Then `"laps"`, `"lapstotal"`, `"bestLaps"` (per car i: `{"car" i, "time",
+  "lap"}` of `best[guid]`, only when the time ≠ −1), and for a Race
+  `"raceResult"` (`result.positions`). Both later loops start at 0 (EBX /
+  R15D zeroed; the decompiler's reuse of one variable reads otherwise).
+* **`writePlayers`** (0x14010edb0): root `"players"`, per car `"name"`
+  (driverInfo.name), `"car"` (unixName), `"skin"` (`Path::getFileName(
+  getCurrentSkin())`), each escaped.
+* **`addExtraSessionInfo`** (0x14010c5e0): an Array: for the session type
+  TimeAttack (`"timeattack"`, `"points"`), Drift (`"drift"`, `"points"`,
+  `"combos"`, `"levels"` = currentLevel + 1), Drag (`"drag"`, `"total"`,
+  `"wins"`, `"runs"`, `"reaction_time"` = carStatus[0] +0x2c · 1000
+  (0x447a0000), −1 (0xbf800000) above 100000 (0x47c35000), `"max_speed"`)
+  when that game object exists; the first GameMode child with
+  `conditions.size() ≥ 0` → `"special_event"` (`"guid"`, `"max"`,
+  `"tier"`); always `{"name": "bestlap", "time":
+  getInstanceBestLap(getCar(0))}`; root `"extras"`.
+* **`writeOutputFile`** (0x14010ecc0): writePlayers, root `"sessions"`,
+  addExtraSessionInfo, `FileWriter::WriteFile(getDocumentPath() +
+  L"\\Assetto Corsa\\out\\race_out.json")`.
+
+**Measured**: the original's own race_out.json (2026-11-26, magione,
+lotus_elise_sc, a one-lap race left before its end) against ours after a
+session of the same race.ini: byte-identical — `\r\n` line ends included
+(ksCommon.md, FileWriter) — but for the skin, which initOffline draws at
+random (ours drew another).
+
+Ported: `src/app/json_output_file.h`, `race_manager.h` (shutdown),
+`sim.cpp` (shutdown, writeOutputJson, the reader, CarAvatar's unixName /
+currentSkin / driverInfo), `game_object_proxy.h` (`onShutdown`); test
+`tests/test_json_output_file.cpp`.
+
 ### `Sim::update`'s listener block (0x14019f39d–0x14019f64c) — ported 2026-12-05
 
 After `stepPhysicsEvent` and the FormRenderStats lines (`+0x1c0` = the

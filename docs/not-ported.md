@@ -97,18 +97,24 @@ ported") and are added here when a port meets them again.
 | who writes `CarAvatar::wasInPitlane` (+0x1295) | not read | the pit lane tracking | false (the ctor's): getRaceText's pit-open text shows whenever the window is open |
 | renderHUD's pause menu, replay mode, end-session displayer | — | PauseMenu, ReplayManager, EndSessionDisplayer | not visible, off, absent |
 | `RaceManager::~RaceManager` | 0x1401332f0 | — | members' destructors |
-| `RaceManager::shutdown` (~650 decompiled lines: it inlines more than a teardown) | 0x140141320 | not read | nothing runs at shutdown |
+| `RaceManager::shutdown`'s `sim->replayManager->hasLoadedReplay` | 0x140141333 | ReplayManager | false: an offline session's (the benchmark's RaceManager has no cars, so finalizeCurrentSession returns at once) |
 
 ## The Sim (sim.obj)
 
 | function | address | waits on | stand-in |
 |---|---|---|---|
 | `Sim::addNetCar` | 0x140197c30 | the network (phase 8) | — |
-| `Sim::~Sim`, `Sim::shutdown` | 0x1401956d0, 0x14019e9e0 | — | members' destructors; the physics joined |
+| `Sim::~Sim` | 0x1401956d0 | — | members' destructors; the physics joined |
+| `Sim::shutdown`'s `ksgui::GameScreen::shutdown` (the apps' old visibility restored, each Form's vtable +0xb0) | 0x1402510c0 | the apps (ksGUI forms) | skipped |
+| `Sim::shutdown`'s `ESCMenu::onShutdown` → `SetupScreen::saveSetupAbsolutePath(Documents\Assetto Corsa\setups\<car>\generic\last.ini)` (with car 0 and a ReplayManager without a loaded replay; the three folders created first) | 0x1400fdf80 | the setup screen's save | not written |
+| `Sim::shutdown`'s user FF gain: `WritePrivateProfileStringW(unixName, "VALUE", "%0.3f" of getUserFFGain, Documents/Assetto Corsa/cfg/user_ff.ini)` | 0x14019ea6e | a profile writer (WritePrivateProfileStringW's file format, measured in the bottle) | not written (the reader is ported: the value read stays the file's) |
 | `Sim::nextCar`, `previousCar`, `setFocusedCarIndex` | 0x14019a740, 0x14019e180, 0x14019e6b0 | more than one car | car 0 |
 | `Sim::evOnCollisionEvent`'s and `Car::evOnCollisionEvent`'s subscribers | Sim +0xa8, Car +0xa0 | who adds handlers is not read | — | no handler: the events are raised to empty lists |
 | `Sim::unloadMeshResources` | 0x14019edd0 | not read (frees the meshes' CPU copies) | kept |
-| `Sim::getTrackData`, `getNationFlag`, `setSplashLoadingCar`, `writeOutputJson`, `addForm`, `activatePauseMenu`, `render`, `renderHUD` | 0x140199640, 0x140199350, 0x14019e7e0, 0x14019f950, 0x140197ae0, 0x140197840, 0x14019e4b0, 0x14019e4f0 | the apps, the pause menu, the output json | `renderHUD`'s start lights are in main.cpp's drawSplash |
+| `Sim::getTrackData`, `getNationFlag`, `setSplashLoadingCar`, `addForm`, `activatePauseMenu`, `render`, `renderHUD` | 0x140199640, 0x140199350, 0x14019e7e0, 0x140197ae0, 0x140197840, 0x14019e4b0, 0x14019e4f0 | the apps, the pause menu | `renderHUD`'s start lights are in main.cpp's drawSplash |
+| `JsonOutputFile::onlineEndSession` (endSession's, Sim::client set) | 0x14010e1b0 | ACClient (phase 8) | offlineEndSession always |
+| `JsonOutputFile::addExtraSessionInfo`'s timeattack / drift / drag entries and the GameMode's `special_event` | 0x14010c5e0 | TimeAttack, DriftMode, DragMode, GameMode | absent (getGameObject finds none): only `bestlap` |
+| `JsonOutputFile` in the benchmark (initReplay's cars) | 0x14010c0e0 | the replay's cars as CarAvatars | not made: no race_out.json |
 
 ## The renderer (KunosSim)
 
@@ -205,7 +211,7 @@ renderHUD theirs.
 | `ACCameraManager::setMode(eFree)`'s tail: `setAudioDistanceScale`, `evOnCameraSelectedIndex`, the `randomMode` reset; `isKeyboardCameraControlEnabled`'s writers | 0x1400340d0 | `Sim::onKeyDown` F7 | setMode's tail not read in order; the camera apps | F7 sets the mode and the near plane only (`CameraMouseControl::setAudioDistanceScale` is ported, not called); keyboard control always enabled |
 | `RenderWindow::hasFocus`, GetCursorPos (screen pixels) | — | `ACCameraManager::update`, `CameraMouseControlBase::mouseLook` | — | SDL's window input focus; SDL's global mouse position (points on macOS, not pixels: the look turns per point) |
 | `evOnBeginFrame`, `evOnPostUpdate`, `evOnRenderFinished` | Game +0x228, +0x210, — | `Game::onIdle` | their handlers (not read) | not triggered (`isSwappingBuffer` is true: the present) |
-| the objects' `shutdown` and deletion through the tree | 0x140242fc0, 0x1402426b0 | `Game::run`'s tail, `Game::~Game` (both run: main.cpp, ksgame::Game) | the objects as GameObjects | the walks reach only proxies (no `shutdown` of their own); the objects are destroyed by Sim's member order |
+| the objects' `shutdown` and deletion through the tree | 0x140242fc0, 0x1402426b0 | `Game::run`'s tail, `Game::~Game` (both run: main.cpp, ksgame::Game) | the objects as GameObjects | the walks reach proxies: ACS_SIM's and RACE_MANAGER's run Sim::shutdown and RaceManager::shutdown (`onShutdown`), the others have none; the objects are destroyed by Sim's member order |
 | `Game::run`'s `evOnShutdownRequested`; Game::Game's resize lambda `c037992b` → `GraphicsManager::onResize` | 0x140242eb0; 0x1402420f0 | Game::run; RenderWindow's evOnResize | their handlers; GraphicsManager::onResize (row above) | not triggered; no resize handling. The close lambda `0af82e1d` (0x1402420e0: isClosing = true) is ported: SDL's quit sets `Game::isClosing` |
 | `GameObject::getGameObject<T>` lookups | e.g. 0x14006bfb0 | the objects that find the Sim, the CarAvatar, the PhysicsAvatar … by type (one instantiation per type; callers not counted) | the same | members of `Sim` reached directly |
 | the TrackObjects (ROOT's children before the Sim), the Sim's unported children, the cameras as ACCameraManager's children, the DriverModels as nodes | — | — | their ports | not in the tree; ACCameraManager's mode switch is one proxy (`CAMERA_MANAGER`); the DriverModels update at the end of CarAvatar::update (car_avatar.cpp), which is their place as its first children |

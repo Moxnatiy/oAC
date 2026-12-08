@@ -149,8 +149,17 @@ void FileWriter::Write(const Node& n) {
     w.writeNode(n, 0);
     std::ofstream out(Path::platformPath(filename), std::ios::binary | std::ios::trunc);
     if (!out) return;
+    // The wfstream is opened out|trunc without binary: the CRT's text mode
+    // writes every '\n' as "\r\n" (measured: the original's race_out.json
+    // begins 0d 0a 7b 0d 0a). Ours opens binary and does it here.
     const std::vector<char> bytes = ksEncodeUtf8(w.result);
-    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    std::vector<char> text;
+    text.reserve(bytes.size() + bytes.size() / 8);
+    for (char c : bytes) {
+        if (c == '\n') text.push_back('\r');
+        text.push_back(c);
+    }
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
 void FileWriter::WriteFile(const wstring& filename, const Node& n) {

@@ -571,6 +571,7 @@ int main(int argc, char** argv) {
         // Sim::update (0x14019ef90).
         auto* simNode = gameTree.root->addGameObject(
             new app::GameObjectProxy(u"ACS_SIM", &gameTree, [&sim](float dt) { sim.update(dt); }));
+        static_cast<app::GameObjectProxy*>(simNode)->onShutdown = [&sim] { sim.shutdown(); };
         sim.addGameObjects(gameTree, *simNode, track, car, documents);
         // Sim::Sim's game->keyboard->addGodListener(this) (0x1401944df).
         keyboard.addGodListener(&sim);

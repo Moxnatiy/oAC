@@ -12,7 +12,14 @@ namespace oac::ks::Path {
 
 namespace fs = std::filesystem;
 
-std::string platformPath(const wstring& p) { return narrow(p); }
+std::string platformPath(const wstring& p) {
+    // The original's paths are Windows paths: a backslash separates as '/'
+    // does (JsonOutputFile::writeOutputFile's race_out.json path). Windows
+    // takes '/' too, so every backslash becomes '/'.
+    wstring q = p;
+    std::replace(q.begin(), q.end(), u'\\', u'/');
+    return narrow(q);
+}
 
 void createFolder(const wstring& p) {
     std::error_code ec;

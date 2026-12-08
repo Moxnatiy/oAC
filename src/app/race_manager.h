@@ -170,6 +170,14 @@ public:
 
     // finalizeCurrentSession (0x140136b30), offline.
     void finalizeCurrentSession();
+    // shutdown (0x140141320; the RACE_MANAGER node's, from Game::run's
+    // shutdown walk): sim->replayManager (Sim +0x1b0) set and its
+    // hasLoadedReplay (+0xb8) false → finalizeCurrentSession (a tail
+    // jump). ReplayManager is not ported (docs/not-ported.md): the caller
+    // passes hasLoadedReplay — false in an offline session.
+    void shutdown(bool replayLoaded) {
+        if (!replayLoaded) finalizeCurrentSession();
+    }
     // OnSessionEndEvent (0xe8) and the history; getSessionHistory(i)
     // (0x140139cf0): the entry, or an empty one.
     struct OnSessionEndEvent {

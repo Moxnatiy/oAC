@@ -23,6 +23,7 @@
 #include "car_animations.h"
 #include "car_audio_fmod.h"
 #include "car_avatar.h"
+#include "json_output_file.h"
 #include "car_brake_lights.h"
 #include "car_fake_shadow.h"
 #include "car_mirror_manager.h"
@@ -207,6 +208,13 @@ public:
     // listeners, the change-camera action, the replay's play state (not
     // ported).
     void update(float dt);
+    // Sim::shutdown (0x14019e9e0; the ACS_SIM node's, last in the shutdown
+    // walk): GameScreen::shutdown and ESCMenu::onShutdown (not ported),
+    // writeOutputJson, the user FF gain into cfg/user_ff.ini (not ported).
+    void shutdown();
+    // writeOutputJson (0x14019f950): the Sim's first JsonOutputFile child →
+    // writeOutputFile.
+    void writeOutputJson();
     // setMode(eCockpit, false, false) (ACCameraManager::setMode 0x1400340d0)
     // as F1 and Sim::update's change-camera action call it.
     void setModeCockpit();
@@ -280,6 +288,7 @@ public:
     // lights.
     std::optional<CameraFade> cameraFade;
     std::optional<RaceManager> raceManager;
+    std::optional<JsonOutputFile> jsonOutputFile; // the Sim's "JSON_OUTPUT_FILE" child
     std::optional<StartingLights> startingLights;
     std::optional<SessionView> session;
     std::optional<SunAnimator> sunAnimator;

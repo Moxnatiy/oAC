@@ -367,7 +367,9 @@ object, 1 → array, 2 → value), writeObject 0x14023e1f0 (`\n` + depth tabs +
 node at depth + 1; `\n` + depth tabs + `}`), writeArray 0x14023e080 (`[`,
 children joined by `, `, `]`), writeValue 0x14023e640 (Iswstring → quoted,
 nothing escaped). `FileWriter::Write` 0x14023d900: a wfstream (out|trunc)
-with codecvt_utf8, the text; `WriteFile` 0x14023dba0 (static). Callers:
+with codecvt_utf8, the text — no `binary`, so the CRT's text mode writes
+every `\n` as `\r\n` (the original's race_out.json begins `0d 0a 7b 0d
+0a`, 2026-12-08); `WriteFile` 0x14023dba0 (static). Callers:
 JsonOutputFile::writeOutputFile, WarningReporter::shutdown.
 
 ## `TagDocumentReader` (TagDocumentReader.obj)

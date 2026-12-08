@@ -311,6 +311,17 @@ public:
     CarPhysicsInfo physicsInfo;               // 0xe40
     std::vector<physics::WingState> wingsStatus; // 0xfa0
     int guid = 0;                             // 0x1158: the car's index (car 0: the player)
+    ks::wstring unixName;                     // 0x138: the car's folder name
+    ks::wstring currentSkin;                  // CarAvatar::currentSkin: the skin folder's name (getCurrentSkin 0x140096eb0)
+    // DriverInfo (acs.pdb, 0x80): setDriverInfo (0x1400da0b0) from
+    // initOffline's [CAR_n] DRIVER_NAME and NATION_CODE; team and
+    // nationality set "" there.
+    struct DriverInfo {
+        ks::wstring name;        // 0x0
+        ks::wstring team;        // 0x20
+        ks::wstring nationality; // 0x40
+        ks::wstring nationCode;  // 0x60 — not used yet
+    } driverInfo;
     float userFFGain = 1.0f;                  // CarAvatar::userFFGain
     core::vec3f graphicsOffset{};             // CarAvatar::graphicsOffset
     core::vec3f mirrorPosition{};             // 0x120: initMirrorPosition (the ctor's and initCommon's 0 first)
