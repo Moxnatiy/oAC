@@ -38,6 +38,8 @@ bool Sim::load(SimContext& c) {
     gfx::Device* device = &c.device;
     gfx::Screen2D& screen = c.screen;
     ui::GUI& gui = c.gui;
+    gui_ = &gui;
+    benchmarkMode = bench.has_value();
     ui::TextureStore& guiTextures = c.guiTextures;
     SplashScreen& splash = c.splash;
     const std::function<void(float)>& presentSplash = c.presentSplash;
@@ -490,6 +492,7 @@ bool Sim::load(SimContext& c) {
 void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std::string& trackName,
                          const std::string& carName, const std::filesystem::path& documents) {
     audioEngine = game.audioEngine;
+    game_ = &game;
     // ksGame.md, "What the tree holds": the Sim's children in the order
     // Sim::Sim and RaceManager::initOffline add them, those ported, each as
     // a proxy (game_object_proxy.h) with the original's name. Each body
@@ -588,6 +591,100 @@ void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std:
     // CarAvatar::onPostLoad's CAR_FAKE_SHADOW (the car's last child): its
     // update is not ported.
     add(car, u"CAR_FAKE_SHADOW", nullptr);
+}
+
+void Sim::setModeCockpit() {
+    // ACCameraManager::setMode(eCockpit, false, false) (0x1400340d0): from
+    // eCockpit → eDrivable; from eDrivable → CameraDrivableManager::
+    // nextMode, back to eCockpit when it wraps past eDash; from anything
+    // else → lastDrivingMode. Then eCockpit / eDrivable become
+    // lastDrivingMode.
+    if (!onBoardCamera || !drivableCamera) return;
+    if (cameraMode == CameraMode::Cockpit) cameraMode = CameraMode::Drivable;
+    else if (cameraMode == CameraMode::Drivable)
+        cameraMode = drivableCamera->nextMode() ? CameraMode::Cockpit : CameraMode::Drivable;
+    else cameraMode = lastDrivingMode;
+    if (cameraMode == CameraMode::Cockpit || cameraMode == CameraMode::Drivable) lastDrivingMode = cameraMode;
+}
+
+void Sim::systemMessage(const std::string& title, const std::string& text) {
+    std::printf("SYSTEM MESSAGE (not ported): %s: %s\n", title.c_str(), text.c_str());
+}
+
+void Sim::update(float dt) {
+    // benchmarkMode (the global 0x141559c12, 0x14019efd8): game->gui
+    // ->isActive = false every frame.
+    if (benchmarkMode && gui_) gui_->isActive = false;
+    // connectedCarsCount (+0x1fc): 0, then one per CarAvatar::isConnected
+    // (0x1400d8b40) car — car 0, never disconnected.
+    connectedCarsCount = 0;
+    if (physicsSession) ++connectedCarsCount;
+    runMainThreadFunctions();
+    // CarNodeSorter::sort(carsNode) (0x14006be30): not ported (one car).
+    // The console (+0x228) is not ported (never visible): with car 0's
+    // controls provider, its keyboardEnabled (+0x13) set true when false;
+    // Node::setActive(cameraManager, !console visible) — active.
+    if (physicsSession)
+        if (physics::ICarControlsProvider* p = physicsSession->car().controlsProvider(); p && !p->keyboardEnabled)
+            p->keyboardEnabled = true;
+    stepPhysicsEvent();
+
+    // FormRenderStats' figures (0x14019f1e0–0x14019f39d). The blend factor
+    // is dt clamped to [0, 1] (COMISS against 1.0f 0x1414196f0 and 0).
+    const float a = dt > 1.0f ? 1.0f : (dt >= 0.0f ? dt : 0.0f);
+    if (physicsAvatar) {
+        // simulationOccupancy += ((float)occupancy (CVTDQ2PS) − it) · a.
+        const float occ = renderStats.simulationOccupancy;
+        renderStats.simulationOccupancy = (static_cast<float>(physicsAvatar->occupancy) - occ) * a + occ;
+    }
+    if (game_) {
+        // cpuTime: (float)((stats.cpuTime / (double)(dt · 1000.0f)) · 100.0)
+        // (0x141419720, 0x1404ad318), blended the same way.
+        const float cpu = renderStats.cpuTime;
+        const double frameMS = static_cast<double>(dt * 1000.0f);
+        const float now = static_cast<float>((game_->stats.cpuTime / frameMS) * 100.0);
+        renderStats.cpuTime = (now - cpu) * a + cpu;
+    }
+    // ≥ 99.0f (0x1404d967c): SystemMessage "WARNING" / L"CPU OCCUPANCY > 99% "
+    // (0x1404d8690), every frame it holds.
+    if (renderStats.simulationOccupancy >= 99.0f) systemMessage("WARNING", "CPU OCCUPANCY > 99% ");
+    if (game_) renderStats.renderAudioTime = static_cast<float>(game_->stats.renderAudioTime); // CVTPD2PS
+    if (physicsAvatar) {
+        // min(physicsLateLoops (+0x30c), 10000) as a float (CVTSI2SS of the
+        // zero-extended 64-bit value).
+        const unsigned late = physicsAvatar->physicsLateLoops < 10000u ? physicsAvatar->physicsLateLoops : 10000u;
+        renderStats.physicsLate = static_cast<float>(static_cast<std::int64_t>(late));
+    }
+
+    // The cars' listener priority and distance, then getPerformanceStats.
+    updateCarAudioListeners();
+    if (audioEngine) {
+        const audio::AudioStats s = audioEngine->getPerformanceStats();
+        renderStats.fmodUpdateUsage = s.updateCpuUsage; // +0x18 → +0x1c8
+        if (audioPerformanceSpew) {
+            // swprintf of the CHANNELS line (0x1404d86c0) to
+            // OutputDebugStringW (a debugger's, not ported), then the
+            // "Audio performance stats|…" line (0x1404d87d0) through
+            // printf("%S\n"). Each float as a double; the render time is
+            // game->stats.renderAudioTime.
+            const double renderMS = game_ ? game_->stats.renderAudioTime : 0.0;
+            std::printf("Audio performance stats|%d|%f|%f|%f|%f|%f|%f|%f\n", s.numChannels,
+                        static_cast<double>(s.commandQueueUsage), static_cast<double>(s.commandQueueStallTime),
+                        static_cast<double>(s.handleUsage), static_cast<double>(s.handleStallTime), renderMS,
+                        static_cast<double>(s.dspCpuUsage), static_cast<double>(s.updateCpuUsage));
+        }
+    }
+
+    // changingCameraTrigger (+0x270): car 0's physicsState.actionsState
+    // bit 5 (DriverActions::ChangingCamera) through ignoreSubsequentTrue —
+    // on its press, the ACCameraManager among the Sim's children
+    // (__RTDynamicCast) gets setMode(eCockpit, false, false).
+    if (physicsSession) {
+        const bool changing = ((static_cast<unsigned>(carAvatar.physicsState.actionsState) >> 5) & 1u) != 0;
+        if (changingCameraTrigger.ignoreSubsequentTrue(changing)) setModeCockpit();
+    }
+    // The ReplayManager's first byte set (its replay mode) →
+    // updatePlayState(dt) (0x14015b9a0): the replay is not ported.
 }
 
 void Sim::renderRaceManagerHUD() {
@@ -835,17 +932,8 @@ void Sim::onKeyDown(const ksgame::OnKeyEvent& e) {
         break;
     case 0x70:
         // VK_F1: SystemMessage::clearMessage (not ported), then
-        // setMode(eCockpit) at once (ACCameraManager::setMode 0x1400340d0):
-        // from eCockpit → eDrivable; from eDrivable →
-        // CameraDrivableManager::nextMode, back to eCockpit when it wraps
-        // past eDash; from anything else → lastDrivingMode. Then eCockpit /
-        // eDrivable become lastDrivingMode.
-        if (!onBoardCamera || !drivableCamera) break;
-        if (cameraMode == CameraMode::Cockpit) cameraMode = CameraMode::Drivable;
-        else if (cameraMode == CameraMode::Drivable)
-            cameraMode = drivableCamera->nextMode() ? CameraMode::Cockpit : CameraMode::Drivable;
-        else cameraMode = lastDrivingMode;
-        if (cameraMode == CameraMode::Cockpit || cameraMode == CameraMode::Drivable) lastDrivingMode = cameraMode;
+        // setMode(eCockpit) at once.
+        setModeCockpit();
         break;
     case 0x76:
         // VK_F7: with allowFreeCamera (Sim +0x200), setMode(eFree, false,

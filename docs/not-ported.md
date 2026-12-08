@@ -209,7 +209,9 @@ renderHUD theirs.
 | `Game::run`'s `evOnShutdownRequested`; Game::Game's resize lambda `c037992b` → `GraphicsManager::onResize` | 0x140242eb0; 0x1402420f0 | Game::run; RenderWindow's evOnResize | their handlers; GraphicsManager::onResize (row above) | not triggered; no resize handling. The close lambda `0af82e1d` (0x1402420e0: isClosing = true) is ported: SDL's quit sets `Game::isClosing` |
 | `GameObject::getGameObject<T>` lookups | e.g. 0x14006bfb0 | the objects that find the Sim, the CarAvatar, the PhysicsAvatar … by type (one instantiation per type; callers not counted) | the same | members of `Sim` reached directly |
 | the TrackObjects (ROOT's children before the Sim), the Sim's unported children, the cameras as ACCameraManager's children, the DriverModels as nodes | — | — | their ports | not in the tree; ACCameraManager's mode switch is one proxy (`CAMERA_MANAGER`); the DriverModels update at the end of CarAvatar::update (car_avatar.cpp), which is their place as its first children |
-| `Sim::update` beyond the drain of the main-thread functions and `stepPhysicsEvent` | 0x14019ef90 | the walk (the Sim's node) | — (read in part: connected cars, CarNodeSorter::sort, the camera manager's active flag, the audio listener) | only `runMainThreadFunctions`, then `stepPhysicsEvent` |
+| `CarNodeSorter::sort` | 0x14006be30 | `Sim::update` | not read (the cars' draw order; one car) | skipped |
+| `Sim::update`'s console branch (+0x228 visible: keyboard off, camera manager inactive) | 0x14019f0cd | `Sim::update` | Console | the hidden branch always |
+| `ReplayManager::updatePlayState` | 0x14015b9a0 | `Sim::update` | ReplayManager | skipped |
 
 ## ksAudioFMOD (src/audio) — Kunos's layer ported, FMOD the user's
 
@@ -235,7 +237,8 @@ What feeds it is not, yet:
 
 | function / part | address | called by | waits on | stand-in now |
 |---|---|---|---|---|
-| `Sim::update`'s FormRenderStats lines around the listener block (`+0x1bc`..`+0x1c8`: the physics' time, the cars count clamped to 10000, the audio's CPU from `getPerformanceStats`) and `audioPerformanceSpew` (+0x202) | 0x14019f1e0–0x14019f837 | `Sim::update` | FormRenderStats (ksGUI), the performance app | not computed; `updateCarAudioListeners` runs without them |
+| `ksgui::FormRenderStats` (the form that shows `Sim::update`'s figures) | — | `Sim::Sim` | ksGUI's forms | the figures kept in `Sim::RenderStats`, shown by nobody |
+| who sets `Sim::audioPerformanceSpew` (+0x202); its `OutputDebugStringW` line | 0x14019f79d | `Sim::update` | not read; a debugger's output | false; the printf line is ported |
 | `std::_Sort<Sim::CarItemCmp>`'s introsort past 32 cars (`_Unguarded_partition` 0x14032b470, `_Median` 0x140191630, the heap fallback) | 0x1401918e0 | `Sim::update` (0x14019f5c8) | opponents (more than one car) | `std::stable_sort`: equal to `_Insertion_sort` (0x14032b240) up to 32 cars |
 | who writes `AudioEngine::reverbValue` (+0x70) | not read | — | TrackAudio (likely; not read) | 0: engine_ext at its plain volume and played only on external sounds |
 | `evOnDownshiftProtection`'s trigger | not read | Car (the drivetrain's protection) | that event's port | `onDownshiftProtection` is never called |

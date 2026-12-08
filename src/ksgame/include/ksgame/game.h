@@ -65,6 +65,19 @@ public:
     // Game::Game's AudioEngine (null with [SETTINGS] ENABLE_AUDIO=0); owned
     // by main (src/audio).
     audio::AudioEngine* audioEngine = nullptr; // +0x148
+    // acs.pdb GameStats (+0x150, 0x28): Game::onIdle's ksGetQPTTime
+    // intervals in ms (0x140242730). t0 before Game::update, t1 after it
+    // and evOnPostUpdate, t2 after beginScene and Game::render, t3 after
+    // GUI::render, renderHUD and evOnPostGui; t4 / t5 around renderAudio
+    // and AudioEngine::update. Game::Game zeroes them (0x14024192f).
+    struct GameStats {
+        double cpuTime = 0.0;         // +0x0: t3 − t0 (0x140242983)
+        double updateTime = 0.0;      // +0x8: t1 − t0 (0x140242860)
+        double renderHUDTime = 0.0;   // +0x10: t3 − t2 (0x140242991)
+        double renderTime = 0.0;      // +0x18: t2 − t1 (0x1402428d8)
+        double renderAudioTime = 0.0; // +0x20: (double)(float)(t5 − t4) (0x140242a1a)
+    };
+    GameStats stats;            // +0x150
     GameObject* root = nullptr; // +0x178
     bool isClosing = false;     // +0x270
 };

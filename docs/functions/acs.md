@@ -1338,6 +1338,63 @@ ambient, road); `mutex` +0x418; `currentStates` +0x440; `wingStates` +0x458;
 `Sim::update` (0x14019ef90) pops until empty after counting the connected
 cars and before `CarNodeSorter::sort`.
 
+### `Sim::update` (0x14019ef90) whole — ported 2026-12-08
+
+`ghidra_projects/disasm_sim_update.txt`, `decomp/sim_all.c`. The ACS_SIM
+node's update, in order:
+
+1. `benchmarkMode` (the global 0x141559c12, 0x14019efd8) →
+   `game->gui->isActive` (+0x180, +0x8) = false, every frame.
+2. `connectedCarsCount` (+0x1fc) = 0, +1 per `cars` entry with
+   `CarAvatar::isConnected` (0x1400d8b40).
+3. `chFunctions` drained (below).
+4. `CarNodeSorter::sort(carsNode)` (0x14006be30) — not ported.
+5. The console (+0x228) by its first byte (visible): hidden → car 0's
+   controls provider, when there is one, gets `keyboardEnabled` (+0x13)
+   true if it was false; visible → false if it was true. Then
+   `Node::setActive(cameraManager, !visible)` (0x14019f1d3).
+6. `stepPhysicsEvent` (0x14019f1db).
+7. FormRenderStats (+0x258), `a` = dt clamped to [0, 1] (COMISS with 1.0f
+   0x1414196f0, then 0; NaN → 0):
+   `simulationOccupancy = ((float)physicsAvatar->occupancy − old) · a +
+   old` (CVTDQ2PS, SUBSS, MULSS, ADDSS); `cpuTime = ((float)((game->
+   stats.cpuTime / (double)(dt · 1000.0f)) · 100.0) − old) · a + old`
+   (0x141419720 = 1000.0f, 0x1404ad318 = 100.0, CVTPD2PS). The new
+   occupancy ≥ 99.0f (0x1404d967c) → `SystemMessage::addMessage("WARNING",
+   L"CPU OCCUPANCY > 99% " (0x1404d8690), eDefault)` every frame it holds.
+   `renderAudioTime = (float)game->stats.renderAudioTime`; `physicsLate =
+   (float)min(physicsAvatar->physicsLateLoops (+0x30c), 10000)`.
+8. The listener block (below), then `getPerformanceStats`: its
+   `updateCpuUsage` (+0x18) → `fmodUpdateUsage` (+0x1c8). With
+   `audioPerformanceSpew` (+0x202; its writer not found) two lines: the
+   CHANNELS line (0x1404d86c0) through `swprintf` to `OutputDebugStringW`,
+   and L"Audio performance stats|%d|%f|%f|%f|%f|%f|%f|%f" (0x1404d87d0)
+   through `printf("%S\n")` — numChannels, commandQueueUsage,
+   commandQueueStallTime, handleUsage, handleStallTime,
+   `game->stats.renderAudioTime`, dspCpuUsage, updateCpuUsage.
+9. `changingCameraTrigger` (+0x270, `Trigger::ignoreSubsequentTrue`
+   0x14023b3a0) on car 0's `physicsState.actionsState` bit 5
+   (ChangingCamera): on the press, the first of the Sim's children that
+   `__RTDynamicCast`s to ACCameraManager gets `setMode(eCockpit, false,
+   false)` (0x1400340d0) — what F1 does.
+10. The ReplayManager's first byte set → `updatePlayState(dt)`
+    (0x14015b9a0) — not ported.
+
+**GameStats** (Game +0x150, acs.pdb 0x28), written by `Game::onIdle`
+(0x140242730) from `ksGetQPTTime` (ms): t0 before `Game::update`; t1 after
+it and evOnPostUpdate → `updateTime` (+0x8, 0x140242860); t2 after
+`beginScene` and `Game::render` → `renderTime` (+0x18, 0x1402428d8); t3
+after `GUI::render`, `renderHUD` and evOnPostGui → `cpuTime` (+0x0, t3 −
+t0, 0x140242983) and `renderHUDTime` (+0x10, t3 − t2, 0x140242991); t4 / t5
+around `renderAudio` and `AudioEngine::update` → `renderAudioTime` (+0x20,
+`(double)(float)(t5 − t4)`, 0x140242a1a). Game::Game zeroes them.
+
+Ours: `Sim::update` (src/app/sim.cpp), `Sim::setModeCockpit` (shared with
+F1), `Sim::RenderStats` (the form's figures; the form is not ported),
+`ksgame::Game::stats` filled in main.cpp's frame. Checked: the app runs a
+session to a screenshot unchanged; the CPU warning, the change-camera
+action and the benchmark's GUI switch are not exercised by a test.
+
 ### `Sim::update`'s listener block (0x14019f39d–0x14019f64c) — ported 2026-12-05
 
 After `stepPhysicsEvent` and the FormRenderStats lines (`+0x1c0` = the

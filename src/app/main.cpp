@@ -568,16 +568,9 @@ int main(int argc, char** argv) {
         if (!sim.load(ctx)) return false;
         // SplashScreen::postRender: the Sim added to the root after Sim::Sim
         // returns (its own children were added inside it); its update is
-        // Sim::update's drain of the main-thread functions, then (after
-        // CarNodeSorter::sort and the controls providers, not ported)
-        // stepPhysicsEvent, then (after the FormRenderStats lines, not
-        // ported) the cars' listener priority and distance; the rest of
-        // Sim::update is not ported.
-        auto* simNode = gameTree.root->addGameObject(new app::GameObjectProxy(u"ACS_SIM", &gameTree, [&sim](float) {
-            sim.runMainThreadFunctions();
-            sim.stepPhysicsEvent();
-            sim.updateCarAudioListeners();
-        }));
+        // Sim::update (0x14019ef90).
+        auto* simNode = gameTree.root->addGameObject(
+            new app::GameObjectProxy(u"ACS_SIM", &gameTree, [&sim](float dt) { sim.update(dt); }));
         sim.addGameObjects(gameTree, *simNode, track, car, documents);
         // Sim::Sim's game->keyboard->addGodListener(this) (0x1401944df).
         keyboard.addGodListener(&sim);
@@ -701,7 +694,11 @@ int main(int argc, char** argv) {
         }
         // The splash's GameObject +0x30 is SplashScreen's own isActive.
         splashNode->isActive = splash.isActive();
+        // GameStats' clocks (Game::onIdle, ksGetQPTTime): t0 before update.
+        const double statsT0 = ks::ksGetQPTTime();
         gameTree.update(gameTree.root, dt);
+        const double statsT1 = ks::ksGetQPTTime();
+        gameTree.stats.updateTime = statsT1 - statsT0;
 
         // GraphicsManager::beginScene.
         auto frame = device->beginFrame();
@@ -788,6 +785,8 @@ int main(int argc, char** argv) {
         }
         // Game::render(root).
         gameTree.render(gameTree.root, dt);
+        const double statsT2 = ks::ksGetQPTTime();
+        gameTree.stats.renderTime = statsT2 - statsT1;
         // setScreenSpaceMode and evOnPreGUI are drawn in screen.end(). Then,
         // with isRenderingGui (Game::Game: true; its other writers not
         // searched), GUI::render — its ESCMenu::render sets the controls
@@ -806,11 +805,19 @@ int main(int argc, char** argv) {
             cameraFade->onPostGui(dt, static_cast<float>(video.width), static_cast<float>(video.height), fade);
             drawList(fade);
         }
+        {
+            const double statsT3 = ks::ksGetQPTTime();
+            gameTree.stats.cpuTime = statsT3 - statsT0;
+            gameTree.stats.renderHUDTime = statsT3 - statsT2;
+        }
         // Game::onIdle: renderAudio over the tree (no node renders audio
         // yet: CarAudioFMOD, TrackAudio not ported), then
         // AudioEngine::update(deltaT) (0x140242730).
+        const double statsT4 = ks::ksGetQPTTime();
         gameTree.renderAudio(gameTree.root, dt);
         if (audioEngine) audioEngine->update(dt);
+        // (double)(float)(t5 − t4): CVTSD2SS, CVTSS2SD (0x140242a12).
+        gameTree.stats.renderAudioTime = static_cast<double>(static_cast<float>(ks::ksGetQPTTime() - statsT4));
         // The recorded 2D over the scene, or over black before the Sim.
         screen.end(*frame, !session);
 

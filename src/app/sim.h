@@ -49,6 +49,8 @@
 #include "gfx/debug_view.h"
 #include "ksgame/game.h"
 #include "ksgame/keyboard_manager.h"
+#include "kscommon/trigger.h"
+#include "ui/gui.h"
 #include "gfx/device.h"
 #include "gfx/screen2d.h"
 #include "race_control_state.h"
@@ -197,13 +199,44 @@ public:
     // Sim::executeOnMainThread (0x140199240): into chFunctions, from any
     // thread (the physics thread's PhysicsAvatar lambdas).
     void executeOnMainThread(std::function<void()> f) { chFunctions.push(std::move(f)); }
+    // Sim::update (0x14019ef90), the ACS_SIM node's update, in its order
+    // (docs/functions/acs.md, "Sim::update"): the benchmark's GUI off, the
+    // connected cars counted, the main-thread functions, CarNodeSorter::sort
+    // (not ported), the console's keyboard switch, stepPhysicsEvent, the
+    // FormRenderStats figures and the CPU warning, the cars' audio
+    // listeners, the change-camera action, the replay's play state (not
+    // ported).
+    void update(float dt);
+    // setMode(eCockpit, false, false) (ACCameraManager::setMode 0x1400340d0)
+    // as F1 and Sim::update's change-camera action call it.
+    void setModeCockpit();
+    // FormRenderStats' figures (acs.pdb ksgui::FormRenderStats +0x1b8..
+    // +0x1c8): the form itself is not ported, Sim::update writes them.
+    struct RenderStats {
+        float cpuTime = 0.0f;             // +0x1b8
+        float simulationOccupancy = 0.0f; // +0x1bc
+        float renderAudioTime = 0.0f;     // +0x1c0
+        float physicsLate = 0.0f;         // +0x1c4
+        float fmodUpdateUsage = 0.0f;     // +0x1c8
+    };
+    RenderStats renderStats;
+    int connectedCarsCount = 0;           // +0x1fc
+    ks::Trigger changingCameraTrigger;    // +0x270
+    bool audioPerformanceSpew = false;    // +0x202: who sets it is not read
+    // Sim::Sim's benchmarkMode (the global 0x141559c12): ours, bench.
+    bool benchmarkMode = false;
+    ksgame::Game* game_ = nullptr;        // GameObject::game
+    ui::GUI* gui_ = nullptr;              // game->gui (+0x180)
+    // SystemMessage::addMessage(title, text, eDefault) (0x1401b61c0, not
+    // ported): stdout.
+    void systemMessage(const std::string& title, const std::string& text);
     // Sim::update (0x14019ef90), its drain of chFunctions: after the
     // connected-cars count and before CarNodeSorter::sort, every queued
     // function until the channel is empty.
     void runMainThreadFunctions() { chFunctions.drain(); }
     // Sim::stepPhysicsEvent (0x14019ebd0), Sim::update's call at 0x14019f1db
-    // (after the drain, CarNodeSorter::sort and the controls providers —
-    // not ported): every event popped from PhysicsEngine::eventQueue; type
+    // (after the drain, CarNodeSorter::sort and the console's keyboard
+    // switch): every event popped from PhysicsEngine::eventQueue; type
     // 0 → the evOnCollisionEvent handlers, then, for a car index in range,
     // its CarAudioFMOD's onCarHit; out of range prints "ERROR: Trying to
     // send a collision to car out of bounds: %d cars: %u".
