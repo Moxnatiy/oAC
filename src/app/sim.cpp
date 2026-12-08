@@ -167,6 +167,7 @@ bool Sim::load(SimContext& c) {
         }
     }
     request.trackAvatar = trackAvatar ? &*trackAvatar : nullptr;
+    request.carAvatar = &carAvatar;
     session = app::loadSessionView(request);
     // TrackAvatar's ctor ends with the best-lap spline's length.
     if (trackAvatar && physicsSession)
@@ -434,11 +435,13 @@ bool Sim::load(SimContext& c) {
             if (mode == static_cast<int>(app::CameraMode::Cockpit) && onBoardCamera) {
                 cameraMode = app::CameraMode::Cockpit;
                 lastDrivingMode = app::CameraMode::Cockpit;
+                setModeGlobalCameraIndex();
                 return;
             }
             if (mode == static_cast<int>(app::CameraMode::Drivable) && drivableCamera) {
                 cameraMode = app::CameraMode::Drivable;
                 lastDrivingMode = app::CameraMode::Drivable;
+                setModeGlobalCameraIndex();
                 return;
             }
             if (mode != static_cast<int>(app::CameraMode::Car))
@@ -605,6 +608,13 @@ void Sim::setModeCockpit() {
         cameraMode = drivableCamera->nextMode() ? CameraMode::Cockpit : CameraMode::Drivable;
     else cameraMode = lastDrivingMode;
     if (cameraMode == CameraMode::Cockpit || cameraMode == CameraMode::Drivable) lastDrivingMode = cameraMode;
+    setModeGlobalCameraIndex();
+}
+
+void Sim::setModeGlobalCameraIndex() {
+    if (cameraMode == CameraMode::Cockpit) currentGlobalCameraIndex = 0;
+    else if (cameraMode == CameraMode::Drivable && drivableCamera)
+        currentGlobalCameraIndex = static_cast<int>(drivableCamera->currentMode) + static_cast<int>(DrivableCamera::Chase2);
 }
 
 void Sim::systemMessage(const std::string& title, const std::string& text) {
@@ -620,7 +630,8 @@ void Sim::update(float dt) {
     connectedCarsCount = 0;
     if (physicsSession) ++connectedCarsCount;
     runMainThreadFunctions();
-    // CarNodeSorter::sort(carsNode) (0x14006be30): not ported (one car).
+    // CarNodeSorter::sort (0x14006be30) on carsNode.
+    if (session && session->carsNode) session->carsNode->sort(currentGlobalCameraIndex);
     // The console (+0x228) is not ported (never visible): with car 0's
     // controls provider, its keyboardEnabled (+0x13) set true when false;
     // Node::setActive(cameraManager, !console visible) — active.

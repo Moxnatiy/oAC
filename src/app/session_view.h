@@ -9,6 +9,7 @@
 
 #include "benchmark.h"
 #include "car_lod_manager.h"
+#include "car_node_sorter.h"
 #include "driver_model.h"
 #include "gfx/debug_view.h"
 #include "model/kn5_flatten.h"
@@ -42,7 +43,7 @@ struct SessionView {
     render::Node* blurredNode = nullptr;   // Sim::blurredNode ("BLURRED")
     render::Node* trackNode = nullptr;     // Sim::trackNode ("TRACK"): the track's Model, the ideal line, the pit indicator
     render::NodeEvent* carFakeShadowsNode = nullptr; // Sim::carFakeShadowsNode ("CAR_SHADOWS")
-    render::Node* carsNode = nullptr;      // Sim::carsNode ("CARS")
+    CarNodeSorter* carsNode = nullptr;     // Sim::carsNode ("CARS")
     render::NodeEvent* beforeCarsNode = nullptr; // Sim::beforeCarsNode ("BEFORE_CARS_NODE")
     render::Node* particlesNode = nullptr;       // Sim::particlesNode ("PARTICLES_NODE")
     render::Node* carNode = nullptr; // CarAvatar's body node in `scene` (BODYTR; its matrix: the body matrix)
@@ -71,6 +72,8 @@ struct SessionRequest {
     // The session's TrackAvatar (its models' rule, its dynamic objects);
     // null: one is made here for the track and layout.
     TrackAvatar* trackAvatar = nullptr;
+    // The car's CarAvatar, registered with CARS (CarNodeSorter::addCar).
+    const CarAvatar* carAvatar = nullptr;
 };
 
 // nullopt after printing the error (the original would stop at a critical error).

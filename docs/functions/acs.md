@@ -1348,7 +1348,8 @@ node's update, in order:
 2. `connectedCarsCount` (+0x1fc) = 0, +1 per `cars` entry with
    `CarAvatar::isConnected` (0x1400d8b40).
 3. `chFunctions` drained (below).
-4. `CarNodeSorter::sort(carsNode)` (0x14006be30) — not ported.
+4. `CarNodeSorter::sort(carsNode)` (0x14006be30) — ported (below,
+   "CarNodeSorter").
 5. The console (+0x228) by its first byte (visible): hidden → car 0's
    controls provider, when there is one, gets `keyboardEnabled` (+0x13)
    true if it was false; visible → false if it was true. Then
@@ -1394,6 +1395,41 @@ F1), `Sim::RenderStats` (the form's figures; the form is not ported),
 `ksgame::Game::stats` filled in main.cpp's frame. Checked: the app runs a
 session to a screenshot unchanged; the CPU warning, the change-camera
 action and the benchmark's GUI switch are not exercised by a test.
+
+### CarNodeSorter — ported 2026-12-08
+
+acs.pdb: 0xf8 bytes, a `Node` (0x0–0xe0), `std::map<Node*, CarAvatar*>
+cars` 0xe0, `Sim* sim` 0xf0. Sim::initSceneGraph makes it as "CARS"
+(`Sim::carsNode`). Decompilation: `ghidra_projects/decomp/carnodesorter.c`;
+the comparison from the disassembly of `_Insertion_sort1` (0x14006b2e0).
+
+* **ctor** (0x14006bb60): `Node(name)`, the map empty, `sim`.
+* **`addCar(node, car)`** (0x14006bdf0): `addChild(node)` (vtable +8), then
+  `cars[node] = car`. Called by `CarAvatar::init3D` (0x1400d3b90) with the
+  car's CARNODE.
+* **`sort()`** (0x14006be30), from `Sim::update` after the main-thread
+  functions: `idx = sim->cameraManager->currentGlobalCameraIndex` (+0xdc);
+  for each child in `nodes` order, `cars[child]` (`operator[]`: a missing
+  key is inserted null and then dereferenced — every child comes through
+  addCar), `child->priority` (+0xb0) = 10 when `CarAvatar::getGuid`
+  (0x1400d3500, guid +0x1158) equals `idx`, else 0. Then
+  `std::_Sort(nodes, lambda dd0236c3…)` (0x14006b7a0); the lambda,
+  inlined, is `a->priority < b->priority` (`MOV ECX,[RDI+0xb0]; CMP
+  ECX,[RAX+0xb0]; JGE`) — ascending, so the camera's car is drawn last.
+  Up to 32 children `_Sort` is the insertion sort (stable); past 32 the
+  introsort (not ported, `std::stable_sort` in its place).
+* **`currentGlobalCameraIndex`** (ACCameraManager +0xdc): 0 in the ctor
+  (0x140031270); `setMode` (0x1400340d0) writes it after the mode switch —
+  eCockpit 0, eDrivable `cameraDrivable->currentMode + 1` (eChase2),
+  eTrack `cameraTrack->currentSet + 6`, eOnBoardFree
+  `CameraTrack::getCameraTrackCount + 6`; eCar and eFree leave it — then
+  passes it to `evOnCameraSelectedIndex`. It is a camera index, and sort
+  compares it with car guids: with the cockpit camera car 0 is last, with
+  the chase camera (index 1) car 1. Ours: `Sim::setModeGlobalCameraIndex`
+  for the two ported modes; eTrack / eOnBoardFree are not (not-ported.md).
+
+Ported: `src/app/car_node_sorter.h`, `session_view.cpp` (CARS),
+`sim.cpp`; test `tests/test_car_node_sorter.cpp`.
 
 ### `Sim::update`'s listener block (0x14019f39d–0x14019f64c) — ported 2026-12-05
 

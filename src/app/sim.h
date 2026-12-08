@@ -201,8 +201,8 @@ public:
     void executeOnMainThread(std::function<void()> f) { chFunctions.push(std::move(f)); }
     // Sim::update (0x14019ef90), the ACS_SIM node's update, in its order
     // (docs/functions/acs.md, "Sim::update"): the benchmark's GUI off, the
-    // connected cars counted, the main-thread functions, CarNodeSorter::sort
-    // (not ported), the console's keyboard switch, stepPhysicsEvent, the
+    // connected cars counted, the main-thread functions, CarNodeSorter::sort,
+    // the console's keyboard switch, stepPhysicsEvent, the
     // FormRenderStats figures and the CPU warning, the cars' audio
     // listeners, the change-camera action, the replay's play state (not
     // ported).
@@ -210,6 +210,12 @@ public:
     // setMode(eCockpit, false, false) (ACCameraManager::setMode 0x1400340d0)
     // as F1 and Sim::update's change-camera action call it.
     void setModeCockpit();
+    // The tail of ACCameraManager::setMode (0x1400341ad's switch on the new
+    // mode): eCockpit → currentGlobalCameraIndex 0; eDrivable → the
+    // drivable camera's currentMode + 1 (eChase2); eTrack / eOnBoardFree
+    // (CameraTrack: not ported) → the track set + 6 / the track camera
+    // count + 6; eCar, eFree leave it.
+    void setModeGlobalCameraIndex();
     // FormRenderStats' figures (acs.pdb ksgui::FormRenderStats +0x1b8..
     // +0x1c8): the form itself is not ported, Sim::update writes them.
     struct RenderStats {
@@ -294,6 +300,10 @@ public:
     std::optional<CameraModeStart> startCamera;
     std::optional<StartCameraOut> startCameraOut;
     CameraMode cameraMode = CameraMode::Start;
+    // ACCameraManager::currentGlobalCameraIndex (+0xdc): 0 from the ctor
+    // (0x140031270); setMode's tail writes it. CarNodeSorter::sort compares
+    // it with each car's guid.
+    int currentGlobalCameraIndex = 0;
     std::vector<CameraCarDefinition> carCameras; // CarAvatar::initCameraCar
     CameraCarManager cameraCar;
     std::optional<CarCameraOut> carCameraOut;

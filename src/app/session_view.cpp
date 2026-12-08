@@ -291,8 +291,8 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
     if (trackModel) {
         // Sim::initSceneGraph (0x140199d70): ROOT → BLURRED (TRACK,
         // SKIDMARKS, CAR_SHADOWS — a NodeEvent) and UNBLURRED
-        // (BEFORE_CARS_NODE — a NodeEvent, CARS — a CarNodeSorter here a
-        // plain Node, PARTICLES_NODE, RENDER FINISHED — a NodeEvent), each
+        // (BEFORE_CARS_NODE — a NodeEvent, CARS — a CarNodeSorter,
+        // PARTICLES_NODE, RENDER FINISHED — a NodeEvent), each
         // added in that order. Every mesh draws during the traversal
         // (Mesh::render), so this order is the draw order. The track's Model
         // goes under TRACK (TrackAvatar), the car's CARNODE under CARS.
@@ -302,7 +302,7 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
         auto trackNode = std::make_unique<render::Node>("TRACK");
         auto skid = std::make_unique<render::Node>("SKIDMARKS");
         auto shadows = std::make_unique<render::NodeEvent>("CAR_SHADOWS");
-        auto cars = std::make_unique<render::Node>("CARS");
+        auto cars = std::make_unique<CarNodeSorter>("CARS");
         auto beforeCars = std::make_unique<render::NodeEvent>("BEFORE_CARS_NODE");
         auto particles = std::make_unique<render::Node>("PARTICLES_NODE");
         auto finished = std::make_unique<render::NodeEvent>("RENDER FINISHED");
@@ -313,7 +313,8 @@ std::optional<SessionView> loadSessionView(const SessionRequest& r) {
         s.beforeCarsNode = beforeCars.get();
         s.particlesNode = particles.get();
         trackNode->addChild(std::move(trackModel));
-        if (carRootOwned) cars->addChild(std::move(carRootOwned));
+        // CarAvatar::init3D (0x1400d3b90): CarNodeSorter::addCar(carNode, this).
+        if (carRootOwned) cars->addCar(std::move(carRootOwned), r.carAvatar);
         blurred->addChild(std::move(trackNode));
         blurred->addChild(std::move(skid));
         blurred->addChild(std::move(shadows));
