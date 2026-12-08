@@ -451,6 +451,7 @@ bool Sim::load(SimContext& c) {
     escMenu = new app::EscMenu(&gui, menuIn);
     gui.addControl(escMenu);
     escMenu->setVisible(!bench && disableShowMode == 0.0f);
+    simEscMenu = escMenu;
     // Sim::Sim (0x1401951db): with a MirrorTextureRenderer, the
     // VirtualMirrorRenderer (no VR, no server's useMousePitstop here) and
     // its evOnPreGUI handler.
@@ -498,7 +499,9 @@ void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std:
     };
     add(sim, u"PHYSICS_AVATAR", [this](float dt) { updatePhysicsAvatar(dt); }); // 3
     add(sim, u"WEATHER_MANAGER", nullptr);                                       // 9: update not ported
-    add(sim, u"RACE_MANAGER", [this](float dt) { updateRaceManager(dt); });      // 11
+    auto& raceManagerNode = static_cast<GameObjectProxy&>(
+        add(sim, u"RACE_MANAGER", [this](float dt) { updateRaceManager(dt); })); // 11
+    raceManagerNode.onRenderHUD = [this](float) { renderRaceManagerHUD(); };
     // RaceManager::loadSessions → initOffline: initLighting's SunAnimator,
     // loadTrack's TrackAvatar (named after the track), addCar's CarAvatar.
     add(sim, u"SUN_ANIMATOR", [this](float dt) { updateSunAnimator(dt); });
@@ -585,6 +588,18 @@ void Sim::addGameObjects(ksgame::Game& game, ksgame::GameObject& sim, const std:
     // CarAvatar::onPostLoad's CAR_FAKE_SHADOW (the car's last child): its
     // update is not ported.
     add(car, u"CAR_FAKE_SHADOW", nullptr);
+}
+
+void Sim::renderRaceManagerHUD() {
+    // RaceManager::renderHUD (0x14013f960): the pause menu, the replay and
+    // the end-session displayer are not ported (hidden, off, absent).
+    if (!raceManager || !frame || !frame->drawHUD) return;
+    RaceManager::HudState st;
+    st.escMenuVisible = simEscMenu && simEscMenu->isVisible();
+    st.screenWidth = static_cast<int>(frame->screenWidth);
+    ui::DrawList out;
+    raceManager->renderHUD(st, out);
+    if (!out.empty()) frame->drawHUD(out);
 }
 
 void Sim::renderStartingLightsHUD() {

@@ -190,6 +190,9 @@ public:
     void updateVirtualMirror();
     // STARTING_LIGHTS' renderHUD through frame->drawHUD.
     void renderStartingLightsHUD();
+    // RACE_MANAGER's renderHUD through frame->drawHUD.
+    void renderRaceManagerHUD();
+    const EscMenu* simEscMenu = nullptr; // sim->escMenu (the context's, kept for renderHUD)
 
     // Sim::executeOnMainThread (0x140199240): into chFunctions, from any
     // thread (the physics thread's PhysicsAvatar lambdas).

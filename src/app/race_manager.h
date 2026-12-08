@@ -13,7 +13,9 @@
 #include "race_session.h"
 #include "race_timing_services.h"
 #include "session_result_processor.h"
+#include "ui/draw_list.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -110,6 +112,62 @@ public:
     // getLeaderboardFromSession(i) (0x140138b90): i ≥ the current index →
     // getLeaderboard, else leaderboardHistory[i].
     std::vector<LeaderboardEntry> getLeaderboardFromSession(int i) const;
+    // --- The session getters, offline (the `sim->client` branches —
+    // ACClient's RemoteSession through convertRemoteSession 0x140136a50 —
+    // are not ported) ---
+    // getCurrentSession (0x140138220): a copy of currentSession.
+    Session getCurrentSession() const { return currentSession; }
+    // getCurrentSessionType (0x140138300), getCurrentSessionIndex (0x1401382d0).
+    SessionType getCurrentSessionType() const { return currentSession.sessionType; }
+    int getCurrentSessionIndex() const { return currentSessionIndex; }
+    // getSessionInfo(i) (0x140139d70): sessions[i] for 0 ≤ i < count, else
+    // a default Session.
+    Session getSessionInfo(int i) const;
+    // getInvertedGridPositions (0x140138550), getPitWindowStart / End
+    // (0x140138d60 / 0x140138d40), getTimetoWait (0x14013a130), hasExtraLap
+    // (0x14013a150): the client's fields; offline 0, 0, 0, 0.0, false.
+    int getInvertedGridPositions() const { return 0; }
+    unsigned short getPitWindowStart() const { return 0; }
+    unsigned short getPitWindowEnd() const { return 0; }
+    double getTimetoWait() const { return 0.0; }
+    bool hasExtraLap() const { return false; }
+    // The split getters: RaceTimingServices' when there is one; without it
+    // (and without a client) getSplit(car) −1, the others 0 / false.
+    // getSplit(car) (0x14013a010), getSplit(car, i) (0x14013a070),
+    // getBestSplit(i, global, car) (0x140137eb0), getLastSplit(car, i)
+    // (0x1401389d0), isBestSplit(i, t, global, car) (0x14013eaa0: t 0 →
+    // false before anything else).
+    int getSplit(int car) { return rts ? rts->getSplit(car) : -1; }
+    std::uint32_t getSplit(int car, int i) { return rts ? rts->getSplit(car, i) : 0u; }
+    std::uint32_t getBestSplit(int i, bool global, int car) {
+        return rts ? rts->getBestSplit(i, global, car, sectorCount_) : 0u;
+    }
+    std::uint32_t getLastSplit(int car, int i) { return rts ? rts->getLastSplit(car, i) : 0u; }
+    bool isBestSplit(int i, int t, bool global, int car) {
+        return t != 0 && rts && rts->isBestSplit(i, t, global, car);
+    }
+
+    // --- The texts (docs/functions/acs.md, "RaceManager's texts") ---
+    // getPracticeQualifyText (0x140138d80), getRaceText (0x140139150):
+    // SessionStatusSystemMessage::update's line (that caller is not ported).
+    std::string getPracticeQualifyText();
+    std::string getRaceText();
+    // renderHUD (0x14013f960): the qualify "waiting for" line and the race
+    // result, centred at (width / 2, 90) in `font`. What it reads of the
+    // Sim, passed in.
+    struct HudState {
+        bool pauseMenuVisible = false;      // sim->pauseMenu->visible
+        bool escMenuVisible = false;        // sim->escMenu->visible
+        bool inReplay = false;              // ReplayManager::isInReplaymode
+        bool endSessionDisplayerVisible = false; // sim->endSessionDisplayer->visible (null: false)
+        int screenWidth = 0;                // game->graphics' width (+0x14), an int
+    };
+    void renderHUD(const HudState& st, ui::DrawList& out);
+    // font (+0x178): Font(eFontProportional, 24 (0x41c00000), false, false)
+    // from the ctor (RaceManager::RaceManager 0x140132db0); white
+    // (Font::Font 0x140200bb0: color 0xffffffff).
+    ui::Font font{ui::FontType::Proportional, 24.0f, false, false};
+
     // finalizeCurrentSession (0x140136b30), offline.
     void finalizeCurrentSession();
     // OnSessionEndEvent (0xe8) and the history; getSessionHistory(i)

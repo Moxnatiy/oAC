@@ -187,6 +187,18 @@ def main():
     print(table([summary(lib, by_lib[lib])[:5] for lib in others[:12]],
                 ["library", "functions", "code", "named or audited in the notes", "by size"]))
 
+    if "--functions" in args:
+        # One class's functions, largest first, each with its status.
+        wanted = set(args[args.index("--functions") + 1:])
+        for cls in sorted(wanted):
+            fs = [f for f in funcs if "::" in f["pretty"] and f["pretty"].rsplit("::", 1)[0] == cls]
+            print(f"\n## {cls}\n")
+            print(table([[f"0x{f['va']:x}", f["pretty"], f["size"],
+                          "ported" if f.get("ported") else "read" if f.get("read") else "—"]
+                         for f in sorted(fs, key=lambda f: -f["size"])],
+                        ["address", "function", "bytes", "status"]))
+        return 0
+
     lib = classes_lib or "ksPhysicsAC"
     print(f"\n## {lib} by class (largest {top})\n")
     by_cls = collections.defaultdict(list)

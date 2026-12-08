@@ -88,6 +88,17 @@ ported") and are added here when a port meets them again.
 | `TrackAvatar::~TrackAvatar` | 0x1401c6830 | — | members' destructors |
 | the online branches (`update`'s lollipop crews, the dynamic objects' `handshakeServerTimeS`) | 0x1401cca10, 0x1401c9840 | ACClient (phase 8) | skipped |
 
+## The race manager (RaceManager.obj)
+
+| function | address | waits on | stand-in |
+|---|---|---|---|
+| the getters' `sim->client` branches, `convertRemoteSession` | 0x140136a50 and each getter | ACClient (phase 8) | the offline values |
+| `SessionStatusSystemMessage::update` (getRaceText's and getPracticeQualifyText's caller) | 0x140169bc0 | SystemApps | the texts are computed by nobody in the app |
+| who writes `CarAvatar::wasInPitlane` (+0x1295) | not read | the pit lane tracking | false (the ctor's): getRaceText's pit-open text shows whenever the window is open |
+| renderHUD's pause menu, replay mode, end-session displayer | — | PauseMenu, ReplayManager, EndSessionDisplayer | not visible, off, absent |
+| `RaceManager::~RaceManager` | 0x1401332f0 | — | members' destructors |
+| `RaceManager::shutdown` (~650 decompiled lines: it inlines more than a teardown) | 0x140141320 | not read | nothing runs at shutdown |
+
 ## The Sim (sim.obj)
 
 | function | address | waits on | stand-in |

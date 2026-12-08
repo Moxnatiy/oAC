@@ -36,6 +36,10 @@ public:
     // finalizeCurrentSession's "RETIRING PLAYER…": raceEngineer->car->
     // isRetired = true (Car +0xf0).
     virtual void retire(int car) = 0;
+    // CarAvatar::wasInPitlane (+0x1295), read by getRaceText's pit-window
+    // text; CarAvatar::isBlackFlagged (+0x1000), read by renderHUD.
+    virtual bool wasInPitlane(int car) const = 0;
+    virtual bool isBlackFlagged(int car) const = 0;
 };
 
 // RealTimeCarDesc (acs.pdb 0x10) and RaceStatusCarDesc (0x18).

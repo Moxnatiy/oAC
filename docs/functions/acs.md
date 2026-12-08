@@ -2366,6 +2366,79 @@ physics an offline race's `startTimeMS = DBL_MAX` (the session's start,
 copied by PhysicsAvatar's lambda 910a5785) so the lap clock stands until
 the Drive's startRace. Not measured in the app: no lap is driven there yet.
 
+### RaceManager's texts, renderHUD and the session getters (read and ported 2026-12-08)
+
+`ghidra_projects/decomp/rm_hud.c`, `ghidra_projects/disasm_rm_text.txt`.
+Every getter below has a `sim->client` branch (ACClient's
+`RemoteSession` through `convertRemoteSession` 0x140136a50: time →
+durationMinutes, laps, name, type, isTimedRace, spawSet "START" for a race
+else "PIT", "PIT" for a spectator, startTime) — the multiplayer's, not
+ported. Offline:
+
+| function | address | offline |
+|---|---|---|
+| `getCurrentSession` | 0x140138220 | a copy of `currentSession` |
+| `getCurrentSessionType` / `getCurrentSessionIndex` | 0x140138300 / 0x1401382d0 | the fields |
+| `getSessionInfo(i)` | 0x140139d70 | `sessions[i]` for 0 ≤ i < count, else `Session()` |
+| `getInvertedGridPositions`, `getPitWindowStart`, `getPitWindowEnd`, `getTimetoWait`, `hasExtraLap` | 0x140138550, 0x140138d60, 0x140138d40, 0x14013a130, 0x14013a150 | 0, 0, 0, 0.0, false |
+| `getSplit(car)` | 0x14013a010 | online and not car 0 → −1; RaceTimingServices', else −1 |
+| `getSplit(car, i)`, `getBestSplit(i, global, car)`, `getLastSplit(car, i)` | 0x14013a070, 0x140137eb0, 0x1401389d0 | RaceTimingServices', else 0 |
+| `isBestSplit(i, t, global, car)` | 0x14013eaa0 | t 0 → false; RaceTimingServices', else false |
+
+**`getPracticeQualifyText`** (0x140138d80): `left = (int)getSessionTimeLeft()`
+(CVTTSD2SI); `left > −1` → `timeToWString(left, false, false)`. Else a
+practice: durationMinutes 0 (UCOMISS 0x140138f93) → "", else
+acTranslate("PRACTICE OVER"); car 0's completed flag and a qualify →
+"QUALIFY OVER"; otherwise "OVERTIME". (Online: the client's
+`hasPlayerFinished` picks PRACTICE OVER / QUALIFY OVER.)
+
+**`getRaceText`** (0x140139150). `toStart = (float)getTimeToSessionStart()`
+(CVTSD2SS), compared with 10000 (0x1404c5f30 = 0x461c4000); its int is
+CVTTSS2SI of the float (the decompiler prints `(int)dVar9`, the
+instructions convert the float). "Pit open" = `pitWindowStartTime > 0 &&
+pitWindowEndTime == 0 && !car0.wasInPitlane (+0x1295)`; the end lap is
+the client's `pitWindowEnd`, offline 0 (MOVZX of R12W).
+
+* A lap race (`!isTimedRace`, 0x14013970f): a wstringstream gets either
+  `leader + 1` (operator<<(unsigned)), L" / " (0x1404cbbb8), `laps`
+  (operator<<(int)), " " (narrow, 0x1404b9854) when toStart < 10000, or
+  `timeToWString((int)toStart)`. Then `leader == laps − 1` → "LEADER IS ON
+  FINAL LAP"; `laps ≤ leader` (unsigned) → offline car 0's lap count
+  below laps "FINAL LAP" else "RACE OVER" (online by `hasPlayerFinished`).
+  Pit open → append L"  -  PIT OPEN (" (0x1404cbb08) +
+  `std::to_wstring(unsigned)` (0x14005c8f0) of `end − leader − 2` + L"L)"
+  (0x1404cbbc0) — unsigned, so offline it wraps (4294967294 at leader 0).
+* A timed race: toStart ≥ 10000 → `timeToWString((int)toStart)` (online
+  with a pit window: + L" - " + the translated "Remember to add min. 1
+  litre…"). Else `left = (int)getSessionTimeLeft()`; `left < 1` → offline
+  "" (online: RACE OVER / FINAL LAP / LEADER HAS 2 LAPS TO GO / LEADER IS
+  ON FINAL LAP by the client's flags). `!(startTime < game->now)` (COMISD
+  0x1401393b3) → "". Pit open → `timeToWString(left) + "  -  PIT OPEN (" +
+  timeToWString((int)((double)(int)(end · 60000) − (now − startTime))) +
+  ")"` (IMUL 0xea60, CVTDQ2PD, two SUBSD, CVTTSD2SI); else
+  `timeToWString(left)`.
+
+Its one caller is `SessionStatusSystemMessage::update` (0x140169bc0, not
+ported), with `getPracticeQualifyText` twice.
+
+**`renderHUD`** (0x14013f960): nothing while the pause menu or the ESC menu
+is visible or in replay mode. A qualify with `carsRaceStatus[0]`'s car in
+the pit and completed → acTranslate("Qualify finished waiting for") + " " +
+the count of `carsRaceStatus` cars not completed + " " + acTranslate("cars"),
+`font->blitString((float)(graphics.width / 2), 90 (0x42b40000), text, 1,
+eAlignCenter)` — the width an int (+0x14), divided as an int. Then, a race
+only, `isRaceOver(0)`, the end-session displayer absent or hidden, car 0
+not black-flagged: a wstringstream "Race" " : " position, "st"/"nd"/"rd"
+(positions 1–3) else "th", " " "place" endl, "Session Over" endl, every
+word through acTranslate, blitted the same way. The font: the ctor's
+`Font(eFontProportional, 24 (0x41c00000), false, false)` (0x140132db0),
+white (Font::Font 0x140200bb0 sets color 0xffffffff, currentAlpha 1).
+
+Ours: `RaceManager::getSessionInfo`, the getters, `getPracticeQualifyText`,
+`getRaceText`, `renderHUD` (src/app/race_manager.*), the HUD drawn by the
+RACE_MANAGER node (`Sim::renderRaceManagerHUD`); test_race_manager_cars.
+Not checked against a frame of the original yet.
+
 ## The car's 3D: init3D, CarLodManager, the wheel and the drivers (read 2026-11-24)
 
 Files: `ghidra_projects/decomp/caravatar_init.c`, `driver.c` (not in git).

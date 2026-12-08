@@ -54,6 +54,10 @@ public:
     // from the main thread straight into the physics car (Car +0xf0, an
     // atomic here); the snapshot carries it as physicsState.isRetired.
     void retire(int) override { s_.car().isRetired = true; }
+    // Who sets wasInPitlane (+0x1295) is not read (not-ported.md): false as
+    // the ctor leaves it. The black flag: the penalties are not ported.
+    bool wasInPitlane(int) const override { return false; }
+    bool isBlackFlagged(int) const override { return false; }
 
 private:
     PhysicsSession& s_;

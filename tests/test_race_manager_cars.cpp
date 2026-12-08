@@ -38,6 +38,10 @@ struct FakeCars : app::IRaceCars {
     std::vector<bool> retired{false, false};
     void retire(int c) override { retired[static_cast<std::size_t>(c)] = true; }
     bool isRetired(int c) const override { return retired[static_cast<std::size_t>(c)]; }
+    bool wasInPitlaneValue = false;
+    bool blackFlagged = false;
+    bool wasInPitlane(int) const override { return wasInPitlaneValue; }
+    bool isBlackFlagged(int) const override { return blackFlagged; }
 };
 
 } // namespace
@@ -124,5 +128,81 @@ int main() {
     CHECK(cars2.spawned[1].empty() && rm2.carsRaceStatus[1].invalidStateTimer == 4.5f);
     rm2.resetInvalidStateCarsToPits(1.0f);
     CHECK(cars2.spawned[1] == "PIT" && rm2.carsRaceStatus[1].invalidStateTimer == 0.0f);
+
+    // getRaceText, a lap race (no translations loaded: acTranslate gives the key).
+    {
+        app::Session lapRace;
+        lapRace.sessionType = app::SessionType::Race;
+        lapRace.laps = 5;
+        app::RaceManager r({lapRace}, [&] { return now; }, [&] { return now; }, nullptr, nullptr);
+        FakeCars c;
+        r.attachCars(&c, 2, now);
+        r.setCurrentSession(0);
+        r.currentSession.startTime = now + 20000.0; // 20 s to the start: the countdown
+        CHECK(r.getRaceText() == "0:20");
+        r.currentSession.startTime = now - 1.0;
+        CHECK(r.getRaceText() == "1 / 5 ");
+        r.currentSession.leaderCompletedLaps = 4;
+        CHECK(r.getRaceText() == "LEADER IS ON FINAL LAP");
+        r.currentSession.leaderCompletedLaps = 5;
+        CHECK(r.getRaceText() == "FINAL LAP"); // car 0 has 0 laps
+        // The pit window open offline: the end lap 0 − leader − 2, unsigned.
+        r.currentSession.leaderCompletedLaps = 0;
+        r.pitWindowStartTime = 1.0f;
+        CHECK(r.getRaceText() == "1 / 5   -  PIT OPEN (4294967294L)");
+        c.wasInPitlaneValue = true;
+        CHECK(r.getRaceText() == "1 / 5 ");
+    }
+    // getRaceText, a timed race.
+    {
+        app::Session timed;
+        timed.sessionType = app::SessionType::Race;
+        timed.isTimedRace = true;
+        timed.durationMinutes = 1.0f;
+        app::RaceManager r({timed}, [&] { return now; }, [&] { return now; }, nullptr, nullptr);
+        r.setCurrentSession(0);
+        r.currentSession.startTime = now - 5000.0;
+        CHECK(r.getRaceText() == "0:55");
+        r.currentSession.startTime = now; // not before the clock: ""
+        CHECK(r.getRaceText().empty());
+        r.currentSession.startTime = now - 61000.0; // the time is up
+        CHECK(r.getRaceText().empty());
+    }
+    // getPracticeQualifyText.
+    {
+        app::Session practice;
+        practice.durationMinutes = 1.0f;
+        app::RaceManager r({practice}, [&] { return now; }, [&] { return now; }, nullptr, nullptr);
+        r.setCurrentSession(0);
+        r.currentSession.startTime = now - 30000.0;
+        CHECK(r.getPracticeQualifyText() == "0:30");
+        r.currentSession.startTime = now - 70000.0;
+        CHECK(r.getPracticeQualifyText() == "PRACTICE OVER");
+        r.currentSession.durationMinutes = 0.0f; // an endless practice
+        CHECK(r.getPracticeQualifyText().empty());
+        r.currentSession.sessionType = app::SessionType::Qualify;
+        CHECK(r.getPracticeQualifyText() == "OVERTIME"); // car 0 not finished
+    }
+    // renderHUD: a finished qualify in the pit waits for the others.
+    {
+        app::Session q;
+        q.sessionType = app::SessionType::Qualify;
+        app::RaceManager r({q}, [&] { return now; }, [&] { return now; }, nullptr, nullptr);
+        FakeCars c;
+        r.attachCars(&c, 2, now);
+        r.setCurrentSession(0);
+        c.inPit[0] = true;
+        r.setHasCompletedFlag(0, true);
+        app::RaceManager::HudState st;
+        st.screenWidth = 1921; // (float)(1921 / 2) = 960
+        ui::DrawList out;
+        r.renderHUD(st, out);
+        CHECK(out.size() == 1 && out[0].text == "Qualify finished waiting for 1 cars" && out[0].x0 == 960.0f &&
+              out[0].y0 == 90.0f && out[0].size == 24.0f && out[0].align == ui::Align::Center);
+        st.escMenuVisible = true;
+        out.clear();
+        r.renderHUD(st, out);
+        CHECK(out.empty());
+    }
     return CHECK_RESULT();
 }

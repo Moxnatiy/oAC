@@ -1,5 +1,7 @@
 #include "race_manager.h"
 
+#include "ui/translate.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <limits>
@@ -389,6 +391,110 @@ void RaceManager::update(float dt) {
         cameraManager_->fadeIn({FadeMode::Color, 0.0f, 2.5f, this});
     }
     // The online part (results, the pit window, the black flag) is not ported.
+}
+
+Session RaceManager::getSessionInfo(int i) const {
+    if (-1 < i && static_cast<std::size_t>(i) < sessions.size()) return sessions[static_cast<std::size_t>(i)];
+    return Session{};
+}
+
+std::string RaceManager::getPracticeQualifyText() {
+    // (int)getSessionTimeLeft(): CVTTSD2SI (0x140138dd0).
+    const int left = static_cast<int>(getSessionTimeLeft());
+    if (-1 < left) return timeToWString(left, false, false);
+    const Session s = getCurrentSession();
+    if (s.sessionType == SessionType::Pratice) {
+        // durationMinutes (+0xc) == 0: UCOMISS 0x140138f93.
+        if (s.durationMinutes == 0.0f) return "";
+        return ui::acTranslate("PRACTICE OVER");
+    }
+    // Sim::getCar(0)'s completed flag, then the session type again.
+    if (getHasCompletedFlag(0) && s.sessionType == SessionType::Qualify) return ui::acTranslate("QUALIFY OVER");
+    return ui::acTranslate("OVERTIME");
+}
+
+std::string RaceManager::getRaceText() {
+    const Session s = getCurrentSession();
+    // The pit window is open: pitWindowStartTime (+0xb0) > 0 (COMISS),
+    // pitWindowEndTime (+0xb4) == 0 (UCOMISS), car 0's wasInPitlane
+    // (+0x1295) false. Offline the window's end lap is 0 (MOVZX of R12W).
+    const auto pitOpen = [this] {
+        return 0.0f < pitWindowStartTime && pitWindowEndTime == 0.0f && !(cars_ && cars_->wasInPitlane(0));
+    };
+    const unsigned pitWindowEnd = getPitWindowEnd();
+    // getTimeToSessionStart as a float (CVTSD2SS) against 10000
+    // (0x1404c5f30 = 0x461c4000); its int is CVTTSS2SI of that float.
+    const float toStart = static_cast<float>(getTimeToSessionStart());
+    if (!s.isTimedRace) {
+        // The lap race (0x14013970f).
+        const unsigned leader = getLeaderLapCount();
+        const unsigned mine = getLapCount(0);
+        std::string text;
+        if (toStart < 10000.0f) {
+            // operator<<(unsigned) leader + 1, L" / " (0x1404cbbb8),
+            // operator<<(int) laps, " " (0x1404b9854, a narrow string).
+            text = std::to_string(leader + 1) + " / " + std::to_string(s.laps) + " ";
+        } else {
+            text = timeToWString(static_cast<int>(toStart), false, false);
+        }
+        if (static_cast<int>(leader) == s.laps - 1) {
+            text = ui::acTranslate("LEADER IS ON FINAL LAP");
+        } else if (static_cast<unsigned>(s.laps) <= leader) {
+            // Offline: car 0's laps below the session's → FINAL LAP.
+            text = ui::acTranslate(mine < static_cast<unsigned>(s.laps) ? "FINAL LAP" : "RACE OVER");
+        }
+        if (pitOpen()) {
+            // std::to_wstring(unsigned) (0x14005c8f0) of end − leader − 2:
+            // wraps when the end lap is below (offline it is 0).
+            text += "  -  PIT OPEN (" + std::to_string(pitWindowEnd - leader - 2u) + "L)";
+        }
+        return text;
+    }
+    // The timed race.
+    if (!(toStart < 10000.0f)) return timeToWString(static_cast<int>(toStart), false, false);
+    // (int)getSessionTimeLeft(): CVTTSD2SI (0x140139394); ≤ 0 offline → "".
+    const int left = static_cast<int>(getSessionTimeLeft());
+    if (left < 1) return "";
+    // startTime < game->gameTime.now (COMISD 0x1401393b3), else "".
+    const double now = gameNow_();
+    if (!(s.startTime < now)) return "";
+    if (pitOpen()) {
+        // (double)(int)(end · 60000) − (now − startTime) (IMUL 0xea60,
+        // CVTDQ2PD, SUBSD, SUBSD), truncated (CVTTSD2SI).
+        const double sinceStart = now - s.startTime;
+        const int pit = static_cast<int>(static_cast<double>(static_cast<int>(pitWindowEnd * 60000u)) - sinceStart);
+        return timeToWString(left, false, false) + "  -  PIT OPEN (" + timeToWString(pit, false, false) + ")";
+    }
+    return timeToWString(left, false, false);
+}
+
+void RaceManager::renderHUD(const HudState& st, ui::DrawList& out) {
+    if (st.pauseMenuVisible || st.escMenuVisible || st.inReplay) return;
+    const ui::Color white{1.0f, 1.0f, 1.0f, 1.0f}; // the font's colour
+    // (float)(width / 2): an int division, then CVTSI2SS; y 90 (0x42b40000).
+    const float x = static_cast<float>(st.screenWidth / 2);
+    const float y = 90.0f;
+    const int car0 = carsRaceStatus.empty() ? 0 : carsRaceStatus.front().car;
+    if (currentSession.sessionType == SessionType::Qualify && cars_ && cars_->isInPit(car0) && getHasCompletedFlag(car0)) {
+        std::string text = ui::acTranslate("Qualify finished waiting for") + " ";
+        int waiting = 0;
+        for (const RaceStatusCarDesc& d : carsRaceStatus)
+            if (!getHasCompletedFlag(d.car)) ++waiting;
+        text += std::to_string(waiting) + " " + ui::acTranslate("cars");
+        out.push_back(ui::blitString(font, x, y, text, 1.0f, ui::Align::Center, white));
+    }
+    if (currentSession.sessionType != SessionType::Race) return;
+    if (!isRaceOver(0)) return;
+    if (st.endSessionDisplayerVisible) return;
+    if (cars_ && cars_->isBlackFlagged(0)) return;
+    const int pos = getCarLeaderboardPosition(0);
+    // A wstringstream: "Race" " : " pos, the suffix, " " "place" endl,
+    // "Session Over" endl — every word through acTranslate.
+    std::string text = ui::acTranslate("Race") + " : " + std::to_string(pos);
+    text += ui::acTranslate(pos == 1 ? "st" : pos == 2 ? "nd" : pos == 3 ? "rd" : "th");
+    text += " " + ui::acTranslate("place") + "\n";
+    text += ui::acTranslate("Session Over") + "\n";
+    out.push_back(ui::blitString(font, x, y, text, 1.0f, ui::Align::Center, white));
 }
 
 } // namespace oac::app
